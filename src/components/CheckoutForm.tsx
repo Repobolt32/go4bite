@@ -13,6 +13,9 @@ import { RazorpayPaymentCallback, RazorpayOptions, RazorpayErrorResponse } from 
 import { calculateDeliveryFee } from '@/lib/pricing';
 import { restaurant } from '../../config/restaurant';
 
+const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+const ONLINE_PAY_ENABLED = Boolean(RAZORPAY_KEY_ID);
+
 type LocationStatusType = 'success' | 'warning' | 'error' | 'info' | 'loading';
 
 interface LocationStatus {
@@ -110,7 +113,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   };
 
   const staleBundleMessage = () =>
-    'A newer version of Goodrest is available. Please refresh the page to update, then place your order again.';
+    `A newer version of ${restaurant.name} is available. Please refresh the page to update, then place your order again.`;
   // Dismiss-retry reuse: after a Razorpay popup dismiss, the next submit
   // with an unchanged cart reuses the already-created order row instead of
   // orphaning it (OpenBug 3.3). Server reuses the Razorpay order per row.
@@ -121,7 +124,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     name: '',
     phone: '',
     address: '',
-    paymentMethod: 'online' as const,
+    paymentMethod: 'cod' as const,
     lat: null as number | null,
     lng: null as number | null,
   });
@@ -441,6 +444,11 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     }
 
     console.log('[CheckoutForm] handleSubmit START: initiating checkout process...');
+    if (!ONLINE_PAY_ENABLED) {
+      setError('Online payments are currently unavailable. Please use Cash on Delivery.');
+      isSubmittingRef.current = false;
+      return;
+    }
     setLoading(true);
     setError(null);
     interruptedRef.current = false;
@@ -889,21 +897,23 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         </div>
       )}
 
-      <motion.button
-        whileTap={{ scale: 0.98 }}
-        disabled={loading || items.length === 0 || !formData.lat || !formData.lng || !isRazorpayReady}
-        type="submit"
-        className="w-full py-4 bg-primary text-white rounded-2xl font-black text-xl shadow-xl shadow-primary/30 flex items-center justify-center gap-3 disabled:opacity-50 disabled:grayscale transition-all"
-      >
-        {loading ? (
-          <Loader2 className="animate-spin" size={24} />
-        ) : (
-          <>
-            <CreditCard size={24} />
-            Pay & Order • Rs {offerResult.finalTotal}
-          </>
-        )}
-      </motion.button>
+      {ONLINE_PAY_ENABLED && (
+        <motion.button
+          whileTap={{ scale: 0.98 }}
+          disabled={loading || items.length === 0 || !formData.lat || !formData.lng || !isRazorpayReady}
+          type="submit"
+          className="w-full py-4 bg-primary text-white rounded-2xl font-black text-xl shadow-xl shadow-primary/30 flex items-center justify-center gap-3 disabled:opacity-50 disabled:grayscale transition-all"
+        >
+          {loading ? (
+            <Loader2 className="animate-spin" size={24} />
+          ) : (
+            <>
+              <CreditCard size={24} />
+              Pay & Order • Rs {offerResult.finalTotal}
+            </>
+          )}
+        </motion.button>
+      )}
 
       <motion.button
         whileTap={{ scale: 0.98 }}
@@ -918,7 +928,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         ) : (
           <>
             <Navigation size={20} className="text-red-400" />
-            <span>Cash on Delivery <span className="text-[10px] bg-red-500/20 text-red-400 px-2 py-0.5 rounded ml-1 uppercase font-black tracking-tighter border border-red-500/30">Test Only</span></span>
+            <span>Cash on Delivery</span>
           </>
         )}
       </motion.button>

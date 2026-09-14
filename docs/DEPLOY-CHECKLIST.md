@@ -14,3 +14,26 @@
 - `supabase init && supabase start` (Docker Desktop required) → put local URL/keys in `.env.local`.
 - License table can live in the same local Supabase during dev.
 - Never commit real credentials; placeholders only.
+
+## Per-Restaurant Clone Checklist (before restaurant #N goes live)
+
+### Identity
+- [ ] Set all `NEXT_PUBLIC_RESTO_*` + `RESTO_LAT/LNG` envs from the clone intake sheet
+- [ ] Rename `android/app/src/main/res/values/strings.xml` → `app_name` to "<RESTO-NAME> Rider" BEFORE building the APK (per-APK rename; the repo default stays "Goodrest Rider" — do not commit per-restaurant values)
+- [ ] Electron builder identity lives in `package.json` → `build.appId` (`com.goodrest.dashboard`) + `build.productName` (`Goodrest Dashboard`): edit per-clone at build time, same rule — do not commit per-restaurant values
+- [ ] Build + install the APK; confirm the app label and login screen show the restaurant name
+
+### Pricing
+- [ ] Set `DELIVERY_FEE_UPTO_2KM/3KM/5KM`, `AFTER_5KM_BASE`, `AFTER_5KM_PER_KM`, `DEAD_MILES_PER_KM`, `BONUS_6_ORDERS`, `BONUS_10_ORDERS` envs (defaults live in `src/lib/pricing.ts`; unset = current standard fees)
+- [ ] Subscription is flat ₹999/month, manual renewal — no trial, no auto-billing. Record the renewal date in the tracker.
+
+### Payments
+- [ ] COD test order end-to-end on the live deployment (day-one requirement)
+- [ ] If online payments: complete ONE ₹1 Razorpay test transaction before enabling online pay for real orders
+
+### License
+- [ ] Restaurant row exists in the central license DB with `plan_expiry` + `active`
+- [ ] Run the lock/unlock drill (docs/superpowers/drills/) and record the report link
+
+### Tracker columns (operator sheet — one row per restaurant)
+- [ ] page link | owner dashboard link | expiry date | payment status | owner phone | online-payments pending (Y/N)

@@ -230,8 +230,9 @@ ipcMain.on('dismiss-order', (event, orderData) => {
 });
 
 ipcMain.on('update-tray-badge', (event, count) => {
+  const restoName = process.env.NEXT_PUBLIC_RESTO_NAME || 'Restaurant';
   if (tray) {
-    tray.setToolTip(count > 0 ? `Goodrest — ${count} pending orders` : 'Goodrest Owner Dashboard');
+    tray.setToolTip(count > 0 ? `${restoName} — ${count} pending orders` : `${restoName} Owner Dashboard`);
   }
 });
 

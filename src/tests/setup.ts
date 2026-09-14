@@ -28,6 +28,7 @@ process.env.NEXT_PUBLIC_RESTO_LNG ||= '85.0';
 // Payments: signature/refund paths require Razorpay keys. Provide test-only
 // defaults (unit tests mock the SDK; per-test deletes still work).
 process.env.RAZORPAY_KEY_ID ||= 'rzp_test_unit';
+process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||= 'rzp_test_unit';
 process.env.RAZORPAY_KEY_SECRET ||= 'test_secret';
 process.env.RAZORPAY_WEBHOOK_SECRET ||= 'whsec_test';
 
