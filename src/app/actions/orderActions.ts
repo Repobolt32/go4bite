@@ -1,0 +1,770 @@
+"use server";
+
+import { cookies } from 'next/headers';
+import { verifyAdminSession } from '@/lib/auth';
+import { revalidatePath } from 'next/cache';
+import { rateLimit } from '@/lib/rateLimit';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { validatePaymentVerification } from 'razorpay/dist/utils/razorpay-utils';
+import { CartItem } from '@/types/menu';
+import { Database } from '@/types/database.types';
+import { RazorpayPaymentCallback } from '@/types/payment';
+import { getGoogleMapsRouteData } from './distanceActions';
+import { calculateDeliveryFee } from '@/lib/pricing';
+import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
+import {
+  isValidUUID,
+  getRestoCoordinates,
+  isValidPhone,
+  isValidAddress,
+  isValidQuantity,
+  isValidLatLng,
+} from '@/lib/validation';
+import { logger } from '@/lib/logger';
+import { applyOffers } from '@/lib/offers';
+
+function sanitizeString(str: string): string {
+  return str
+    .trim()
+    .replace(/</g, '＜')
+    .replace(/>/g, '＞')
+    .replace(/&/g, '＆');
+}
+
+
+
+export type OrderInput = {
+  customer_name: string;
+  customer_phone: string;
+  delivery_address: string;
+  items: CartItem[];
+  total_amount: number;
+  payment_method: 'online' | 'cod';
+  lat: number;
+  lng: number;
+};
+
+function normalizeOrderItems(
+  orderId: string,
+  items: CartItem[],
+  priceMap: Map<string, number>
+): Database['public']['Tables']['order_items']['Insert'][] {
+  return items.map((item) => {
+    const price = Number(priceMap.get(item.id));
+    if (isNaN(price) || price <= 0) {
+      throw new Error(`Invalid price for item ${item.name}: ${price}`);
+    }
+    const hasValidUUID = isValidUUID(item.id);
+    return {
+      order_id: orderId,
+      menu_item_id: hasValidUUID ? item.id : null,
+      price_at_order: price,
+      quantity: item.quantity,
+    };
+  });
+}
+
+/**
+ * Task 2.1: Create Order Intent — DB-First Lock
+ * Saves the order in Supabase BEFORE any payment is initialized.
+ */
+export async function createOrder(input: OrderInput) {
+  logger.log(`[createOrder] ENTRY: Starting order, total: ${input.total_amount}`);
+  try {
+    if (!input.customer_name || input.customer_name.trim().length < 2) {
+      logger.warn('[createOrder] FAILURE: Name must be at least 2 characters.');
+      return { success: false, error: 'Name must be at least 2 characters.' };
+    }
+    if (!input.customer_phone || !isValidPhone(input.customer_phone)) {
+      logger.warn('[createOrder] FAILURE: Invalid phone number');
+      return { success: false, error: 'Invalid phone number. Must be a 10-digit number.' };
+    }
+    if (!input.delivery_address || !isValidAddress(input.delivery_address)) {
+      logger.warn('[createOrder] FAILURE: Invalid delivery address');
+      return { success: false, error: 'Invalid delivery address. Must be between 5 and 500 characters.' };
+    }
+    if (!input.items || input.items.length === 0) {
+      logger.warn('[createOrder] FAILURE: Invalid menu items');
+      return { success: false, error: 'Invalid menu items' };
+    }
+    for (const item of input.items) {
+      if (!isValidQuantity(item.quantity)) {
+        logger.warn(`[createOrder] FAILURE: Invalid quantity for item ${item.id}: ${item.quantity}`);
+        return { success: false, error: 'Invalid quantity' };
+      }
+    }
+
+    const limitResult = rateLimit(`create_order_${input.customer_phone}`, 10);
+    if (!limitResult.allowed) {
+      return { success: false, error: 'Too many order attempts. Please try again in 1 minute.' };
+    }
+
+    // Fetch actual menu item prices from DB to prevent client-side price tampering
+    const menuItemIds = input.items.map(item => item.id);
+    let priceMap = new Map<string, number>();
+    let serverTotal = 0;
+
+    const { data: menuItems, error: menuError } = await supabaseAdmin
+      .from('menu_items')
+      .select('id, price, name')
+      .eq('is_available', true)
+      .in('id', menuItemIds);
+
+    if (menuError || !menuItems || menuItems.length !== menuItemIds.length) {
+      const availableIds = new Set((menuItems || []).map(m => m.id));
+      const unavailableNames = [
+        ...new Set(
+          input.items
+            .filter(item => !availableIds.has(item.id))
+            .map(item => item.name || item.id)
+        ),
+      ];
+      const detail = unavailableNames.length > 0 ? `: ${unavailableNames.join(', ')}` : '';
+      logger.warn(`[createOrder] FAILURE: Invalid menu items or price fetch failed${detail}`);
+      return { success: false, error: `Invalid menu items${detail}` };
+    }
+
+    // Build price lookup
+    priceMap = new Map(menuItems.map(m => [m.id, m.price]));
+
+    // Recalculate total server-side
+    for (const item of input.items) {
+      const dbPrice = priceMap.get(item.id);
+      if (dbPrice == null) {
+        return { success: false, error: `Item ${item.id} not found in menu` };
+      }
+      serverTotal += Number(dbPrice) * item.quantity;
+    }
+
+    logger.log(`[createOrder] Price validation: client total=${input.total_amount}, server total=${serverTotal}`);
+
+    // Fetch active offers and filter by time window
+    const { data: activeOffers } = await supabaseAdmin
+      .from('offers')
+      .select('*')
+      .eq('active', true);
+
+    const now = new Date();
+    const validOffers = (activeOffers || []).filter(offer => {
+      if (offer.start_time && now < new Date(offer.start_time)) return false;
+      if (offer.end_time && now > new Date(offer.end_time)) return false;
+      return true;
+    }).map(o => ({ id: o.id, type: o.type as 'discount_percent' | 'free_delivery', config: o.config as { percent?: number; max_amount?: number; threshold?: number } }));
+
+    // Check restaurant online status before creating order
+    const { data: settings } = await supabaseAdmin
+      .from('restaurant_settings')
+      .select('online_status')
+      .eq('id', 1)
+      .single();
+
+    if (settings && !settings.online_status) {
+      return { success: false, error: 'Restaurant is currently unavailable. Please check back later.' };
+    }
+
+    // Check app-level serviceability settings (delivery toggle + radius)
+    const { data: appSettings } = await supabaseAdmin
+      .from('app_settings')
+      .select('delivery_enabled, max_delivery_radius')
+      .eq('id', 'global')
+      .single();
+
+    if (appSettings && appSettings.delivery_enabled === false) {
+      logger.warn('[createOrder] FAILURE: Delivery is disabled in app_settings');
+      return { success: false, error: 'Delivery is currently disabled. Please check back later.' };
+    }
+
+    // Sanitize user-supplied strings
+    const sanitizedName = sanitizeString(input.customer_name);
+    const sanitizedAddress = sanitizeString(input.delivery_address);
+
+    // Compute route and delivery fee server-side
+    let distanceKm: number = 0;
+    let durationSeconds: number = 0;
+    let deliveryFee = 0;
+    
+    if (!isValidLatLng(input.lat, input.lng)) {
+      return { success: false, error: 'Delivery coordinates are required and must be valid coordinates' };
+    }
+
+    let restoCoords: { lat: number; lng: number };
+    try {
+      restoCoords = getRestoCoordinates();
+    } catch {
+      return { success: false, error: 'Restaurant location not configured. Contact support.' };
+    }
+    const routeData = await getGoogleMapsRouteData(restoCoords.lat, restoCoords.lng, input.lat, input.lng);
+    if (!routeData) {
+      logger.warn('[createOrder] FAILURE: Could not calculate delivery route. Google Maps unavailable.');
+      return { success: false, error: 'Unable to calculate delivery route. Please try again.' };
+    }
+    distanceKm = routeData.distanceKm;
+    durationSeconds = routeData.durationSeconds;
+    deliveryFee = calculateDeliveryFee(distanceKm);
+
+    // Enforce max delivery radius
+    if (appSettings?.max_delivery_radius && distanceKm > appSettings.max_delivery_radius) {
+      logger.warn(`[createOrder] FAILURE: Distance ${distanceKm}km exceeds max radius ${appSettings.max_delivery_radius}km`);
+      return { success: false, error: 'Delivery address is outside our service area.' };
+    }
+
+    // Apply offers using shared logic
+    const offerResult = applyOffers(serverTotal, deliveryFee, validOffers);
+    const discountAmount = offerResult.discountAmount;
+    deliveryFee = offerResult.finalDeliveryFee;
+    serverTotal = offerResult.finalTotal;
+
+    // 1. Prepare atomic insert data
+    const orderData = {
+      customer_name: sanitizedName,
+      customer_phone: input.customer_phone,
+      delivery_address: sanitizedAddress,
+      items: JSON.parse(JSON.stringify(input.items)), // Deep copy for JSONB
+      total_amount: serverTotal,
+      payment_method: input.payment_method || 'online',
+      payment_status: 'pending',
+      order_status: input.payment_method === 'cod' ? 'confirmed' : 'created',
+      lat: input.lat,
+      lng: input.lng,
+      distance_km: distanceKm,
+      duration_seconds: durationSeconds,
+      discount_amount: discountAmount,
+      delivery_fee: deliveryFee,
+      applied_offers: offerResult.appliedOffers.length > 0 ? offerResult.appliedOffers : null,
+    };
+
+    const orderItemsData = normalizeOrderItems('00000000-0000-0000-0000-000000000000', input.items, priceMap).map(item => ({
+      menu_item_id: item.menu_item_id,
+      price_at_order: item.price_at_order,
+      quantity: item.quantity
+    }));
+
+    logger.log('[createOrder] DB: Attempting atomic transaction insert via RPC...');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: orderId, error: rpcError } = await supabaseAdmin.rpc('create_order_with_items' as any, {
+      p_order: orderData,
+      p_items: orderItemsData
+    });
+
+    if (rpcError || !orderId) {
+      logger.error('[createOrder] Supabase RPC transaction error:', rpcError);
+      return { success: false, error: rpcError?.message || 'Failed to save order' };
+    }
+
+    logger.log(`[createOrder] SUCCESS: Order created atomically in DB with ID: ${orderId}`);
+
+    // Set customer_session cookie so tracking pages can authenticate the customer.
+    // Read any existing session first and append this order id — overwriting would
+    // drop authorization for orders already placed in this browser this week.
+    const cookieStore = await cookies();
+    const existing = await verifyCustomerSession();
+    const existingOrderIds = existing.success && existing.session?.phone === input.customer_phone
+      ? (existing.session.orderIds ?? [])
+      : [];
+    const orderIds = [...new Set([...existingOrderIds, orderId as string])].slice(-50);
+
+
+    const token = await signCustomerSession(input.customer_phone, orderIds);
+    cookieStore.set('customer_session', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 60 * 60 * 24 * 7, // 7 days
+      path: '/',
+    });
+
+    return { 
+      success: true, 
+      data: {
+        id: orderId,
+        customer_name: input.customer_name,
+        total_amount: Number(serverTotal)
+      } 
+    };
+  } catch (err) {
+    logger.error('[createOrder] CRITICAL Unexpected error:', err);
+    return { success: false, error: 'Internal Server Error' };
+  }
+}
+
+/**
+ * Task 2.2: Generate Razorpay Order
+ * Context7: instance.orders.create({ amount, currency, receipt, notes })
+ * Idempotency Guard: If razorpay_order_id already exists, return it — prevents double-charges on re-render.
+ */
+export async function generateRazorpayOrder(orderId: string) {
+  logger.log(`[generateRazorpayOrder] ENTRY: Generating RP order for order ${orderId}`);
+  const isTestKey = process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_');
+  if (isTestKey) {
+    logger.warn('[generateRazorpayOrder] WARNING: Using RAZORPAY TEST KEY. Real UPI apps will not work for scanning.');
+  }
+  try {
+    const { data: order, error: fetchError } = await supabaseAdmin
+      .from('orders')
+      .select()
+      .eq('id', orderId)
+      .single();
+
+    if (fetchError || !order) {
+      logger.warn(`[generateRazorpayOrder] FAILURE: Order ${orderId} not found`);
+      return { success: false, error: 'Order not found' };
+    }
+
+    if (order.payment_status === 'paid') {
+      logger.warn(`[generateRazorpayOrder] FAILURE: Order ${orderId} already paid`);
+      return { success: false, error: 'Order already paid' };
+    }
+
+    // Idempotency Guard: If we already created a Razorpay order for this DB order, reuse it.
+    // BUG-032: Razorpay holds the authoritative amount. If an admin edits
+    // total_amount after RP creation, returning the recomputed DB amount would
+    // let the customer pay a different sum than the RP order expects.
+    if (order.razorpay_order_id) {
+      logger.log(`[generateRazorpayOrder] IDEMPOTENCY: Reusing existing RP ID ${order.razorpay_order_id} for order ${orderId}`);
+      const { razorpay: rzpClient } = await import('@/lib/razorpay');
+      try {
+        const rzpOrder = await rzpClient.orders.fetch(order.razorpay_order_id);
+        const heldAmount = Number(rzpOrder.amount);
+        if (!Number.isFinite(heldAmount)) {
+          logger.error(`[generateRazorpayOrder] RP FETCH GARBAGE: non-numeric amount for ${order.razorpay_order_id}`);
+          return { success: false, error: 'Failed to generate payment link' };
+        }
+        return {
+          success: true,
+          razorpayOrderId: order.razorpay_order_id,
+          amount: heldAmount,
+          currency: 'INR',
+        };
+      } catch (rzpErr) {
+        logger.error(`[generateRazorpayOrder] RP FETCH FAILURE: Could not fetch held amount for ${order.razorpay_order_id}:`, rzpErr);
+        return { success: false, error: 'Failed to generate payment link' };
+      }
+    }
+
+    // Amount in paise (Context7: amount is in smallest currency unit)
+    const amountInPaise = Math.round(Number(order.total_amount) * 100);
+    logger.log(`[generateRazorpayOrder] RP: Creating new RP order for ${amountInPaise} paise...`);
+
+    // Lazily loaded: @/lib/razorpay throws at module scope when keys are absent.
+    // A static import would take down every export in this file, including
+    // createOrder and cancelOrder, which do not touch Razorpay at all.
+    const { razorpay } = await import('@/lib/razorpay');
+
+    const rzpOrder = await razorpay.orders.create({
+      amount: amountInPaise,
+      currency: 'INR',
+      receipt: `receipt_${order.id.slice(0, 20)}`, // receipt max 40 chars
+      notes: {
+        order_id: order.id,
+        customer_phone: order.customer_phone,
+      },
+    });
+
+    logger.log(`[generateRazorpayOrder] RP: Received RP Order ID ${rzpOrder.id}`);
+
+    // Trace RP order ID back to our DB record
+    const { error: updateError } = await supabaseAdmin
+      .from('orders')
+      .update({ razorpay_order_id: rzpOrder.id })
+      .eq('id', order.id);
+
+    if (updateError) {
+      logger.error('[generateRazorpayOrder] DB FAILURE: Failed to trace RP Order ID to DB:', updateError);
+    } else {
+      logger.log(`[generateRazorpayOrder] DB SUCCESS: Traced RP ID ${rzpOrder.id} to Order ${order.id}`);
+    }
+
+    return {
+      success: true,
+      razorpayOrderId: rzpOrder.id,
+      amount: amountInPaise,
+      currency: 'INR',
+    };
+  } catch (err) {
+    logger.error('[generateRazorpayOrder] CRITICAL ERROR:', err);
+    return { success: false, error: 'Failed to generate payment link' };
+  }
+}
+
+/**
+ * Task 2.3: Verify Payment Signature — Primary Hook
+ * Context7: validatePaymentVerification({ order_id, payment_id }, signature, secret)
+ * Uses SDK utility instead of manual HMAC for correctness.
+ */
+export async function verifyPaymentSignature(response: RazorpayPaymentCallback) {
+  try {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = response;
+    
+    logger.log(`[verifyPaymentSignature] Starting verification for payment_id: ${razorpay_payment_id}, order_id: ${razorpay_order_id}`);
+
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+
+    if (!keySecret) {
+      logger.error('[verifyPaymentSignature] CRITICAL FAILURE: RAZORPAY_KEY_SECRET is not configured in .env');
+      return { success: false, error: 'Server configuration error' };
+    }
+
+    // Standard Razorpay Payment Verification (Context7: validatePaymentVerification)
+    const isValid = validatePaymentVerification(
+      { order_id: razorpay_order_id, payment_id: razorpay_payment_id },
+      razorpay_signature,
+      keySecret
+    );
+
+    if (!isValid) {
+      logger.warn(`[verifyPaymentSignature] FAILURE: Invalid signature for order: ${razorpay_order_id}. Signature mismatch reported by SDK.`);
+      return { success: false, error: 'Signature verification failed.' };
+    }
+    logger.log(`[verifyPaymentSignature] SUCCESS: SDK verified signature for: ${razorpay_payment_id}`);
+
+    logger.log(`[verifyPaymentSignature] Looking up order in DB by razorpay_order_id: ${razorpay_order_id}`);
+
+    // Idempotency Check: Don't double-update an already paid order
+    const { data: order, error: fetchError } = await supabaseAdmin
+      .from('orders')
+      .select('id, payment_status, order_status, cancelled_by')
+      .eq('razorpay_order_id', razorpay_order_id)
+      .single();
+
+    if (fetchError || !order) {
+      logger.error(`[verifyPaymentSignature] FAILURE: Order trace failed for RP order: ${razorpay_order_id}. Error: ${fetchError?.message || 'Not found'}`);
+      return { success: false, error: 'Order trace failed' };
+    }
+
+    logger.log(`[verifyPaymentSignature] Found order: ${order.id}, current payment_status: ${order.payment_status}`);
+
+    if (order.payment_status === 'paid') {
+      logger.log(`[verifyPaymentSignature] Order ${order.id} already paid — idempotent response.`);
+      return { success: true, message: 'Already processed' };
+    }
+
+    // Auto-cancel race: cron cancelled the order while the customer was still
+    // paying. Revive it so the paid order reaches the owner; if revival is
+    // refused (owner already refunded/processed), flag for manual refund.
+    if (order.order_status === 'cancelled' && order.cancelled_by === 'auto') {
+      logger.warn(`[verifyPaymentSignature] Order ${order.id} was auto-cancelled before payment landed — reviving.`);
+
+      const { data: revived, error: reviveError } = await supabaseAdmin
+        .from('orders')
+        .update({
+          payment_status: 'paid',
+          order_status: 'confirmed',
+          razorpay_payment_id,
+          cancelled_by: null,
+          cancel_reason: null,
+        })
+        .eq('id', order.id)
+        .eq('cancelled_by', 'auto')
+        .in('payment_status', ['failed', 'pending', 'requires_refund'])
+        .select()
+        .single();
+
+      if (reviveError) {
+        logger.error(`[verifyPaymentSignature] Revive failed for auto-cancelled order ${order.id}:`, reviveError);
+      }
+
+      if (revived) {
+        logger.log(`[verifyPaymentSignature] Order ${order.id} revived as confirmed after auto-cancel.`);
+        return { success: true, message: 'Revived after auto-cancel' };
+      }
+
+      const { error: refundError } = await supabaseAdmin
+        .from('orders')
+        .update({ payment_status: 'requires_refund', razorpay_payment_id })
+        .eq('id', order.id)
+        .in('payment_status', ['failed', 'pending']);
+
+      if (refundError) {
+        logger.error(`[verifyPaymentSignature] Failed to flag requires_refund for order ${order.id}:`, refundError);
+      } else {
+        logger.warn(`[verifyPaymentSignature] Payment captured for cancelled order ${order.id} — flagged requires_refund.`);
+      }
+      return { success: true, message: 'Cancelled order — flagged requires_refund' };
+    }
+
+    logger.log(`[verifyPaymentSignature] Updating DB to mark order ${order.id} as paid...`);
+
+    // Mark as paid — DB as Source of Truth
+    const { data: updatedOrder, error: updateError } = await supabaseAdmin
+      .from('orders')
+      .update({
+        payment_status: 'paid',
+        order_status: 'confirmed',
+        razorpay_payment_id,
+      })
+      .eq('id', order.id)
+      .in('payment_status', ['pending', 'failed'])
+      .neq('order_status', 'cancelled')
+      .select()
+      .single();
+
+    if (!updatedOrder) {
+      // 0 rows matched: either a concurrent verify already paid it, or the
+      // auto-cancel cron flipped the row to cancelled in between. Re-read to
+      // tell the difference — money was captured, so never drop it silently.
+      const { data: fresh } = await supabaseAdmin
+        .from('orders')
+        .select('id, payment_status, order_status, cancelled_by')
+        .eq('id', order.id)
+        .single();
+
+      if (
+        fresh &&
+        fresh.order_status === 'cancelled' &&
+        (fresh.payment_status === 'pending' || fresh.payment_status === 'failed')
+      ) {
+        logger.warn(`[verifyPaymentSignature] Cron won the race for order ${order.id} — flagging requires_refund.`);
+        const { error: raceRefundError } = await supabaseAdmin
+          .from('orders')
+          .update({ payment_status: 'requires_refund', razorpay_payment_id })
+          .eq('id', order.id)
+          .in('payment_status', ['pending', 'failed']);
+
+        if (raceRefundError) {
+          logger.error(`[verifyPaymentSignature] Failed to flag requires_refund after lost race for order ${order.id}:`, raceRefundError);
+        }
+        return { success: true, message: 'Cancelled order — flagged requires_refund' };
+      }
+
+      // Another request already updated this order
+      return { success: true, message: 'Already processed' };
+    }
+
+    if (updateError) {
+      logger.error(`[verifyPaymentSignature] FAILURE: DB update failed for order ${order.id}:`, updateError);
+      return { success: false, error: 'Failed to update order status' };
+    }
+
+    logger.log(`[verifyPaymentSignature] SUCCESS: Order ${order.id} marked as paid in DB.`);
+    return { success: true };
+  } catch (err) {
+    logger.error('[verifyPaymentSignature] FAILURE: Unexpected error:', err);
+    return { success: false, error: 'Payment verification failed' };
+  }
+}
+
+/**
+ * Feature 1: Customer cancels their own order
+ * Guard: only allowed if status is NOT out_for_delivery, delivered, or already cancelled.
+ */
+export async function cancelOrder(orderId: string, reason?: string) {
+  logger.log(`[cancelOrder] ENTRY: Cancelling order ${orderId} with reason: "${reason || 'no reason provided'}"`);
+  try {
+    const auth = await verifyCustomerSession();
+    if (!auth.success || !auth.session) {
+      return { success: false, error: 'Not authorized to cancel this order' };
+    }
+
+    const { data: order, error: fetchError } = await supabaseAdmin
+      .from('orders')
+      .select('id, order_status, customer_phone, payment_status, payment_method, created_at')
+      .eq('id', orderId)
+      .single();
+
+    if (fetchError || !order) {
+      logger.warn(`[cancelOrder] FAILURE: Order ${orderId} not found`);
+      return { success: false, error: 'Order not found' };
+    }
+
+    if (order.customer_phone !== auth.session.phone || !auth.session.orderIds.includes(orderId)) {
+      return { success: false, error: 'Not authorized to cancel this order' };
+    }
+
+    if (order.order_status === 'cancelled') {
+      logger.log(`[cancelOrder] Order ${orderId} is already cancelled.`);
+      return { success: true, message: 'Order is already cancelled' };
+    }
+
+    // Cancellation only allowed before preparing, out_for_delivery or delivered
+    const forbiddenStatuses = ['preparing', 'ready', 'out_for_delivery', 'delivered'];
+    if (order.order_status && forbiddenStatuses.includes(order.order_status)) {
+      logger.warn(`[cancelOrder] FAILURE: Cannot cancel order ${orderId} because status is ${order.order_status}`);
+      return {
+        success: false,
+        error: `Cannot cancel order once it is ${order.order_status.replace(/_/g, ' ')}.`
+      };
+    }
+
+    // COD cancellation window: once the order is confirmed, the customer has
+    // 30 seconds to cancel (matches the UI countdown in OrderTracker).
+    // Without a created_at timestamp we cannot evaluate the window, so we
+    // allow cancellation (fail open) rather than blocking legitimate cancels.
+    if (order.order_status === 'confirmed' && order.created_at) {
+      const placedAt = new Date(order.created_at).getTime();
+      if (!Number.isNaN(placedAt) && Date.now() - placedAt > 30_000) {
+        logger.warn(`[cancelOrder] FAILURE: Cancel window expired for order ${orderId}`);
+        return {
+          success: false,
+          error: 'Cancellation window expired. Please contact the restaurant for help.'
+        };
+      }
+    }
+
+    if (!reason || reason.trim() === '') {
+      logger.warn(`[cancelOrder] FAILURE: Cancel reason required for order ${orderId}`);
+      return { success: false, error: 'Cancellation reason is required' };
+    }
+
+    logger.log(`[cancelOrder] Updating DB: Marking order ${orderId} as cancelled by customer.`);
+    const updatePayload: Record<string, unknown> = {
+      order_status: 'cancelled',
+      cancelled_by: 'customer',
+      cancel_reason: reason.trim(),
+    };
+    if (order.payment_status === 'paid') {
+      updatePayload.payment_status = 'requires_refund';
+    }
+
+    const { data: updatedOrder, error: updateError } = await supabaseAdmin
+      .from('orders')
+      .update(updatePayload)
+      .eq('id', orderId)
+      .select()
+      .single();
+
+    if (updateError || !updatedOrder) {
+      logger.error(`[cancelOrder] FAILURE: DB update failed for order ${orderId}:`, updateError);
+      return { success: false, error: updateError?.message || 'Failed to cancel order' };
+    }
+
+    logger.log(`[cancelOrder] SUCCESS: Order ${orderId} successfully cancelled by customer.`);
+    return {
+      success: true,
+      data: {
+        id: updatedOrder.id,
+        order_status: updatedOrder.order_status,
+        cancelled_by: updatedOrder.cancelled_by
+      }
+    };
+  } catch (err) {
+    logger.error('[cancelOrder] CRITICAL ERROR:', err);
+    return { success: false, error: 'Internal Server Error' };
+  }
+}
+
+/**
+ * Feature 2: Customer sends help message on any cancelled order
+ * Guard: only allowed if order exists and order_status is 'cancelled'.
+ */
+export async function sendHelpMessage(orderId: string, message: string) {
+  logger.log(`[sendHelpMessage] ENTRY: Sending help message for order ${orderId}: "${message}"`);
+  try {
+    if (!message || message.trim() === '') {
+      return { success: false, error: 'Help message cannot be empty' };
+    }
+
+    const auth = await verifyCustomerSession();
+    if (!auth.success || !auth.session) {
+      return { success: false, error: 'Not authorized to send help for this order' };
+    }
+
+    const { data: order, error: fetchError } = await supabaseAdmin
+      .from('orders')
+      .select('id, order_status, customer_phone')
+      .eq('id', orderId)
+      .single();
+
+    if (fetchError || !order) {
+      logger.warn(`[sendHelpMessage] FAILURE: Order ${orderId} not found`);
+      return { success: false, error: 'Order not found' };
+    }
+
+    if (order.customer_phone !== auth.session.phone || !auth.session.orderIds.includes(orderId)) {
+      return { success: false, error: 'Not authorized to send help for this order' };
+    }
+
+    if (order.order_status !== 'cancelled') {
+      logger.warn(`[sendHelpMessage] FAILURE: Cannot send help message for order ${orderId} because status is ${order.order_status}`);
+      return { success: false, error: 'Help message can only be sent for cancelled orders.' };
+    }
+
+    logger.log(`[sendHelpMessage] Updating DB: Saving customer help message for order ${orderId}.`);
+    const { data: updatedOrder, error: updateError } = await supabaseAdmin
+      .from('orders')
+      .update({
+        customer_help_message: message.trim()
+      })
+      .eq('id', orderId)
+      .select()
+      .single();
+
+    if (updateError || !updatedOrder) {
+      logger.error(`[sendHelpMessage] FAILURE: DB update failed for order ${orderId}:`, updateError);
+      return { success: false, error: updateError?.message || 'Failed to save help message' };
+    }
+
+    logger.log(`[sendHelpMessage] SUCCESS: Customer help message saved for order ${orderId}.`);
+    revalidatePath('/track/order/' + orderId);
+    return {
+      success: true,
+      data: {
+        id: updatedOrder.id,
+        customer_help_message: updatedOrder.customer_help_message
+      }
+    };
+  } catch (err) {
+    logger.error('[sendHelpMessage] CRITICAL ERROR:', err);
+    return { success: false, error: 'Internal Server Error' };
+  }
+}
+
+/**
+ * Feature: Owner marks a cancelled order's refund as completed
+ * Guard: order must exist and be cancelled
+ * Toggle: 'pending' ↔ 'refunded'
+ */
+export async function updateRefundStatus(orderId: string, status: 'pending' | 'refunded') {
+  logger.log(`[updateRefundStatus] ENTRY: Setting refund status for order ${orderId} to: "${status}"`);
+
+  const auth = await verifyAdminSession();
+  if (!auth.success) {
+    return { success: false, error: auth.error };
+  }
+
+  try {
+    const { data: order, error: fetchError } = await supabaseAdmin
+      .from('orders')
+      .select('id, order_status')
+      .eq('id', orderId)
+      .single();
+
+    if (fetchError || !order) {
+      logger.warn(`[updateRefundStatus] FAILURE: Order ${orderId} not found`);
+      return { success: false, error: 'Order not found' };
+    }
+
+    if (order.order_status !== 'cancelled') {
+      logger.warn(`[updateRefundStatus] FAILURE: Order ${orderId} is not cancelled (status: ${order.order_status})`);
+      return { success: false, error: 'Only cancelled orders can have their refund status managed.' };
+    }
+
+    logger.log(`[updateRefundStatus] Updating DB: Setting refund_status to ${status} for order ${orderId}.`);
+    const { data: updatedOrder, error: updateError } = await supabaseAdmin
+      .from('orders')
+      .update({
+        refund_status: status
+      })
+      .eq('id', orderId)
+      .select()
+      .single();
+
+    if (updateError || !updatedOrder) {
+      logger.error(`[updateRefundStatus] FAILURE: DB update failed for order ${orderId}:`, updateError);
+      return { success: false, error: updateError?.message || 'Failed to update refund status' };
+    }
+
+    logger.log(`[updateRefundStatus] SUCCESS: Refund status updated for order ${orderId} to ${status}.`);
+    return {
+      success: true,
+      data: {
+        id: updatedOrder.id,
+        refund_status: updatedOrder.refund_status
+      }
+    };
+  } catch (err) {
+    logger.error('[updateRefundStatus] CRITICAL ERROR:', err);
+    return { success: false, error: 'Internal Server Error' };
+  }
+}
+
+

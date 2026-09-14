@@ -1,0 +1,22 @@
+"use client";
+
+import { restaurant } from '../../config/restaurant';
+
+export default function LicenseLock() {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center bg-neutral-950 text-white">
+      <h1 className="text-2xl font-bold">{restaurant.name} is temporarily unavailable</h1>
+      <p className="mt-3 text-neutral-400 max-w-md">
+        Our ordering service is paused. Please call us directly to place your order.
+      </p>
+      {restaurant.phone ? (
+        <a
+          href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
+          className="mt-6 rounded-full bg-white px-6 py-3 font-semibold text-black"
+        >
+          Call {restaurant.phone}
+        </a>
+      ) : null}
+    </div>
+  );
+}

@@ -1,0 +1,524 @@
+import { test, expect, type Page, type Browser } from '@playwright/test';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { SignJWT } from 'jose';
+import bcrypt from 'bcryptjs';
+
+// E2E business-logic verification for the owner-side post-hoc batch merge
+// (BATCH-NIGHTLY-PROMPT.md B1-B5). Real browser + real DB + real Maps route
+// call. Asserts BEHAVIOUR, not implementation:
+//
+//   Case 1 (happy path): alert -> merge -> grouped trip card -> dispatch ->
+//            deliver both -> payout disclosure == disclosed trip total ->
+//            settle writes exactly the trip total (single settlement).
+//   Case 2 (no alert): opposite-direction pair held by one rider -> no banner.
+//   Case 3 (no alert): same-direction solos held by DIFFERENT riders -> no banner.
+//   Case 4 (blocked): direct RPC merge of an opposite-direction pair raises.
+//   Case 5 (display): single-# order numbers everywhere both roles look.
+//
+// Pricing (public price list, src/lib/pricing.ts — independent copy, never
+// import app code here). Probed live road distances (TWO_WHEELER,
+// SHORTER_DISTANCE, same call createOrder makes at checkout):
+//   resto->M1A = 3.070 km, resto->M1B = 3.260 km, M1A->M1B = 0.801 km.
+// Seed distances MUST equal those road distances: createOrder stores the Maps
+// route distance, and the SQL 1.4x detour guard compares the live trip
+// (3.871 km) against them (cap = 1.4 x 3.26 = 4.564).
+function deliveryFeeSlab(d: number): number {
+  if (d <= 2) return 30;
+  if (d <= 3) return 35;
+  if (d <= 5) return 45;
+  return 15 + Math.ceil(d - 5) * 7;
+}
+
+// Stored leg distances (road km, as createOrder would store them)
+const DIST_A = 3.07;
+const DIST_B = 3.26;
+const SOLO_A = deliveryFeeSlab(DIST_A) + Math.ceil(DIST_A) * 2; // 53
+const SOLO_B = deliveryFeeSlab(DIST_B) + Math.ceil(DIST_B) * 2; // 53
+const SOLO_TOTAL = SOLO_A + SOLO_B; // 106
+// Trip total T comes from the LIVE Maps route (cannot be hardcoded); the spec
+// parses it from the banner and asserts T + saving == 75 and T < 75.
+
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+const supabaseKey =
+  process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const JWT_SECRET =
+  process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
+
+const supabase: SupabaseClient = createClient(supabaseUrl, supabaseKey);
+
+const TAG = `E2EMG${Date.now().toString().slice(-6)}`;
+const RIDER_PASSWORD = 'test123';
+
+interface SeedRider {
+  id: string;
+  phone: string;
+  name: string;
+  totalSettledBefore: number;
+}
+
+const riders: Record<string, SeedRider> = {};
+const orderIds: Record<string, string> = {};
+// Banner-parsed figures from Case 1 (shared with settlement assertions)
+let tripTotal = 0;
+let tripSaving = 0;
+// Actual merged payout (stored earnings sum), Case 1
+let mergedTotal = 0;
+let settleDialogQuote = '';
+
+function seedOrderDef(
+  key: string,
+  riderId: string,
+  lat: number,
+  lng: number,
+  distKm: number,
+  earning: number,
+) {
+  return {
+    key,
+    customer_name: `${TAG}_${key}`,
+    customer_phone: `9${TAG.slice(-9)}`,
+    delivery_address: 'E2E Test Address, Gaya',
+    payment_method: 'cod',
+    total_amount: 250,
+    order_status: 'ready',
+    rider_id: riderId,
+    rider_earning: earning,
+    distance_km: distKm,
+    lat,
+    lng,
+    friendly_id: `${TAG}-${key}`,
+    items: [{ name: 'E2E Thali', quantity: 1, price: 250 }],
+  };
+}
+
+async function signAdminJWT(): Promise<string> {
+  const encoder = new globalThis.TextEncoder();
+  const secret = encoder.encode(JWT_SECRET);
+  return new SignJWT({ role: 'admin' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setExpirationTime('24h')
+    .sign(secret);
+}
+
+async function makeRider(key: string, phoneSuffix: string): Promise<SeedRider> {
+  const phone = `9997${phoneSuffix}${TAG.slice(-4)}`;
+  const hashedPassword = await bcrypt.hash(RIDER_PASSWORD, 10);
+  const { data: rider, error } = await supabase
+    .from('riders')
+    .insert({
+      name: `${TAG}_${key}`,
+      phone,
+      username: `${TAG}_${key}`.toLowerCase(),
+      password_hash: hashedPassword,
+      is_active: true,
+      is_online: true,
+      total_settled: 0,
+    })
+    .select('id, phone, total_settled')
+    .single();
+  if (error || !rider) throw new Error(`seed rider ${key}: ${error?.message}`);
+  return {
+    id: rider.id as string,
+    phone: rider.phone as string,
+    name: `${TAG}_${key}`,
+    totalSettledBefore: (rider.total_settled as number) || 0,
+  };
+}
+
+test.beforeAll(async () => {
+  // Hermetic reruns: a killed run skips afterAll, leaving stale E2EMG seeds
+  // whose pairs would fire banners into LATER runs (global alert map +
+  // 5s poll clobbers ?q= search). Sweep them before seeding.
+  const { data: staleOrders } = await supabase
+    .from('orders')
+    .select('id, batch_id')
+    .ilike('customer_name', 'E2EMG%');
+  const staleBatchIds = [...new Set((staleOrders || []).map((o) => o.batch_id).filter(Boolean))];
+  if ((staleOrders || []).length > 0) {
+    await supabase.from('order_items').delete().in('order_id', staleOrders!.map((o) => o.id));
+    await supabase.from('orders').delete().ilike('customer_name', 'E2EMG%');
+  }
+  if (staleBatchIds.length > 0) await supabase.from('batches').delete().in('id', staleBatchIds);
+  const { data: staleRiders } = await supabase.from('riders').select('id').ilike('name', 'E2EMG%');
+  if ((staleRiders || []).length > 0) {
+    await supabase.from('rider_settlements').delete().in('rider_id', staleRiders!.map((r) => r.id));
+    await supabase.from('riders').delete().ilike('name', 'E2EMG%');
+  }
+  console.log(
+    `[e2e-hygiene] swept ${(staleOrders || []).length} orders / ${(staleRiders || []).length} riders`,
+  );
+
+  riders.r1 = await makeRider('R1', '11');
+  riders.r2 = await makeRider('R2', '22');
+  riders.r3a = await makeRider('R3A', '33');
+  riders.r3b = await makeRider('R3B', '44');
+
+  const defs = [
+    // Case 1: same rider, same direction (NE of store)
+    seedOrderDef('M1A', riders.r1.id, 24.807, 85.022, DIST_A, SOLO_A),
+    seedOrderDef('M1B', riders.r1.id, 24.811, 85.026, DIST_B, SOLO_B),
+    // Case 2/4: same rider, OPPOSITE directions (NE vs S)
+    seedOrderDef('M2A', riders.r2.id, 24.806, 85.021, DIST_A, SOLO_A),
+    seedOrderDef('M2C', riders.r2.id, 24.787, 85.008, DIST_B, SOLO_B),
+    // Case 3: same direction, DIFFERENT riders
+    seedOrderDef('M3A', riders.r3a.id, 24.804, 85.019, DIST_A, SOLO_A),
+    seedOrderDef('M3B', riders.r3b.id, 24.81, 85.025, DIST_B, SOLO_B),
+  ];
+  for (const { key, ...row } of defs) {
+    const { data, error } = await supabase.from('orders').insert(row).select('id').single();
+    if (error || !data) throw new Error(`seed order ${key}: ${error?.message}`);
+    orderIds[key] = data.id as string;
+  }
+});
+
+test.afterAll(async () => {
+  const riderIds = Object.values(riders).map((r) => r.id);
+  if (riderIds.length === 0) return;
+  // Settlement rows written by Case 1
+  await supabase.from('rider_settlements').delete().in('rider_id', riderIds);
+  // Restore rider counters touched by settleWeeklyPayout
+  for (const r of Object.values(riders)) {
+    await supabase.from('riders').update({ total_settled: r.totalSettledBefore }).eq('id', r.id);
+  }
+  // Orders (children first to satisfy FKs)
+  const { data: testOrders } = await supabase.from('orders').select('id, batch_id').in('rider_id', riderIds);
+  const batchIds = [...new Set((testOrders || []).map((o) => o.batch_id).filter(Boolean))];
+  await supabase.from('order_items').delete().in(
+    'order_id',
+    (testOrders || []).map((o) => o.id),
+  );
+  await supabase.from('orders').delete().in('rider_id', riderIds);
+  if (batchIds.length > 0) await supabase.from('batches').delete().in('id', batchIds);
+  await supabase.from('riders').delete().in('id', riderIds);
+  // Prove zero leftovers
+  const { count: ordersLeft } = await supabase
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .in('rider_id', riderIds);
+  const { count: ridersLeft } = await supabase
+    .from('riders')
+    .select('id', { count: 'exact', head: true })
+    .in('id', riderIds);
+  expect(ordersLeft || 0).toBe(0);
+  expect(ridersLeft || 0).toBe(0);
+});
+
+async function ownerPage(page: Page, q: string): Promise<void> {
+  const adminToken = await signAdminJWT();
+  await page.context().addCookies([
+    {
+      name: 'admin_session',
+      value: adminToken,
+      domain: 'localhost',
+      path: '/',
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  const response = await page.goto(`/admin/orders?q=${q}`);
+  expect(response?.status()).toBe(200);
+  await expect(page.locator('text=Owner Dashboard')).toBeVisible({ timeout: 20000 });
+}
+
+async function assertNoDoubleHash(page: Page): Promise<void> {
+  const bodyText = (await page.locator('body').innerText()) || '';
+  expect(bodyText).not.toContain('##');
+}
+
+test.describe.serial('Post-hoc merge E2E', () => {
+  test('Case 1: alert discloses real saving, merge creates one trip', async ({ page }) => {
+    test.setTimeout(120000);
+    const mergeFailures: string[] = [];
+    page.on('dialog', async (dialog) => {
+      if (dialog.message().startsWith('Failed to merge:')) {
+        mergeFailures.push(dialog.message());
+      }
+      await dialog.dismiss();
+    });
+
+    await ownerPage(page, `${TAG}_M1`);
+
+    // Alert fires on the 5s poll — allow generous time.
+    const banner = page.locator('text=Both stops already with');
+    await expect(banner).toBeVisible({ timeout: 40000 });
+    const bannerText = (await banner.first().innerText()) || '';
+    expect(bannerText).toContain(riders.r1.name);
+
+    const card = page.locator('.glass-card', { hasText: `${TAG}_M1A` });
+    const figures = (await card.first().innerText()) || '';
+    const soloMatch = figures.match(/Solo ₹(\d+)\+₹(\d+) → Trip ₹(\d+)/);
+    const saveMatch = figures.match(/saves ₹(\d+)/);
+    const dirMatch = figures.match(/same direction \(([\d.]+)°\)/);
+    expect(soloMatch).not.toBeNull();
+    expect(saveMatch).not.toBeNull();
+    expect(dirMatch).not.toBeNull();
+    const [, soloA, soloB, trip] = soloMatch!.map(Number);
+    tripTotal = trip;
+    tripSaving = Number(saveMatch![1]);
+    const angular = Number(dirMatch![1]);
+    // Independently-known solo legs from pricing slabs (spec, not app code).
+    expect(soloA).toBe(SOLO_A);
+    expect(soloB).toBe(SOLO_B);
+    // Disclosure is self-consistent: trip + saving == solo total, saving real.
+    expect(tripTotal + tripSaving).toBe(SOLO_TOTAL);
+    expect(tripTotal).toBeLessThan(SOLO_TOTAL);
+    expect(angular).toBeLessThanOrEqual(90);
+
+    await assertNoDoubleHash(page);
+
+    // Merge — real Maps route call inside combineHeldPair.
+    await card.first().locator('button:has-text("Merge into 1 trip")').click();
+    await page.waitForTimeout(8000);
+    expect(mergeFailures).toEqual([]);
+
+    // One trip in the DB: shared batch, stored earnings == disclosed trip.
+    const { data: merged } = await supabase
+      .from('orders')
+      .select('id, batch_id, rider_earning')
+      .in('id', [orderIds.M1A, orderIds.M1B]);
+    expect(merged).toHaveLength(2);
+    expect(merged![0].batch_id).not.toBeNull();
+    expect(merged![0].batch_id).toBe(merged![1].batch_id);
+    const storedSum =
+      (merged![0].rider_earning as number) + (merged![1].rider_earning as number);
+    // Exact outcome from LIVE inputs: audit row carries the road trip the
+    // merge was priced on; fees come from the stored solo legs.
+    const { data: batch } = await supabase
+      .from('batches')
+      .select('trip_distance_km, trip_dead_miles')
+      .eq('id', merged![0].batch_id)
+      .single();
+    expect(batch).not.toBeNull();
+    const liveTripDead = batch!.trip_dead_miles as number;
+    expect(liveTripDead).toBe(Math.ceil(batch!.trip_distance_km as number) * 2);
+    const expectedSum = deliveryFeeSlab(DIST_A) + deliveryFeeSlab(DIST_B) + liveTripDead;
+    expect(storedSum).toBe(expectedSum);
+    // The merge REALLY saved money vs the two solos.
+    const realizedSaving = SOLO_TOTAL - storedSum;
+    expect(realizedSaving).toBeGreaterThan(0);
+    mergedTotal = storedSum;
+    test.info().annotations.push({
+      type: 'realized-saving',
+      description: `solo ${SOLO_TOTAL} -> merged ${storedSum} (saved ${realizedSaving}; disclosed ${tripSaving})`,
+    });
+    // Disclosure accuracy (recorded, non-blocking): the banner priced the trip
+    // on a haversine estimate, the merge on the live road route. Road >=
+    // crow-flies, so any drift overstates the saving. Evidence for the report.
+    test.info().annotations.push({
+      type: 'disclosure-drift',
+      description: `banner trip ₹${tripTotal} (saves ₹${tripSaving}) vs merged ₹${storedSum} (saves ₹${realizedSaving})`,
+    });
+    console.log(
+      `[disclosure-drift] banner trip=${tripTotal} saving=${tripSaving} | merged=${storedSum} realized=${realizedSaving}`,
+    );
+    // Banner is gone after the merge.
+    await expect(page.locator('text=Both stops already with')).toHaveCount(0, {
+      timeout: 20000,
+    });
+  });
+
+  test('Case 1 (cont): rider sees ONE grouped trip card, dispatches, delivers both', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(180000);
+    // Rider in a fresh context (owner admin cookie lives on `page`).
+    const riderContext = await (browser as Browser).newContext();
+    const riderPage = await riderContext.newPage();
+    try {
+      await riderPage.goto('/rider/login');
+      await riderPage.waitForSelector('input[placeholder="Phone Number"]', { timeout: 15000 });
+      await riderPage.fill('input[placeholder="Phone Number"]', riders.r1.phone);
+      await riderPage.fill('input[placeholder="Password"]', RIDER_PASSWORD);
+      await riderPage.click('button:has-text("Login")');
+      await riderPage.waitForURL('/rider/dashboard', { timeout: 20000 });
+
+      // The rider must be ONLINE or dispatchOrder's batch branch blocks the
+      // dispatch (by design E4: never strand a trip on an offline rider).
+      await riderPage.locator('button:has-text("GO ONLINE")').click();
+      await expect(riderPage.locator('text=Online & Ready')).toBeVisible({
+        timeout: 15000,
+      });
+      // The toggle syncs to the DB async — wait for it, or the dispatch
+      // below eats an "offline" alert dialog and the trip never moves.
+      await expect
+        .poll(
+          async () =>
+            (
+              await supabase
+                .from('riders')
+                .select('is_online')
+                .eq('id', riders.r1.id)
+                .single()
+            ).data?.is_online ?? null,
+          { timeout: 20000 },
+        )
+        .toBe(true);
+
+      // Owner dispatches the trip ONCE from M1A's card: dispatchOrder's
+      // batch branch moves the sibling stop with it, so both cards leave
+      // Kitchen together — a second click races the list refresh and flakes.
+      const ownerDialogs: string[] = [];
+      page.on('dialog', async (d) => {
+        ownerDialogs.push(d.message());
+        await d.dismiss();
+      });
+      await ownerPage(page, `${TAG}_M1`);
+      const stopCard = page.locator('.glass-card', { hasText: `${TAG}_M1A` });
+      await stopCard
+        .first()
+        .locator('button:has-text("Dispatch Rider")')
+        .click();
+      await page.waitForTimeout(3000);
+      expect(ownerDialogs).toEqual([]);
+      // Dispatch really happened (not silently blocked): both stops leave ready.
+      await expect
+        .poll(
+          async () =>
+            (
+              await supabase
+                .from('orders')
+                .select('id')
+                .in('id', [orderIds.M1A, orderIds.M1B])
+                .eq('order_status', 'out_for_delivery')
+            ).data?.length ?? 0,
+          { timeout: 20000 },
+        )
+        .toBe(2);
+
+      await riderPage.reload();
+      await expect(riderPage.locator('text=Batch Trip · 2 stops')).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(riderPage.locator('text=Combined by restaurant')).toBeVisible();
+      const tripText = (await riderPage.locator('body').innerText()) || '';
+      expect(tripText).not.toContain('##');
+      // Per-stop delivery actions, not a single shared button.
+      await expect(riderPage.getByText('Delivered')).toHaveCount(2);
+
+      // Deliver both stops through the confirmation modal.
+      for (let i = 0; i < 2; i++) {
+        await riderPage.getByText('Delivered').first().click();
+        await riderPage.locator('button:has-text("Yes, Delivered")').click();
+        await riderPage.waitForTimeout(3000);
+      }
+      await riderPage.reload();
+      await expect(riderPage.locator('text=Batch Trip · 2 stops')).toHaveCount(0, {
+        timeout: 30000,
+      });
+    } finally {
+      await riderContext.close();
+    }
+
+    const { data: delivered } = await supabase
+      .from('orders')
+      .select('id, order_status')
+      .in('id', [orderIds.M1A, orderIds.M1B]);
+    expect(delivered!.map((o) => o.order_status).sort()).toEqual(['delivered', 'delivered']);
+  });
+
+  test('Case 1 (cont): payout disclosure matches the trip, settle writes it once', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    page.on('dialog', async (dialog) => {
+      settleDialogQuote = dialog.message();
+      await dialog.accept();
+    });
+
+    await ownerPage(page, `${TAG}_M1`);
+    await expect(page.locator('text=Rider Payouts (This Week)')).toBeVisible({
+      timeout: 30000,
+    });
+    const row = page.locator('tr', { hasText: riders.r1.phone });
+    await expect(row).toBeVisible({ timeout: 30000 });
+    const cells = await row.first().locator('td').allInnerTexts();
+    // cells: Rider | Orders | Delivery | Pickup | Bonus | Total Due | Action
+    const totalDue = Number(cells[5].replace(/[^0-9]/g, ''));
+    // BUSINESS INVARIANT: the owner pays exactly the merged trip total —
+    // not the solo total (the first-stop pickup must not be charged on top
+    // of the trip earning that already carries the trip dead miles).
+    expect.soft(totalDue).toBe(mergedTotal);
+
+    await row.first().locator('button:has-text("Settle")').click();
+    await expect(row.first().locator('text=Settled')).toBeVisible({ timeout: 30000 });
+
+    // The confirm dialog must quote the same figure that gets recorded.
+    const { data: settlement } = await supabase
+      .from('rider_settlements')
+      .select('total_amount, total_deliveries')
+      .eq('rider_id', riders.r1.id)
+      .order('settled_at', { ascending: false })
+      .limit(1)
+      .single();
+    expect(settlement).not.toBeNull();
+    // Real money: exactly the merged trip total (single settlement).
+    expect(settlement!.total_amount as number).toBe(mergedTotal);
+    expect.soft(settleDialogQuote).toContain(String(settlement!.total_amount));
+  });
+
+  test('Case 2: opposite-direction pair shows NO merge banner', async ({ page }) => {
+    test.setTimeout(90000);
+    await ownerPage(page, `${TAG}_M2`);
+    // Wait past at least two alert polls so absence is meaningful.
+    await page.waitForTimeout(12000);
+    // Scoped per-card: the dashboard's 5s poll overwrites the ?q= filter with
+    // the full live list (pre-existing app bug), so global counts would catch
+    // unrelated live-data banners. Both solos still render independently.
+    for (const key of [`${TAG}_M2A`, `${TAG}_M2C`]) {
+      const card = page.locator('.glass-card', { hasText: key });
+      await expect(card.first()).toBeVisible();
+      await expect(
+        card.first().locator('text=Both stops already with'),
+      ).toHaveCount(0);
+      await expect(
+        card.first().locator('button:has-text("Merge into 1 trip")'),
+      ).toHaveCount(0);
+    }
+    await assertNoDoubleHash(page);
+  });
+
+  test('Case 3: same-direction solos with DIFFERENT riders show NO banner', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    await ownerPage(page, `${TAG}_M3`);
+    await page.waitForTimeout(12000);
+    // Same per-card scoping rationale as Case 2 (poll overwrites ?q= filter).
+    for (const key of [`${TAG}_M3A`, `${TAG}_M3B`]) {
+      const card = page.locator('.glass-card', { hasText: key });
+      await expect(card.first()).toBeVisible();
+      await expect(
+        card.first().locator('text=Both stops already with'),
+      ).toHaveCount(0);
+      await expect(
+        card.first().locator('button:has-text("Merge into 1 trip")'),
+      ).toHaveCount(0);
+    }
+    await assertNoDoubleHash(page);
+  });
+
+  test('Case 4: direct RPC merge of an opposite-direction pair is rejected', async () => {
+    const { error } = await supabase.rpc('join_batch_held_pair', {
+      p_batch_id: crypto.randomUUID(),
+      p_order_a_id: orderIds.M2C,
+      p_order_b_id: orderIds.M2A,
+      p_rider_id: riders.r2.id,
+      p_rider_phone: riders.r2.phone,
+      p_stop_order: [orderIds.M2C, orderIds.M2A],
+      p_earning_a: SOLO_A,
+      p_earning_b: SOLO_B,
+      p_trip_km: 5.0,
+      p_trip_dead_miles: 10,
+      p_created_by: 'e2e-negative',
+    });
+    expect(error).not.toBeNull();
+    expect(error!.message).toMatch(/direction mismatch/i);
+    // No partial state: both orders still solo + unbatched.
+    const { data: untouched } = await supabase
+      .from('orders')
+      .select('id, batch_id, order_status')
+      .in('id', [orderIds.M2A, orderIds.M2C]);
+    expect(untouched!.every((o) => o.batch_id === null)).toBe(true);
+  });
+});

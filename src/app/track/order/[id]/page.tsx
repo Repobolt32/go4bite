@@ -1,0 +1,232 @@
+"use client";
+
+import { useEffect, useState, useRef, useCallback } from 'react';
+import { useParams } from 'next/navigation';
+import { getOrderById, getServerNow } from '@/app/actions/trackActions';
+import { cancelOrder, sendHelpMessage } from '@/app/actions/orderActions';
+import Header from '@/components/Header';
+import OrderTracker from '@/components/OrderTracker';
+import type { OrderRecord } from '@/types/orders';
+import { ReceiptText, ChevronLeft } from 'lucide-react';
+import Link from 'next/link';
+import { logger } from '@/lib/logger';
+
+export default function SingleOrderPage() {
+  const params = useParams();
+  const [order, setOrder] = useState<OrderRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [serverNow, setServerNow] = useState<string | null>(null);
+
+  // BUG-03 fix: Use ref to avoid stale closure in polling callback.
+  // This lets the interval always compare against the latest status without
+  // being listed as a useEffect dependency (which would tear down the subscription
+  // on every status change).
+  const orderStatusRef = useRef<string | null>(null);
+  useEffect(() => {
+    orderStatusRef.current = order?.order_status ?? null;
+  }, [order?.order_status]);
+
+  const fetchOrder = useCallback(async (): Promise<boolean> => {
+    if (!params.id) return false;
+    try {
+      const [data, now] = await Promise.all([
+        getOrderById(params.id as string),
+        getServerNow(),
+      ]);
+      if (data) {
+        setOrder(data);
+        setServerNow(now);
+        setLoading(false);
+        if (typeof window !== 'undefined' && data.customer_phone) {
+          localStorage.setItem('customer_phone', data.customer_phone);
+        }
+        return true;
+      }
+      return false;
+    } catch (err) {
+      logger.error('[Track] Fetch error:', err);
+      return false;
+    }
+  }, [params.id]);
+
+  useEffect(() => {
+    if (!params.id) return;
+
+    let attempts = 0;
+    const maxAttempts = 5;
+    let pollForLoad: ReturnType<typeof setInterval> | null = null;
+
+    const init = async () => {
+      const success = await fetchOrder();
+      if (success) return;
+
+      // Poll until order appears (handles newly placed orders)
+      pollForLoad = setInterval(async () => {
+        attempts++;
+        const found = await fetchOrder();
+        if (found || attempts >= maxAttempts) {
+          if (pollForLoad) clearInterval(pollForLoad);
+          setLoading(false);
+        }
+      }, 1000);
+    };
+
+    init();
+
+    // Polling only: Realtime on views never fires (BUG-021). Keep poll as primary.
+    // Dependency array is [params.id] only, so this interval is NOT recreated on
+    // every status change.
+    const pollInterval = setInterval(async () => {
+      const freshData = await getOrderById(params.id as string);
+      if (freshData && freshData.order_status !== orderStatusRef.current) {
+        setOrder(freshData);
+      }
+    }, 5000);
+
+    return () => {
+      if (pollForLoad) clearInterval(pollForLoad);
+      clearInterval(pollInterval);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.id]); // Intentionally stable — no order.order_status dependency
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Header />
+        <div className="flex items-center justify-center pt-20">
+          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!order) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Header />
+        <div className="text-center pt-20">
+          <h2 className="text-2xl font-black text-gray-900">Order Not Found</h2>
+        </div>
+      </div>
+    );
+  }
+
+  const handleCancel = async (reason?: string) => {
+    return await cancelOrder(order.id, reason);
+  };
+
+  const handleSendHelp = async (message: string) => {
+    return await sendHelpMessage(order.id, message);
+  };
+
+  const itemsSubtotal = (order.items || []).reduce(
+    (sum, item) => sum + (item.price_at_order || item.price || 0) * item.quantity,
+    0
+  );
+  const deliveryFee = order.delivery_fee ?? 0;
+  const discountAmount = order.discount_amount ?? 0;
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col pb-12">
+      <Header variant="light" />
+
+      <main className="flex-1 p-6 max-w-4xl mx-auto w-full grid grid-cols-1 md:grid-cols-2 gap-8">
+        {/* Left Column: Real-time Tracker */}
+        <section className="space-y-6">
+          <Link href={`/track/${order.customer_phone}`} className="inline-flex items-center gap-2 text-gray-400 font-bold hover:text-primary transition-colors mb-2">
+            <ChevronLeft size={18} />
+            Back to List
+          </Link>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <h2 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight text-center sm:text-left">{order.friendly_id}</h2>
+            <div className="text-center sm:text-right">
+              <span className="block text-[10px] font-black text-gray-300 uppercase tracking-widest mb-1">Status</span>
+              <span
+                data-testid="order-status-heading"
+                className="text-xs sm:text-sm font-black text-primary uppercase tracking-widest bg-primary/5 px-4 py-1 rounded-full border border-primary/10"
+              >
+                {(order.order_status || 'created').replace(/_/g, ' ')}
+              </span>
+            </div>
+          </div>
+
+          <OrderTracker
+            orderId={order.id}
+            initialStatus={order.order_status || 'created'}
+            initialRiderPhone={order.rider_phone}
+            durationSeconds={order.duration_seconds}
+            riderStartedAt={order.rider_started_at}
+            orderLat={order.lat}
+            orderLng={order.lng}
+            initialCancelledBy={order.cancelled_by}
+            initialCancelReason={order.cancel_reason}
+            initialCustomerHelpMessage={order.customer_help_message}
+            createdAt={order.created_at}
+            serverNow={serverNow}
+            onCancel={handleCancel}
+            onSendHelp={handleSendHelp}
+          />
+        </section>
+
+        {/* Right Column: Order Details */}
+        <section className="space-y-6">
+          <div className="bg-white p-5 sm:p-8 rounded-bento shadow-xl shadow-gray-200 border border-gray-100">
+            <h3 className="text-xl font-black text-gray-900 mb-6 flex items-center gap-3">
+              <ReceiptText size={22} className="text-primary" />
+              Order Summary
+            </h3>
+
+            <div className="space-y-4 mb-8">
+              {order.items.map((item, idx) => (
+                <div key={idx} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 bg-gray-50 rounded-xl flex items-center justify-center text-primary font-black">
+                      {item.quantity}
+                    </div>
+                    <span className="font-bold text-gray-900">{item.name}</span>
+                  </div>
+                  <span className="font-black text-gray-900 ml-4">Rs {(item.price_at_order || item.price || 0) * item.quantity}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-4 pt-4 border-t-2 border-dashed border-gray-100">
+              <div className="flex justify-between items-center text-gray-400 font-bold">
+                <span>Subtotal</span>
+                <span>Rs {itemsSubtotal}</span>
+              </div>
+              <div className="flex justify-between items-center text-gray-400 font-bold">
+                <span>Delivery Fee</span>
+                <span>{order.distance_km != null ? `Rs ${deliveryFee}` : 'Included'}</span>
+              </div>
+              {discountAmount > 0 && (
+                <div className="flex justify-between items-center text-emerald-500 font-bold">
+                  <span>Discount</span>
+                  <span>-Rs {discountAmount}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center">
+                <span className="text-gray-900 font-black text-lg">Total Payable</span>
+                <span className="text-primary font-black text-2xl tracking-tight">Rs {order.total_amount}</span>
+              </div>
+            </div>
+
+            <div className="mt-8 pt-6 border-t border-gray-50">
+              <div className="flex items-center justify-between text-xs font-black text-gray-300 uppercase tracking-widest">
+                <span>Payment</span>
+                <span className="text-gray-900">{order.payment_method}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Delivery Note */}
+          <div className="bg-primary/5 p-6 rounded-bento border border-primary/10">
+            <h4 className="text-sm font-black text-primary uppercase tracking-widest mb-2">Delivery To</h4>
+            <p className="text-gray-900 font-bold leading-relaxed">{order.delivery_address}</p>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

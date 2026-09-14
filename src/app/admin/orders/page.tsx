@@ -1,0 +1,64 @@
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import OwnerDashboardClient from '@/components/owner/OwnerDashboardClient';
+import { toOrderRecord } from '@/types/orders';
+import { Database } from '@/types/database.types';
+import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
+import { Suspense } from 'react';
+
+export const dynamic = 'force-dynamic';
+
+export default async function AdminOrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const params = await searchParams;
+  // Sanitize up-front: a query of only delimiters (e.g. "((") falls back to
+  // the unfiltered list instead of a match-all ilike.%% clause.
+  const cleanQuery = sanitizeOrderSearchQuery(params.q);
+
+  let initialOrders: Database['public']['Tables']['orders']['Row'][] = [];
+
+  if (cleanQuery) {
+    // Same clause the poll applies via getOrdersForOwner(): sanitized so
+    // commas/parens in the input can't corrupt the PostgREST .or() filter.
+    const { data: searchResults, error } = await supabaseAdmin
+      .from('orders')
+      .select('*')
+      .or(buildOrderSearchOrClause(cleanQuery))
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+  initialOrders = searchResults || [];
+    if (error) console.error('Search error:', error);
+  } else {
+    const { data: recentOrders } = await supabaseAdmin
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    initialOrders = recentOrders || [];
+  }
+
+  // Fetch online status
+  const { data: settings } = await supabaseAdmin
+    .from('restaurant_settings')
+    .select('online_status')
+    .eq('id', 1)
+    .single();
+
+  const onlineStatus = settings?.online_status ?? true;
+
+  return (
+    <div className="space-y-8">
+      {/* Suspense boundary: OwnerDashboardClient reads ?q= via useSearchParams */}
+      <Suspense>
+        <OwnerDashboardClient
+          initialOrders={(initialOrders ?? []).map(toOrderRecord)}
+          initialOnlineStatus={onlineStatus}
+        />
+      </Suspense>
+    </div>
+  );
+}

@@ -1,0 +1,411 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  mockSelect: vi.fn(),
+  mockEq: vi.fn(),
+  mockNot: vi.fn(),
+  mockIs: vi.fn(),
+  mockGte: vi.fn(),
+  mockOrder: vi.fn(),
+  mockIn: vi.fn(),
+  mockUpdate: vi.fn(),
+  mockSingle: vi.fn(),
+  mockFrom: vi.fn(),
+  mockRpc: vi.fn(),
+  mockVerifyAdminSession: vi.fn(),
+}));
+
+vi.mock('@/lib/auth', () => ({
+  verifyAdminSession: mocks.mockVerifyAdminSession,
+}));
+
+vi.mock('@/lib/supabaseAdmin', () => ({
+  supabaseAdmin: {
+    from: mocks.mockFrom,
+    rpc: mocks.mockRpc,
+  },
+}));
+
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
+}));
+
+vi.mock('@/lib/validation', () => ({
+  getRestoCoordinates: vi.fn().mockReturnValue({ lat: 24.79, lng: 85.01 }),
+  isValidUUID: (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id),
+}));
+
+const tripMocks = vi.hoisted(() => ({
+  getGoogleMapsRouteData: vi.fn(),
+  getGoogleMapsTripRouteData: vi.fn(),
+}));
+
+vi.mock('@/app/actions/distanceActions', () => ({
+  getGoogleMapsRouteData: tripMocks.getGoogleMapsRouteData,
+  getGoogleMapsTripRouteData: tripMocks.getGoogleMapsTripRouteData,
+}));
+
+import { getLostBatchAlerts, combineHeldPair } from '@/app/actions/ownerActions';
+import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
+
+const ORDER_A_ID = '11111111-2222-3333-4444-555555555555';
+const ORDER_B_ID = '22222222-3333-4444-5555-666666666666';
+const RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const OTHER_RIDER_ID = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+
+const heldRowA = {
+  id: ORDER_A_ID,
+  order_status: 'preparing',
+  rider_id: RIDER_ID,
+  batch_id: null,
+  lat: 24.8,
+  lng: 85.02,
+  distance_km: 1.5,
+  rider_accepted_at: '2026-05-31T10:00:00.000Z',
+  food_ready_at: null,
+};
+const heldRowB = {
+  id: ORDER_B_ID,
+  order_status: 'ready',
+  rider_id: RIDER_ID,
+  batch_id: null,
+  lat: 24.806,
+  lng: 85.026,
+  distance_km: 2.2,
+  rider_accepted_at: null,
+  food_ready_at: null,
+};
+const activeRiderRow = {
+  id: RIDER_ID,
+  name: 'Rider X',
+  phone: '9999999999',
+  current_location: { lat: 24.791, lng: 85.011 },
+  is_online: true,
+  is_active: true,
+};
+
+// held solos: select → in → not → is → is (promise)
+const heldChain = (data: unknown) => ({
+  select: () => ({
+    in: () => ({
+      not: () => ({
+        is: () => ({
+          is: () => Promise.resolve({ data, error: null }),
+        }),
+      }),
+    }),
+  }),
+});
+// riders: select → in (promise)
+const ridersChain = (data: unknown) => ({
+  select: () => ({
+    in: () => Promise.resolve({ data, error: null }),
+  }),
+});
+
+describe('getLostBatchAlerts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+  });
+
+  it('should reject without admin session', async () => {
+    mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+
+    const result = await getLostBatchAlerts();
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Unauthorized');
+  });
+
+  it('should return empty array when no held solos exist', async () => {
+    mocks.mockFrom.mockReturnValueOnce(heldChain([]));
+
+    const result = await getLostBatchAlerts();
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual([]);
+  });
+
+  it('should return a merge-kind alert for an eligible same-rider pair', async () => {
+    mocks.mockFrom
+      .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
+      .mockReturnValueOnce(ridersChain([activeRiderRow]));
+
+    const result = await getLostBatchAlerts();
+    expect(result.success).toBe(true);
+    expect(result.data).toHaveLength(1);
+    const alert = result.data![0];
+    expect(alert.kind).toBe('merge');
+    expect(alert.riderId).toBe(RIDER_ID);
+    expect(alert.riderName).toBe('Rider X');
+    expect(alert.orderAId).toBe(ORDER_A_ID);
+    expect(alert.orderBId).toBe(ORDER_B_ID);
+    expect(alert.ownerSaving).toBeGreaterThan(0);
+    expect(alert.ownerSaving).toBe(alert.soloA + alert.soloB - alert.tripEarning);
+    expect(typeof alert.angularDiffDeg).toBe('number');
+    expect(typeof alert.tripKm).toBe('number');
+  });
+
+  it('should return empty for an opposite-direction held pair', async () => {
+    const oppositeB = { ...heldRowB, lat: 24.78, lng: 85.0 };
+    mocks.mockFrom
+      .mockReturnValueOnce(heldChain([heldRowA, oppositeB]))
+      .mockReturnValueOnce(ridersChain([activeRiderRow]));
+
+    const result = await getLostBatchAlerts();
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual([]);
+  });
+
+  it('should alert even when the holding rider is offline (online ignored per G1)', async () => {
+    mocks.mockFrom
+      .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
+      .mockReturnValueOnce(ridersChain([{ ...activeRiderRow, is_online: false }]));
+
+    const result = await getLostBatchAlerts();
+    expect(result.success).toBe(true);
+    expect(result.data).toHaveLength(1);
+  });
+
+  it('should exclude pairs whose rider is inactive', async () => {
+    mocks.mockFrom
+      .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
+      .mockReturnValueOnce(ridersChain([{ ...activeRiderRow, is_active: false }]));
+
+    const result = await getLostBatchAlerts();
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual([]);
+  });
+
+  it('BUG-017: prices merge alerts from the real Google route (same source as combine)', async () => {
+    mocks.mockFrom
+      .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
+      .mockReturnValueOnce(ridersChain([activeRiderRow]));
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
+      distanceKm: 2.0,
+      durationSeconds: 400,
+      legs: [],
+    });
+
+    const result = await getLostBatchAlerts();
+    expect(tripMocks.getGoogleMapsTripRouteData).toHaveBeenCalled();
+    expect(result.success).toBe(true);
+    expect(result.data).toHaveLength(1);
+    expect(result.data![0].tripKm).toBe(2.0);
+  });
+
+  it('BUG-001: suppresses held pairs failing the detour guard', async () => {
+    mocks.mockFrom
+      .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
+      .mockReturnValueOnce(ridersChain([activeRiderRow]));
+    // Longest solo leg 2.2 → 1.4 × 2.2 = 3.08 < 3.5 → detour guard fails;
+    // saving (+2) still positive so the detour check is provably the filter.
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
+      distanceKm: 3.5,
+      durationSeconds: 700,
+      legs: [],
+    });
+
+    const result = await getLostBatchAlerts();
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual([]);
+  });
+});
+
+describe('combineHeldPair', () => {
+  const tripRoute = {
+    distanceKm: 2.0,
+    durationSeconds: 400,
+    legs: [
+      { distanceKm: 1.0, durationSeconds: 200 },
+      { distanceKm: 1.0, durationSeconds: 200 },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+
+    const chain = {
+      select: mocks.mockSelect,
+      eq: mocks.mockEq,
+      not: mocks.mockNot,
+      is: mocks.mockIs,
+      gte: mocks.mockGte,
+      order: mocks.mockOrder,
+      in: mocks.mockIn,
+      update: mocks.mockUpdate,
+      single: mocks.mockSingle,
+    };
+    mocks.mockFrom.mockReturnValue(chain);
+    mocks.mockSelect.mockReturnValue(chain);
+    mocks.mockEq.mockReturnValue(chain);
+    mocks.mockNot.mockReturnValue(chain);
+    mocks.mockIs.mockReturnValue(chain);
+    mocks.mockGte.mockReturnValue(chain);
+    mocks.mockIn.mockReturnValue(chain);
+    mocks.mockUpdate.mockReturnValue(chain);
+  });
+
+  it('should reject invalid order IDs', async () => {
+    const result = await combineHeldPair('not-a-uuid', ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Invalid order ID');
+  });
+
+  it('should reject merging an order with itself', async () => {
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_A_ID);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Cannot batch an order with itself');
+  });
+
+  it('should block pairs held by different riders', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: { ...heldRowB, rider_id: OTHER_RIDER_ID }, error: null });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(mocks.mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('should block when the holding rider is inactive (online ignored)', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: heldRowB, error: null })
+      .mockResolvedValueOnce({
+        data: { ...activeRiderRow, is_online: false, is_active: false },
+        error: null,
+      });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(mocks.mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('should merge when the holding rider is offline but active', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: heldRowB, error: null })
+      .mockResolvedValueOnce({
+        data: { ...activeRiderRow, is_online: false, is_active: true },
+        error: null,
+      });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(tripRoute);
+    mocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(true);
+    expect(mocks.mockRpc).toHaveBeenCalledWith(
+      'join_batch_held_pair',
+      expect.objectContaining({ p_order_a_id: ORDER_A_ID, p_order_b_id: ORDER_B_ID }),
+    );
+  });
+
+  it('should block opposite-direction held pairs via the engine', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: { ...heldRowB, lat: 24.78, lng: 85.0 }, error: null })
+      .mockResolvedValueOnce({ data: activeRiderRow, error: null });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/direction mismatch/);
+    expect(mocks.mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('should block when the trip route is unavailable', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: heldRowB, error: null })
+      .mockResolvedValueOnce({ data: activeRiderRow, error: null });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(null);
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Route unavailable');
+    expect(mocks.mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('should block when ownerSaving <= 0 (never cut rider pay for zero owner benefit)', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: heldRowB, error: null })
+      .mockResolvedValueOnce({ data: activeRiderRow, error: null });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 99 });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(mocks.mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('BUG-001: blocks merge failing the detour guard (trip > 1.4x longest solo leg)', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: heldRowB, error: null })
+      .mockResolvedValueOnce({ data: activeRiderRow, error: null });
+    // 3.5 km > 1.4 × 2.2 = 3.08 → detour fails; saving (+2) still > 0 so the
+    // detour error is provably the one that fired.
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 3.5 });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/detour/i);
+    expect(mocks.mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('should join via join_batch_held_pair with trip pricing split onto the final stop', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: heldRowB, error: null })
+      .mockResolvedValueOnce({ data: activeRiderRow, error: null });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(tripRoute);
+    mocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(true);
+
+    const tripDead = Math.ceil(tripRoute.distanceKm) * DEAD_MILES_PER_KM;
+    const feeA = calculateDeliveryFee(1.5);
+    const feeB = calculateDeliveryFee(2.2);
+
+    expect(mocks.mockRpc).toHaveBeenCalledWith(
+      'join_batch_held_pair',
+      expect.objectContaining({
+        p_order_a_id: ORDER_A_ID,
+        p_order_b_id: ORDER_B_ID,
+        p_rider_id: RIDER_ID,
+        p_stop_order: [ORDER_A_ID, ORDER_B_ID],
+        p_earning_a: feeA,
+        p_earning_b: feeB + tripDead,
+        p_trip_km: tripRoute.distanceKm,
+        p_trip_dead_miles: tripDead,
+        p_created_by: 'admin',
+      }),
+    );
+    expect(result.data).toEqual(
+      expect.objectContaining({
+        orderAId: ORDER_A_ID,
+        orderBId: ORDER_B_ID,
+        riderId: RIDER_ID,
+        riderName: 'Rider X',
+        tripKm: tripRoute.distanceKm,
+      }),
+    );
+    expect(typeof result.data!.batchId).toBe('string');
+  });
+
+  it('should surface join_batch_held_pair RPC errors (owner-owner + startRiding races)', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: heldRowB, error: null })
+      .mockResolvedValueOnce({ data: activeRiderRow, error: null });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(tripRoute);
+    mocks.mockRpc.mockResolvedValueOnce({
+      error: { message: 'join_batch_held_pair: order B not eligible' },
+    });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('join_batch_held_pair: order B not eligible');
+  });
+});
