@@ -56,7 +56,7 @@ export async function login(password: string) {
     }
 
     const license = await checkLicense();
-    if (license.state === 'locked') {
+    if (license.state === 'locked' || license.state === 'grace') {
       logger.error('[login] Refusing login: restaurant license is locked');
       return { success: false, error: license.message ?? 'Plan expired or deactivated. Contact support to renew.' };
     }

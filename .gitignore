@@ -115,3 +115,5 @@ scripts/bin/
 /.graphify_detect.json
 /skills-lock.json
 *.tsbuildinfo
+
+.opencode/goals/state.json.sessions/

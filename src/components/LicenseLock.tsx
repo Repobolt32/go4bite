@@ -17,6 +17,28 @@ export default function LicenseLock() {
           Call {restaurant.phone}
         </a>
       ) : null}
+      {restaurant.phone ? (
+        <a
+          href={`https://wa.me/${restaurant.phone.replace(/\D/g, '')}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-green-400 underline underline-offset-4 hover:text-green-300"
+        >
+          WhatsApp
+        </a>
+      ) : null}
+      {process.env.NEXT_PUBLIC_PLATFORM_WHATSAPP && (
+        <a
+          href={`https://wa.me/${process.env.NEXT_PUBLIC_PLATFORM_WHATSAPP}?text=${encodeURIComponent(
+            `Our subscription renewal (₹999/month) — please renew ${restaurant.name}.`
+          )}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-green-400 underline underline-offset-4 hover:text-green-300"
+        >
+          Renew / Support
+        </a>
+      )}
     </div>
   );
 }

@@ -1,18 +1,33 @@
 "use client";
 
-import { useState, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ShoppingBag } from 'lucide-react';
 import CheckoutForm from '@/components/CheckoutForm';
 import CheckoutSummary from '@/components/CheckoutSummary';
+import LicenseLock from '@/components/LicenseLock';
+import { getPublicLicenseState } from '@/app/actions/licenseActions';
 import type { OfferResult } from '@/lib/offers';
 
 export default function CheckoutPage() {
   const [offerResult, setOfferResult] = useState<OfferResult | undefined>();
+  const [locked, setLocked] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getPublicLicenseState().then((d) => {
+      if (!cancelled) setLocked(d.locked);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleOffersApplied = useCallback((result: OfferResult) => {
     setOfferResult(result);
   }, []);
+
+  if (locked) return <LicenseLock />;
 
   return (
     <div className="min-h-screen bg-gray-50 pb-20">

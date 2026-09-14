@@ -22,6 +22,7 @@ import {
 } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import { applyOffers } from '@/lib/offers';
+import { getLicenseState } from '@/lib/license';
 
 function sanitizeString(str: string): string {
   return str
@@ -92,6 +93,18 @@ export async function createOrder(input: OrderInput) {
         logger.warn(`[createOrder] FAILURE: Invalid quantity for item ${item.id}: ${item.quantity}`);
         return { success: false, error: 'Invalid quantity' };
       }
+    }
+
+    try {
+      const licenseState = await getLicenseState();
+      if (licenseState === 'locked') {
+        return {
+          success: false as const,
+          error: 'Online ordering is temporarily unavailable. Please call the restaurant to place your order.',
+        };
+      }
+    } catch {
+      // fail open — allow order when license check throws
     }
 
     const limitResult = rateLimit(`create_order_${input.customer_phone}`, 10);

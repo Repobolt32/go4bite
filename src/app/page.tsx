@@ -12,6 +12,7 @@ import Header from '@/components/Header';
 import Hero from '@/components/Hero';
 import LiveOrderBanner from '@/components/LiveOrderBanner';
 import LicenseLock from '@/components/LicenseLock';
+import { getPublicLicenseState } from '@/app/actions/licenseActions';
 
 export default function Home() {
   const [activeCategory, setActiveCategory] = useState<Category | 'All'>('All');
@@ -21,12 +22,13 @@ export default function Home() {
   const { items, addToCart, removeFromCart, totalItems, totalPrice } = useCart();
 
   useEffect(() => {
-    fetch('/api/license')
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.state === 'locked') setLocked(true);
-      })
-      .catch(() => {});
+    let cancelled = false;
+    getPublicLicenseState().then((d) => {
+      if (!cancelled) setLocked(d.locked);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

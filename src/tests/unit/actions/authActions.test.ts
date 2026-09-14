@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('@/lib/license', () => ({
+  checkLicense: vi.fn().mockResolvedValue({ state: 'unconfigured' }),
+}));
+
 vi.mock('@/lib/rateLimit', () => ({
   rateLimit: () => ({ allowed: true }),
 }));
@@ -29,6 +33,7 @@ vi.mock('next/headers', () => ({
 }));
 
 import { login, logout } from '@/app/actions/authActions';
+import { checkLicense } from '@/lib/license';
 
 const ACTUAL_PASSWORD = process.env.ADMIN_PASSWORD || 'goodrest88';
 
@@ -120,5 +125,16 @@ describe('authActions', () => {
     const wrongPassResult = await login('wrongpassword');
     expect(wrongPassResult.success).toBe(false);
     expect(wrongPassResult.error).toBe('Invalid password');
+  });
+
+  it('blocks login during grace period', async () => {
+    mockHeadersGet.mockReturnValue('127.0.0.1');
+    vi.mocked(checkLicense).mockResolvedValue({
+      state: 'grace',
+    } as Awaited<ReturnType<typeof checkLicense>>);
+    const result = await login(ACTUAL_PASSWORD);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('renew');
+    expect(mockSet).not.toHaveBeenCalled();
   });
 });

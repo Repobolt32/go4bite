@@ -79,6 +79,10 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
 }));
 
+vi.mock('@/lib/license', () => ({
+  getLicenseState: vi.fn().mockResolvedValue('active'),
+}));
+
 import {
   createOrder,
   generateRazorpayOrder,
@@ -87,6 +91,7 @@ import {
   updateRefundStatus,
 } from '@/app/actions/orderActions';
 import { redactPhone } from '@/lib/redaction';
+import { getLicenseState } from '@/lib/license';
 
 describe('orderActions', () => {
   let currentTable = '';
@@ -128,6 +133,8 @@ describe('orderActions', () => {
     rzpMocks.validatePaymentVerification.mockReset();
     distanceMocks.getGoogleMapsRouteData.mockReset();
     distanceMocks.getGoogleMapsRouteData.mockResolvedValue({ distanceKm: 2.5, durationSeconds: 300 });
+    vi.mocked(getLicenseState).mockReset();
+    vi.mocked(getLicenseState).mockResolvedValue('active');
     authMocks.verifyCustomerSession.mockReset();
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['order-1'] } });
     authMocks.signCustomerSession.mockReset();
@@ -450,6 +457,27 @@ describe('orderActions', () => {
       expect(rpcCall.p_order.discount_amount).toBe(40);
       expect(rpcCall.p_order.delivery_fee).toBe(0);
       expect(rpcCall.p_order.applied_offers).toHaveLength(2);
+    });
+  });
+
+  describe('createOrder license gate', () => {
+    it('rejects createOrder when license is locked', async () => {
+      vi.mocked(getLicenseState).mockResolvedValue('locked');
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('temporarily unavailable');
+    });
+
+    it('allows createOrder during grace (COD unaffected)', async () => {
+      vi.mocked(getLicenseState).mockResolvedValue('grace');
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(true);
+    });
+
+    it('fails open when license check throws', async () => {
+      vi.mocked(getLicenseState).mockRejectedValue(new Error('central down'));
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(true);
     });
   });
 
