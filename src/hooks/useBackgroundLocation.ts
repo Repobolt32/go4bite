@@ -179,7 +179,7 @@ export function useBackgroundLocation(
             (typeof window !== 'undefined' && window.location.protocol === 'file:');
 
           const targetBaseUrl = isCapacitorLocal
-            ? 'https://goodrest-claude.vercel.app'
+            ? (process.env.CAPACITOR_SERVER_URL || rawOrigin)
             : rawOrigin;
 
           await LocationSync.startTracking({

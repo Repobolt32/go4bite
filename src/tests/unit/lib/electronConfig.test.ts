@@ -9,9 +9,19 @@ describe('HUNT-M13: electron security and server validation', () => {
       expect(getValidatedServerUrl('', true)).toBe('http://localhost:3000');
     });
 
-    it('returns default production URL when url is not set in prod', () => {
-      expect(getValidatedServerUrl(undefined, false)).toBe('https://goodrest-claude.vercel.app');
-      expect(getValidatedServerUrl('', false)).toBe('https://goodrest-claude.vercel.app');
+    it('returns default production URL from ELECTRON_SERVER_URL or localhost fallback', () => {
+      const prev = process.env.ELECTRON_SERVER_URL;
+      try {
+        delete process.env.ELECTRON_SERVER_URL;
+        expect(getValidatedServerUrl(undefined, false)).toBe('http://localhost:3000');
+        expect(getValidatedServerUrl('', false)).toBe('http://localhost:3000');
+        process.env.ELECTRON_SERVER_URL = 'https://my-deploy.vercel.app';
+        expect(getValidatedServerUrl(undefined, false)).toBe('https://my-deploy.vercel.app');
+        expect(getValidatedServerUrl('', false)).toBe('https://my-deploy.vercel.app');
+      } finally {
+        if (prev === undefined) delete process.env.ELECTRON_SERVER_URL;
+        else process.env.ELECTRON_SERVER_URL = prev;
+      }
     });
 
     it('allows verified localhost and 127.0.0.1 URLs', () => {
@@ -19,22 +29,61 @@ describe('HUNT-M13: electron security and server validation', () => {
       expect(getValidatedServerUrl('http://127.0.0.1:3000', false)).toBe('http://127.0.0.1:3000');
     });
 
-    it('allows official production domain', () => {
-      expect(getValidatedServerUrl('https://goodrest-claude.vercel.app', false)).toBe('https://goodrest-claude.vercel.app');
+    it('allows configured production domain via ELECTRON_SERVER_URL', () => {
+      const prev = process.env.ELECTRON_SERVER_URL;
+      try {
+        process.env.ELECTRON_SERVER_URL = 'https://my-deploy.vercel.app';
+        expect(getValidatedServerUrl('https://my-deploy.vercel.app', false)).toBe('https://my-deploy.vercel.app');
+        // Trailing slash is stripped
+        expect(getValidatedServerUrl('https://my-deploy.vercel.app/', false)).toBe('https://my-deploy.vercel.app');
+      } finally {
+        if (prev === undefined) delete process.env.ELECTRON_SERVER_URL;
+        else process.env.ELECTRON_SERVER_URL = prev;
+      }
     });
 
     it('rejects arbitrary malicious origins and falls back to default', () => {
-      expect(getValidatedServerUrl('https://evil-phishing-site.com', false)).toBe('https://goodrest-claude.vercel.app');
-      expect(getValidatedServerUrl('http://malicious.com:3000', true)).toBe('http://localhost:3000');
-      expect(getValidatedServerUrl('javascript:alert(1)', false)).toBe('https://goodrest-claude.vercel.app');
+      const prev = process.env.ELECTRON_SERVER_URL;
+      try {
+        process.env.ELECTRON_SERVER_URL = 'https://my-deploy.vercel.app';
+        expect(getValidatedServerUrl('https://evil-phishing-site.com', false)).toBe('https://my-deploy.vercel.app');
+        expect(getValidatedServerUrl('javascript:alert(1)', false)).toBe('https://my-deploy.vercel.app');
+        delete process.env.ELECTRON_SERVER_URL;
+        expect(getValidatedServerUrl('https://evil-phishing-site.com', false)).toBe('http://localhost:3000');
+        expect(getValidatedServerUrl('http://malicious.com:3000', true)).toBe('http://localhost:3000');
+        expect(getValidatedServerUrl('javascript:alert(1)', false)).toBe('http://localhost:3000');
+      } finally {
+        if (prev === undefined) delete process.env.ELECTRON_SERVER_URL;
+        else process.env.ELECTRON_SERVER_URL = prev;
+      }
     });
 
     it('allows dev LAN and tunnel origins only in dev mode', () => {
-      expect(getValidatedServerUrl('http://192.168.29.229:3000', true)).toBe('http://192.168.29.229:3000');
-      expect(getValidatedServerUrl('https://goodrest.trycloudflare.com', true)).toBe('https://goodrest.trycloudflare.com');
-      // In production, reject LAN and tunnel
-      expect(getValidatedServerUrl('http://192.168.29.229:3000', false)).toBe('https://goodrest-claude.vercel.app');
-      expect(getValidatedServerUrl('https://goodrest.trycloudflare.com', false)).toBe('https://goodrest-claude.vercel.app');
+      const prev = process.env.ELECTRON_SERVER_URL;
+      try {
+        process.env.ELECTRON_SERVER_URL = 'https://my-deploy.vercel.app';
+        expect(getValidatedServerUrl('http://192.168.29.229:3000', true)).toBe('http://192.168.29.229:3000');
+        expect(getValidatedServerUrl('https://goodrest.trycloudflare.com', true)).toBe('https://goodrest.trycloudflare.com');
+        // In production, reject LAN and tunnel even when env is set
+        expect(getValidatedServerUrl('http://192.168.29.229:3000', false)).toBe('https://my-deploy.vercel.app');
+        expect(getValidatedServerUrl('https://goodrest.trycloudflare.com', false)).toBe('https://my-deploy.vercel.app');
+        delete process.env.ELECTRON_SERVER_URL;
+        expect(getValidatedServerUrl('http://192.168.29.229:3000', false)).toBe('http://localhost:3000');
+        expect(getValidatedServerUrl('https://goodrest.trycloudflare.com', false)).toBe('http://localhost:3000');
+      } finally {
+        if (prev === undefined) delete process.env.ELECTRON_SERVER_URL;
+        else process.env.ELECTRON_SERVER_URL = prev;
+      }
+    });
+
+    it('TEMPLATE-DRIFT: config file contains no hardcoded goodrest-claude and is env-driven', async () => {
+      const fs = await import('fs');
+      const path = await import('path');
+      const cfgPath = path.resolve(process.cwd(), 'electron/config.js');
+      const content = fs.readFileSync(cfgPath, 'utf8');
+      expect(content).not.toMatch(/goodrest-claude/);
+      expect(content).toMatch(/ELECTRON_SERVER_URL/);
+      expect(content).toMatch(/configuredHost/);
     });
   });
 

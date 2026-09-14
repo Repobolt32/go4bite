@@ -4,13 +4,19 @@
  */
 
 function getValidatedServerUrl(rawUrl, isDev) {
-  const defaultUrl = isDev ? 'http://localhost:3000' : 'https://goodrest-claude.vercel.app';
+  const defaultUrl = isDev ? 'http://localhost:3000' : (process.env.ELECTRON_SERVER_URL || 'http://localhost:3000');
   if (!rawUrl || typeof rawUrl !== 'string') return defaultUrl;
 
   try {
     const parsed = new URL(rawUrl);
     const isLocalhost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
-    const isProductionApp = parsed.hostname === 'goodrest-claude.vercel.app';
+    let configuredHost = '';
+    try {
+      configuredHost = new URL(process.env.ELECTRON_SERVER_URL || '').hostname;
+    } catch {
+      configuredHost = '';
+    }
+    const isProductionApp = Boolean(configuredHost && parsed.hostname === configuredHost);
     const isDevTunnelOrLan = isDev && (parsed.hostname.startsWith('192.168.') || parsed.hostname.endsWith('.trycloudflare.com'));
 
     if ((isLocalhost || isProductionApp || isDevTunnelOrLan) && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {

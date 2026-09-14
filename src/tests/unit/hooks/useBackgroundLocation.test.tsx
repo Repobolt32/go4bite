@@ -336,14 +336,17 @@ describe('useBackgroundLocation', () => {
     expect(mockUpdateLocation).toHaveBeenLastCalledWith('', 'rider-123', 12.36, 56.80);
   });
 
-  it('HUNT-M14: should use production origin when window.location.origin is capacitor://localhost', async () => {
+  it('HUNT-M14: should use CAPACITOR_SERVER_URL when window.location.origin is capacitor://localhost', async () => {
     const originalLocation = window.location;
+    const originalEnv = process.env.CAPACITOR_SERVER_URL;
     try {
+      process.env.CAPACITOR_SERVER_URL = 'https://test-deploy.vercel.app';
       // @ts-expect-error Mocking window.location for test
       delete window.location;
       window.location = new URL('capacitor://localhost') as unknown as Location;
 
       const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+      mockStartTracking.mockClear();
       renderHook(() => useBackgroundLocation('rider-123', true));
 
       await act(async () => {});
@@ -351,11 +354,49 @@ describe('useBackgroundLocation', () => {
 
       expect(mockStartTracking).toHaveBeenCalledWith(
         expect.objectContaining({
-          url: 'https://goodrest-claude.vercel.app/api/rider/location',
+          url: 'https://test-deploy.vercel.app/api/rider/location',
         })
       );
     } finally {
       window.location = originalLocation;
+      if (originalEnv === undefined) delete process.env.CAPACITOR_SERVER_URL;
+      else process.env.CAPACITOR_SERVER_URL = originalEnv;
+    }
+  });
+
+  it('TEMPLATE-DRIFT: hook file contains no hardcoded goodrest-claude and references CAPACITOR_SERVER_URL', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const hookPath = path.resolve(process.cwd(), 'src/hooks/useBackgroundLocation.ts');
+    const content = fs.readFileSync(hookPath, 'utf8');
+    expect(content).not.toMatch(/goodrest-claude/);
+    expect(content).toMatch(/CAPACITOR_SERVER_URL/);
+  });
+
+  it('TEMPLATE-DRIFT: Capacitor-local branch uses CAPACITOR_SERVER_URL when set', async () => {
+    const originalEnv = process.env.CAPACITOR_SERVER_URL;
+    const originalLocation = window.location;
+    try {
+      process.env.CAPACITOR_SERVER_URL = 'https://custom-deploy.vercel.app';
+      // @ts-expect-error Mocking window.location for test
+      delete window.location;
+      window.location = new URL('capacitor://localhost') as unknown as Location;
+
+      const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+      mockStartTracking.mockClear();
+      const { unmount } = renderHook(() => useBackgroundLocation('rider-123', true));
+      await act(async () => {});
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(mockStartTracking).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://custom-deploy.vercel.app/api/rider/location',
+        })
+      );
+      unmount();
+    } finally {
+      window.location = originalLocation;
+      if (originalEnv === undefined) delete process.env.CAPACITOR_SERVER_URL;
+      else process.env.CAPACITOR_SERVER_URL = originalEnv;
     }
   });
 });
