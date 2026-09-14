@@ -3,7 +3,7 @@
 # Vercel Deployment Report
 
 ## Summary
-Production URL: https://goodrest-claude.vercel.app
+Production URL: https://<DEPLOY-DOMAIN>.vercel.app
 Vercel Dashboard: https://vercel.com/thenameisankit32-6484s-projects/goodrest-claude
 GitHub Repo: https://github.com/Repobolt32/Goodrest (connected via Vercel GitHub App)
 
@@ -11,8 +11,8 @@ GitHub Repo: https://github.com/Repobolt32/Goodrest (connected via Vercel GitHub
 
 ### 1. next.config.ts
 - Removed `output: 'standalone'` — was breaking Vercel builds
-- Added `goodrest-claude.vercel.app` to `serverActions.allowedOrigins`
-- Added `https://goodrest-claude.vercel.app` to all rider CSP headers (8 entries)
+- Added `<DEPLOY-DOMAIN>.vercel.app` to `serverActions.allowedOrigins`
+- Added `https://<DEPLOY-DOMAIN>.vercel.app` to all rider CSP headers (8 entries)
 
 ### 2. vercel.json (new)
 - Framework preset: `nextjs`
@@ -21,14 +21,14 @@ GitHub Repo: https://github.com/Repobolt32/Goodrest (connected via Vercel GitHub
 - Excludes: `.next`, `release`, `scripts`, `.opencode`, `.agents`, `electron`, `app-debug-apk`, `*.apk`, `*.aab`, `.env`
 
 ### 4. capacitor.config.json
-- Changed `url` from `http://192.168.29.229:3000/rider/login` → `https://goodrest-claude.vercel.app/rider/login`
+- Changed `url` from `http://192.168.29.229:3000/rider/login` → `https://<DEPLOY-DOMAIN>.vercel.app/rider/login`
 - Changed `cleartext` from `true` → `false`
 
 ### 5. android/app/src/main/assets/capacitor.config.json
 - Same changes as above
 
 ### 6. electron/main.js
-- Changed default `ELECTRON_SERVER_URL` from `http://localhost:3000` → `https://goodrest-claude.vercel.app`
+- Changed default `ELECTRON_SERVER_URL` from `http://localhost:3000` → `https://<DEPLOY-DOMAIN>.vercel.app`
 - Refactored `startServer()` to detect remote URLs and skip spawning local server
 - Refactored `waitForReady()` to accept URL as parameter instead of port
 
@@ -70,8 +70,8 @@ GitHub Repo: https://github.com/Repobolt32/Goodrest (connected via Vercel GitHub
 All core configurations have been prepared, verified, and tested:
 1. **Next.js Production Build:** Verified successfully via `npm run build`.
 2. **Vitest Unit & Integration Tests:** 605/605 tests passed successfully across 50 test files.
-3. **Capacitor Sync:** Executed `npm run cap:sync` to propagate the updated Capacitor configuration (`https://goodrest-claude.vercel.app/rider/login`) into the Android asset directory.
-4. **Electron Production Build:** Verified that the thin-client approach successfully packages with `npm run electron:build`. The desktop client points directly to `https://goodrest-claude.vercel.app/admin/orders` and skips the local Next.js server start sequence upon launch.
+3. **Capacitor Sync:** Executed `npm run cap:sync` to propagate the updated Capacitor configuration (`https://<DEPLOY-DOMAIN>.vercel.app/rider/login`) into the Android asset directory.
+4. **Electron Production Build:** Verified that the thin-client approach successfully packages with `npm run electron:build`. The desktop client points directly to `https://<DEPLOY-DOMAIN>.vercel.app/admin/orders` and skips the local Next.js server start sequence upon launch.
 
 ---
 
