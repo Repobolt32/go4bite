@@ -1,20 +1,28 @@
-// Delivery fee slabs — UNDER 5km (what customer pays)
+import { logger } from '@/lib/logger';
+
+function envInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (Number.isNaN(parsed) || parsed < 0) {
+    logger.warn(
+      `[pricing] invalid ${name}="${raw}", falling back to default ${fallback}`,
+    );
+    return fallback;
+  }
+  return parsed;
+}
+
 export const DELIVERY_FEE_SLABS = {
-  UPTO_2KM: 30,
-  UPTO_3KM: 35,
-  UPTO_5KM: 45,
+  UPTO_2KM: envInt('DELIVERY_FEE_UPTO_2KM', 30),
+  UPTO_3KM: envInt('DELIVERY_FEE_UPTO_3KM', 35),
+  UPTO_5KM: envInt('DELIVERY_FEE_UPTO_5KM', 45),
 } as const;
-
-// After 5km — per-km pricing
-export const AFTER_5KM_BASE = 15;       // customer pays
-export const AFTER_5KM_PER_KM = 7;      // customer pays per km
-
-// Dead miles — owner pays
-export const DEAD_MILES_PER_KM = 2;
-
-// Nightly bonus — owner pays
-export const BONUS_6_ORDERS = 100;
-export const BONUS_10_ORDERS = 200;
+export const AFTER_5KM_BASE = envInt('AFTER_5KM_BASE', 15);
+export const AFTER_5KM_PER_KM = envInt('AFTER_5KM_PER_KM', 7);
+export const DEAD_MILES_PER_KM = envInt('DEAD_MILES_PER_KM', 2);
+export const BONUS_6_ORDERS = envInt('BONUS_6_ORDERS', 100);
+export const BONUS_10_ORDERS = envInt('BONUS_10_ORDERS', 200);
 
 export function calculateDeliveryFee(distanceKm: number): number {
   if (typeof distanceKm !== 'number' || !Number.isFinite(distanceKm) || distanceKm < 0) {

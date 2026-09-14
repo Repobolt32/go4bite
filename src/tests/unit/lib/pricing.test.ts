@@ -1,4 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+vi.mock('@/lib/logger', () => ({
+  logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), log: vi.fn() },
+}));
+
+import { logger } from '@/lib/logger';
 import {
   calculateDeliveryFee,
   calculateRiderEarning,
@@ -198,5 +204,56 @@ describe('pricing utility logic', () => {
       expect(result.deliveriesUntilNext).toBe(6);
       expect(result.progress).toBeCloseTo(0);
     });
+  });
+});
+
+const ORIGINAL_ENV = { ...process.env };
+
+describe('pricing env configuration', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  it('falls back to current defaults when env is unset', async () => {
+    delete process.env.DELIVERY_FEE_UPTO_2KM;
+    delete process.env.DELIVERY_FEE_UPTO_3KM;
+    delete process.env.DELIVERY_FEE_UPTO_5KM;
+    delete process.env.AFTER_5KM_BASE;
+    delete process.env.AFTER_5KM_PER_KM;
+    delete process.env.DEAD_MILES_PER_KM;
+    delete process.env.BONUS_6_ORDERS;
+    delete process.env.BONUS_10_ORDERS;
+    vi.resetModules();
+    const mod = await import('@/lib/pricing');
+    expect(mod.DELIVERY_FEE_SLABS).toEqual({ UPTO_2KM: 30, UPTO_3KM: 35, UPTO_5KM: 45 });
+    expect(mod.AFTER_5KM_BASE).toBe(15);
+    expect(mod.AFTER_5KM_PER_KM).toBe(7);
+    expect(mod.DEAD_MILES_PER_KM).toBe(2);
+    expect(mod.BONUS_6_ORDERS).toBe(100);
+    expect(mod.BONUS_10_ORDERS).toBe(200);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('reads overrides from env', async () => {
+    process.env.DELIVERY_FEE_UPTO_2KM = '40';
+    process.env.BONUS_6_ORDERS = '150';
+    vi.resetModules();
+    const mod = await import('@/lib/pricing');
+    expect(mod.DELIVERY_FEE_SLABS.UPTO_2KM).toBe(40);
+    expect(mod.BONUS_6_ORDERS).toBe(150);
+  });
+
+  it('warns and uses default for invalid env values', async () => {
+    process.env.AFTER_5KM_BASE = 'not-a-number';
+    vi.resetModules();
+    const mod = await import('@/lib/pricing');
+    expect(mod.AFTER_5KM_BASE).toBe(15);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('AFTER_5KM_BASE'),
+    );
   });
 });
