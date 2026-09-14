@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { resetLicenseCache } from '@/lib/license';
 import type { OrderInput } from '@/app/actions/orderActions';
+import dotenv from 'dotenv';
+dotenv.config();
 
-// NO vi.mock('@/lib/license') — real getLicenseState against fetch
+// NO vi.mock('@/lib/license') — real getLicenseState against central DB
 
 const mocks = vi.hoisted(() => ({
   mockSelect: vi.fn(),
@@ -65,14 +67,31 @@ function yesterday(): string {
   return d.toISOString().slice(0, 10);
 }
 
-function mockCentralRow(row: { plan_expiry: string; active: boolean } | null) {
-  const fetchMock = vi.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: () => Promise.resolve(row ? [row] : []),
+function tomorrow(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+async function seedCentralRow(row: { plan_expiry: string; active: boolean }): Promise<void> {
+  const urlBase = process.env.NEXT_PUBLIC_LICENSE_URL;
+  const serviceKey = process.env.CENTRAL_SUPABASE_SERVICE_ROLE_KEY;
+  if (!urlBase || !serviceKey) throw new Error('Missing CENTRAL_SUPABASE_SERVICE_ROLE_KEY or NEXT_PUBLIC_LICENSE_URL for seed');
+  const url = `${urlBase}/rest/v1/restaurants?restaurant_id=eq.test-drill-resto`;
+  const res = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+    },
+    body: JSON.stringify(row),
   });
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`seedCentralRow PATCH failed ${res.status} ${txt}`);
+  }
 }
 
 const validCodInput: OrderInput = {
@@ -91,8 +110,6 @@ describe('locked createOrder gate (live license drill)', () => {
   const originalEnv: Record<string, string | undefined> = {};
   const chain = {
     select: mocks.mockSelect,
-    insert: mocks.mockInsert,
-    update: mocks.mockUpdate,
     eq: mocks.mockEq,
     neq: mocks.mockNeq,
     in: mocks.mockIn,
@@ -105,14 +122,16 @@ describe('locked createOrder gate (live license drill)', () => {
     originalEnv.NEXT_PUBLIC_LICENSE_ANON_KEY = process.env.NEXT_PUBLIC_LICENSE_ANON_KEY;
     originalEnv.NEXT_PUBLIC_RESTO_LAT = process.env.NEXT_PUBLIC_RESTO_LAT;
     originalEnv.NEXT_PUBLIC_RESTO_LNG = process.env.NEXT_PUBLIC_RESTO_LNG;
-    process.env.NEXT_PUBLIC_RESTO_ID = 'test-resto-id';
-    process.env.NEXT_PUBLIC_LICENSE_URL = 'https://license.supabase.co';
-    process.env.NEXT_PUBLIC_LICENSE_ANON_KEY = 'test-anon-key';
+    originalEnv.CENTRAL_SUPABASE_SERVICE_ROLE_KEY = process.env.CENTRAL_SUPABASE_SERVICE_ROLE_KEY;
+    // Use real central DB identity — do NOT dummy the license envs
+    process.env.NEXT_PUBLIC_RESTO_ID = 'test-drill-resto';
+    // NEXT_PUBLIC_LICENSE_URL and ANON already from .env (real); keep them
+    if (!process.env.NEXT_PUBLIC_LICENSE_URL) throw new Error('NEXT_PUBLIC_LICENSE_URL missing in beforeEach');
+    if (!process.env.NEXT_PUBLIC_LICENSE_ANON_KEY) throw new Error('NEXT_PUBLIC_LICENSE_ANON_KEY missing');
     process.env.NEXT_PUBLIC_RESTO_LAT = '24.79';
     process.env.NEXT_PUBLIC_RESTO_LNG = '85.01';
 
     resetLicenseCache();
-    vi.unstubAllGlobals();
 
     currentTable = '';
     mocks.mockFrom.mockReset();
@@ -158,12 +177,20 @@ describe('locked createOrder gate (live license drill)', () => {
       else process.env[k] = v;
     }
     resetLicenseCache();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    // Leave test row in active+tomorrow state
+    try {
+      await seedCentralRow({ active: true, plan_expiry: tomorrow() });
+      resetLicenseCache();
+    } catch {
+      // best-effort
+    }
   });
 
   it('rejects COD createOrder when central row is locked', async () => {
-    mockCentralRow({ active: false, plan_expiry: tenDaysAgo() });
+    await seedCentralRow({ active: false, plan_expiry: tenDaysAgo() });
     resetLicenseCache();
     const result = await createOrder(validCodInput);
     expect(result.success).toBe(false);
@@ -173,7 +200,7 @@ describe('locked createOrder gate (live license drill)', () => {
   });
 
   it('accepts COD createOrder during grace', async () => {
-    mockCentralRow({ active: true, plan_expiry: yesterday() });
+    await seedCentralRow({ active: true, plan_expiry: yesterday() });
     resetLicenseCache();
     const result = await createOrder(validCodInput);
     expect(result.success).toBe(true);
