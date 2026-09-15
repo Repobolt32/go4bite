@@ -19,8 +19,8 @@
 
 ### Identity
 - [ ] Set all `NEXT_PUBLIC_RESTO_*` + `RESTO_LAT/LNG` envs from the clone intake sheet
-- [ ] Rename `android/app/src/main/res/values/strings.xml` → `app_name` to "<RESTO-NAME> Rider" BEFORE building the APK (per-APK rename; the repo default stays "Goodrest Rider" — do not commit per-restaurant values)
-- [ ] Electron builder identity lives in `package.json` → `build.appId` (`com.goodrest.dashboard`) + `build.productName` (`Goodrest Dashboard`): edit per-clone at build time, same rule — do not commit per-restaurant values
+- [ ] Rename `android/app/src/main/res/values/strings.xml` → `app_name` to "<RESTO-NAME> Rider" BEFORE building the APK (per-APK rename; the repo default stays "RestoLoop Rider" — do not commit per-restaurant values)
+- [ ] Electron builder identity lives in `package.json` → `build.appId` (`com.restoloop.dashboard`) + `build.productName` (`RestoLoop Dashboard`): edit per-clone at build time, same rule — do not commit per-restaurant values
 - [ ] Build + install the APK; confirm the app label and login screen show the restaurant name
 
 ### Pricing

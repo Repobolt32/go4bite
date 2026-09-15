@@ -1,4 +1,4 @@
-package com.goodrest.rider.locationsync;
+package com.restoloop.rider.locationsync;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -47,8 +47,8 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class LocationSyncService extends Service {
 
-    public static final String ACTION_START = "com.goodrest.rider.locationsync.START";
-    public static final String ACTION_STOP = "com.goodrest.rider.locationsync.STOP";
+    public static final String ACTION_START = "com.restoloop.rider.locationsync.START";
+    public static final String ACTION_STOP = "com.restoloop.rider.locationsync.STOP";
 
     public static final String EXTRA_TOKEN = "token";
     public static final String EXTRA_URL = "url";
@@ -58,7 +58,7 @@ public class LocationSyncService extends Service {
     public static final int DEFAULT_INTERVAL_MILLIS = 8000;
     public static final int DEFAULT_DISTANCE_METERS = 10;
 
-    private static final String CHANNEL_ID = "goodrest_location_sync";
+    private static final String CHANNEL_ID = "restoloop_location_sync";
     private static final int NOTIFICATION_ID = 0xBEEF;
 
     /** Each location fix is optionally forwarded to JS (plugin registers this). */

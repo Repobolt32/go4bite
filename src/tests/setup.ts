@@ -15,10 +15,10 @@ process.env.SUPABASE_SECRET_KEY ||= 'test-secret-key';
 process.env.ADMIN_PASSWORD ||= 'test-admin-password';
 process.env.JWT_SECRET ||= 'test-jwt-secret';
 
-// Identity: cart storage uses a fixed versioned key ('goodrest_cart_v2').
+// Identity: cart storage uses a fixed versioned key ('restoloop_cart_v2').
 // Storage is per-origin and each restaurant gets its own deployment, so no
 // per-restaurant key derivation is needed. Default resto name for branding.
-process.env.NEXT_PUBLIC_RESTO_NAME ||= 'Goodrest';
+process.env.NEXT_PUBLIC_RESTO_NAME ||= 'RestoLoop';
 
 // Geo hardening: createOrder requires restaurant coordinates. Provide
 // test-only defaults so unit tests exercise logic, not config.

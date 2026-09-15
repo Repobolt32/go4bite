@@ -1,4 +1,4 @@
-# Goodrest — Claude Code Project Config
+# RestoLoop — Claude Code Project Config
 
 ## Pre-Reply Routing Protocol
 

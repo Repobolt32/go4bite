@@ -1,6 +1,6 @@
-# Goodrest — Agent Rules
+# RestoLoop — Agent Rules
 
-Restaurant ordering platform: customer menu/checkout, admin dashboard, rider delivery tracking.
+Restaurant ordering template (clone-per-restaurant): customer menu/checkout, admin dashboard, rider delivery tracking.
 
 ## Project Map
 
@@ -66,11 +66,24 @@ Before implementing complex features, **ask first**:
 
 ## Safety Rules
 
-- `.planning/` — reference only, do not edit
+- `.planning/` — reference only, do not edit (history of the original build)
 - `supabase/migrations/` — no destructive changes without confirmation
 - `src/lib/razorpay.ts` and auth code — require approval for changes
 - Don't claim "fixed" without running verification
 - NEVER delete or move any file or directory of any size in the workspace without obtaining explicit, unambiguous user confirmation and consent.
+
+## Template Rules (RestoLoop is clone-per-restaurant; multi-tenant comes later)
+
+- **No restaurant-specific values in code, migrations, or tests.** Names,
+  coordinates, URLs, package IDs, and storage keys flow through
+  `NEXT_PUBLIC_RESTO_*` env vars or the manual `docs/clone-config.sql` step.
+- **Migrations stay restaurant-neutral.** Never bake coordinates, names, or
+  per-restaurant seeds into a migration — applied migrations can't be edited
+  per clone. Per-clone data goes in `docs/clone-config.sql` only.
+- **Keep multi-tenant doors open.** Don't remove `restaurant_id`-style keys or
+  otherwise assume "exactly one restaurant ever" in new schema/code.
+- **`TEMPLATE-DRIFT` tests are gates, not suggestions.** If a change needs a
+  hardcoded brand string, the design is wrong — make it env-driven instead.
 
 ## Verification Protocol (MANDATORY)
 

@@ -7,7 +7,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
   test('cart should persist after 5 order cycles (add → checkout → back → repeat)', async ({ page }) => {
     // Clear cart state before starting
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('goodrest_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
     
     const itemsToAdd = [
       { name: 'Butter Chicken', ariaLabel: 'Add Butter Chicken to cart' },
@@ -38,7 +38,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
       
       // Check localStorage
       const cartAfterAdd = await page.evaluate(() => {
-        const cart = localStorage.getItem('goodrest_cart_v2');
+        const cart = localStorage.getItem('restoloop_cart_v2');
         return cart ? JSON.parse(cart) : [];
       });
       console.log(`Cart after adding ${item.name}:`, cartAfterAdd.length, 'items');
@@ -50,7 +50,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
       
       // Check if cart is empty at checkout (THE BUG)
       const cartAtCheckout = await page.evaluate(() => {
-        const cart = localStorage.getItem('goodrest_cart_v2');
+        const cart = localStorage.getItem('restoloop_cart_v2');
         return cart ? JSON.parse(cart) : [];
       });
       
@@ -83,7 +83,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
 
   test('rapid add/remove operations should not corrupt cart', async ({ page }) => {
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('goodrest_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
     
     // Rapidly add and remove items
     for (let i = 0; i < 10; i++) {
@@ -101,7 +101,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
     
     // Check final state
     const cart = await page.evaluate(() => {
-      const data = localStorage.getItem('goodrest_cart_v2');
+      const data = localStorage.getItem('restoloop_cart_v2');
       return data ? JSON.parse(data) : [];
     });
     
@@ -112,7 +112,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
 
   test('navigation race condition: add item then immediately navigate', async ({ page }) => {
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('goodrest_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
     
     // Add item and immediately navigate (potential race condition)
     const addBtn = page.getByRole('button', { name: 'Add Butter Chicken to cart' });
@@ -129,7 +129,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
     
     // Check if cart persisted
     const cart = await page.evaluate(() => {
-      const data = localStorage.getItem('goodrest_cart_v2');
+      const data = localStorage.getItem('restoloop_cart_v2');
       return data ? JSON.parse(data) : [];
     });
     

@@ -178,7 +178,7 @@ describe('useCart', () => {
 
     unmount();
 
-    const saved = JSON.parse(localStorage.getItem('goodrest_cart_v2') || '[]');
+    const saved = JSON.parse(localStorage.getItem('restoloop_cart_v2') || '[]');
     expect(saved).toHaveLength(1);
     expect(saved[0].id).toBe('1');
   });

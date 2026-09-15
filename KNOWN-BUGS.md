@@ -1,4 +1,4 @@
-# KNOWN BUGS — Goodrest Platform (Consolidated Registry)
+# KNOWN BUGS — RestoLoop Template (Consolidated Registry)
 
 Living registry of platform bugs (BUG-001 – BUG-032). Entries are documented as **invariants (rules and enforcement paths)** rather than brittle line numbers, ensuring quick reference if an issue ever resurfaces or regresses.
 
@@ -291,7 +291,7 @@ Living registry of platform bugs (BUG-001 – BUG-032). Entries are documented a
 - **Severity:** MEDIUM · **Status:** FIXED (2026-09-12)
 - **Rule:** Persisted cart state must be versioned, validated on read, and gracefully reset to an empty state on corrupted input.
 - **The Problem:** Schema drift or malformed localStorage data could throw unhandled exceptions during checkout hydration.
-- **Fix & Enforcement:** Versioned cart key to `goodrest_cart_v2`; added `validateCart` parser to safely discard malformed cart states to an empty cart without crashing.
+- **Fix & Enforcement:** Versioned cart key to `restoloop_cart_v2`; added `validateCart` parser to safely discard malformed cart states to an empty cart without crashing.
 - **CI Tests:** `src/tests/unit/ui/useCartValidationGate.test.ts`, `src/tests/unit/hooks/useCart.test.ts`.
 
 ---
@@ -363,7 +363,7 @@ Living registry of platform bugs (BUG-001 – BUG-032). Entries are documented a
 | HUNT-H04 | Geo forwarded without range/finite validation | HIGH | Coordinate range checks `[-90, 90]`, `[-180, 180]` in `createOrder` and `updateLocation` |
 | HUNT-H05 | `verifyRiderSession` vs `verifyRiderToken` revocation | HIGH | Aligned to perform epoch token version checks |
 | HUNT-H06 | Fallback test secrets in Playwright config | HIGH | Environment variable gates for test secrets |
-| HUNT-H07 | E2E spec seeded stale `goodrest_cart` key | HIGH | Updated test fixtures to use `goodrest_cart_v2` |
+| HUNT-H07 | E2E spec seeded stale `restoloop_cart` key | HIGH | Updated test fixtures to use `restoloop_cart_v2` |
 | HUNT-H08 | `allowedOrigins` wildcard inclusion | HIGH | Pinned origins in production config |
 | HUNT-M03 | `enforce_rider_active_cap` search_path | MEDIUM | Pinned `SET search_path = public` on trigger functions |
 | HUNT-M04 | Lock order in batch combine | MEDIUM | Ordered row locking to prevent PostgreSQL 40P01 deadlocks |

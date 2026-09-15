@@ -113,7 +113,7 @@ async function cleanupOrdersByPhone(phone: string) {
 async function cartCount(page: Page): Promise<number> {
   return page.evaluate(() => {
     try {
-      const raw = localStorage.getItem('goodrest_cart_v2');
+      const raw = localStorage.getItem('restoloop_cart_v2');
       const items = raw ? JSON.parse(raw) : [];
       return Array.isArray(items) ? items.length : 0;
     } catch {

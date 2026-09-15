@@ -13,7 +13,7 @@ import bcrypt from 'bcryptjs';
 // load, solo state renders); merge-to-settlement coverage lives in
 // batch-posthoc-merge.spec.ts.
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'goodrest88';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'test-admin-password';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';

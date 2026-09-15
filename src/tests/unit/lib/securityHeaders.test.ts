@@ -4,7 +4,9 @@ import nextConfig from '../../../../next.config';
 // Template identity: production origins come from NEXT_PUBLIC_ALLOWED_ORIGINS
 // (one clone = one restaurant). Pin it here so expectations are deterministic
 // regardless of the developer's local .env.
-process.env.NEXT_PUBLIC_ALLOWED_ORIGINS ||= 'https://goodrest-claude.vercel.app';
+process.env.NEXT_PUBLIC_ALLOWED_ORIGINS ||= 'https://restoloop-template.vercel.app';
+const TEST_ORIGIN = process.env.NEXT_PUBLIC_ALLOWED_ORIGINS.split(',')[0].trim();
+const TEST_HOST = new URL(TEST_ORIGIN).host;
 
 type HeaderRule = {
   source: string;
@@ -38,7 +40,7 @@ describe('BUG-023: security headers per environment', () => {
       if (h.key !== 'Content-Security-Policy') continue;
       expect(h.value).not.toContain('http://192.168.');
       expect(h.value).not.toContain('trycloudflare');
-      expect(h.value).toContain('https://goodrest-claude.vercel.app');
+      expect(h.value).toContain(TEST_ORIGIN);
     }
   });
 
@@ -69,7 +71,7 @@ describe('BUG-023: security headers per environment', () => {
     const acao = headerValue(apiRule, 'Access-Control-Allow-Origin');
     expect(acao).toBeDefined();
     expect(acao).not.toBe('*');
-    expect(acao).toContain('https://goodrest-claude.vercel.app');
+    expect(acao).toContain(TEST_ORIGIN);
   });
 
   it('both environments keep X-Frame-Options DENY and HSTS on the main surface', async () => {
@@ -87,7 +89,7 @@ describe('BUG-023: security headers per environment', () => {
       process.env.NODE_ENV = 'production';
       try {
         const origins = nextConfig.experimental?.serverActions?.allowedOrigins ?? [];
-        expect(origins).toContain('goodrest-claude.vercel.app');
+        expect(origins).toContain(TEST_HOST);
         expect(origins.some((o: string) => o.includes('*.vercel.app'))).toBe(false);
         expect(origins.some((o: string) => o.includes('192.168.'))).toBe(false);
         expect(origins.some((o: string) => o.includes('localhost'))).toBe(false);
@@ -101,7 +103,7 @@ describe('BUG-023: security headers per environment', () => {
       process.env.NODE_ENV = 'development';
       try {
         const origins = nextConfig.experimental?.serverActions?.allowedOrigins ?? [];
-        expect(origins).toContain('goodrest-claude.vercel.app');
+        expect(origins).toContain(TEST_HOST);
         expect(origins).toContain('localhost:3000');
         expect(origins.some((o: string) => o.includes('192.168.'))).toBe(true);
       } finally {
@@ -117,7 +119,7 @@ describe('BUG-023: security headers per environment', () => {
       expect(riderRule).toBeDefined();
       const csp = headerValue(riderRule, 'Content-Security-Policy');
       expect(csp).toBeDefined();
-      expect(csp).toContain("default-src 'self' https://goodrest-claude.vercel.app capacitor://localhost");
+      expect(csp).toContain(`default-src 'self' ${TEST_ORIGIN} capacitor://localhost`);
     });
 
     it("E2E-FINDING: rider CSP quotes 'self' as a keyword in both environments (bare self is an ignored hostname)", async () => {

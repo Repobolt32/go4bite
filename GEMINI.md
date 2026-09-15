@@ -1,4 +1,4 @@
-# Goodrest — Restaurant Ordering Platform (Gemini Orchestrator)
+# RestoLoop — Restaurant Ordering Template (Gemini Orchestrator)
 Full-stack ordering platform: customer menu/checkout, admin dashboard, rider delivery tracking.
 
 ## Project Map

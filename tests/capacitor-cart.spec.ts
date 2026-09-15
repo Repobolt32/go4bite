@@ -9,7 +9,7 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
     await page.setViewportSize({ width: 390, height: 844 }); // iPhone 14
     
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('goodrest_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
     await page.waitForSelector('main', { timeout: 10000 });
     
     // Scroll down to make FloatingCart appear
@@ -52,7 +52,7 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
     
     // Verify item added
     const cart = await page.evaluate(() => {
-      const data = localStorage.getItem('goodrest_cart_v2');
+      const data = localStorage.getItem('restoloop_cart_v2');
       return data ? JSON.parse(data) : [];
     });
     expect(cart.length).toBe(1);
@@ -73,7 +73,7 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
       
       // Cart should still have items
       const cartAfterTap = await page.evaluate(() => {
-        const data = localStorage.getItem('goodrest_cart_v2');
+        const data = localStorage.getItem('restoloop_cart_v2');
         return data ? JSON.parse(data) : [];
       });
       expect(cartAfterTap.length).toBe(1);
@@ -84,7 +84,7 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('goodrest_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
     await page.waitForSelector('main', { timeout: 10000 });
     
     // Add item
@@ -106,7 +106,7 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
     await page.waitForTimeout(1000);
     
     const cart = await page.evaluate(() => {
-      const data = localStorage.getItem('goodrest_cart_v2');
+      const data = localStorage.getItem('restoloop_cart_v2');
       return data ? JSON.parse(data) : [];
     });
     
@@ -128,7 +128,7 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('goodrest_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
     await page.waitForSelector('main', { timeout: 10000 });
     
     // Add multiple items
@@ -147,7 +147,7 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
     
     // Check localStorage integrity
     const cartData = await page.evaluate(() => {
-      const raw = localStorage.getItem('goodrest_cart_v2');
+      const raw = localStorage.getItem('restoloop_cart_v2');
       return {
         raw,
         parsed: raw ? JSON.parse(raw) : null,

@@ -6,11 +6,11 @@ const file = join(process.cwd(), 'src/hooks/useCart.ts');
 const src = () => readFileSync(file, 'utf8');
 
 describe('BUG-027: Cart hydration trusts localStorage shape', () => {
-  it('storage key is versioned to goodrest_cart_v2', () => {
+  it('storage key is versioned to restoloop_cart_v2', () => {
     const s = src();
-    expect(s).toContain('goodrest_cart_v2');
+    expect(s).toContain('restoloop_cart_v2');
     // legacy key should not be primary
-    expect(s).not.toMatch(/const STORAGE_KEY\s*=\s*['"]goodrest_cart['"]/);
+    expect(s).not.toMatch(/const STORAGE_KEY\s*=\s*['"]restoloop_cart['"]/);
   });
 
   it('validates parsed shape per item (id string, price finite >0, quantity int >=1)', () => {

@@ -22,7 +22,7 @@ export default function BellNotification({ orders, onAccept }: BellNotificationP
     if (isElectron) return;
 
     if (hasConfirmedOrders) {
-      const audio = new Audio('/audio/goodrest-bill.mp3');
+      const audio = new Audio('/audio/new-order.mp3');
       audio.loop = true;
       
       const playPromise = audio.play();

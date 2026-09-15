@@ -4,8 +4,8 @@
 
 ## Summary
 Production URL: https://<DEPLOY-DOMAIN>.vercel.app
-Vercel Dashboard: https://vercel.com/thenameisankit32-6484s-projects/goodrest-claude
-GitHub Repo: https://github.com/Repobolt32/Goodrest (connected via Vercel GitHub App)
+Vercel Dashboard: <CLONE-VERCEL-DASHBOARD-URL>
+GitHub Repo: <CLONE-REPO-URL> (connected via Vercel GitHub App)
 
 ## Changes Made
 

@@ -1,6 +1,6 @@
-# Goodrest — Testing Guide
+# RestoLoop — Testing Guide
 
-This document defines the testing architecture and execution strategies for the Goodrest platform. Testing is split into two distinct tiers: **Security/Cryptographic Tests** (running with real crypto) and **Advisory Action Tests** (running with mocked environments).
+This document defines the testing architecture and execution strategies for a RestoLoop clone. Testing is split into two distinct tiers: **Security/Cryptographic Tests** (running with real crypto) and **Advisory Action Tests** (running with mocked environments).
 
 ---
 
@@ -44,10 +44,10 @@ These tests verify access control, cryptographic signature checking, and rate-li
 *   **Environment**: Must use the native Node environment (`@vitest-environment node`) because `jsdom`'s `Uint8Array` implementation causes type-mismatches with the `jose` encryption library.
 
 ### Key Characteristics:
-1.  **Real JWT Cryptography**: Uses the actual `jose` library and `JWT_SECRET` keys via [jwt-helpers.ts](file:///e:/desktop/goodrest-claude/src/tests/helpers/jwt-helpers.ts). It generates authentic admin, rider, and customer tokens.
+1.  **Real JWT Cryptography**: Uses the actual `jose` library and `JWT_SECRET` keys via [jwt-helpers.ts](file:///e:/desktop/landing-page-restoloop/go4bite-new/src/tests/helpers/jwt-helpers.ts). It generates authentic admin, rider, and customer tokens.
 2.  **Strict Role Checks**: Asserts that sending a valid Customer token to an Admin route fails with `401 Unauthorized` or `403 Forbidden` (preventing cross-role privilege escalation).
 3.  **Real Webhook Signatures**: Computes real HMAC-SHA256 signatures for Razorpay webhook verification tests instead of mocking the verification function return values.
-4.  **Fail-Closed Rate Limiting**: The rate-limiter helper [mock-helpers.ts](file:///e:/desktop/goodrest-claude/src/tests/helpers/mock-helpers.ts) defaults to **blocked**. Tests must explicitly opt in to allow operations.
+4.  **Fail-Closed Rate Limiting**: The rate-limiter helper [mock-helpers.ts](file:///e:/desktop/landing-page-restoloop/go4bite-new/src/tests/helpers/mock-helpers.ts) defaults to **blocked**. Tests must explicitly opt in to allow operations.
 
 ### Writing a Tier 1 Test:
 Always add the node environment directive at the top of the test file:

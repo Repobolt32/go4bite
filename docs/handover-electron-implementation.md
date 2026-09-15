@@ -9,7 +9,7 @@
 
 ## 1. What This Document Is
 
-This is the complete handover for implementing the Electron desktop wrapper for the Goodrest owner dashboard. Everything below is what the next session needs to pick up and execute. Read this document first, then follow the task sequence.
+This is the complete handover for implementing the Electron desktop wrapper for the RestoLoop owner dashboard. Everything below is what the next session needs to pick up and execute. Read this document first, then follow the task sequence.
 
 ---
 
@@ -128,7 +128,7 @@ ALL of these require a running Node.js server. Static export (`output: 'export'`
 3. Strip `electron/package.json` to:
    ```json
    {
-     "name": "goodrest-desktop",
+     "name": "restoloop-desktop",
      "version": "1.0.0",
      "main": "main.js"
    }
@@ -368,8 +368,8 @@ app.on('before-quit', () => {
 **Build config to replace** (the existing `"build"` key):
 ```json
 "build": {
-  "appId": "com.goodrest.dashboard",
-  "productName": "Goodrest Dashboard",
+  "appId": "com.restoloop.dashboard",
+  "productName": "RestoLoop Dashboard",
   "directories": {
     "output": "release"
   },
@@ -540,7 +540,7 @@ npx electron .
 
 **Verify:**
 1. Electron window opens, shows /admin/orders (login page if no session)
-2. Login with password `goodrest88` → redirects to orders page
+2. Login with password `<ADMIN_PASSWORD>` → redirects to orders page
 3. Orders page loads with sidebar, header, order cards
 4. If a `confirmed` order exists, BellNotification overlay appears with audio
 5. Tray icon visible in system tray. Right-click → "Show Dashboard" / "Quit"
@@ -595,7 +595,7 @@ In prod mode, `electron/main.js` reads `.env` via `dotenv` and merges into the c
 
 ```json
 {
-  "name": "goodrest-desktop",
+  "name": "restoloop-desktop",
   "version": "1.0.0",
   "main": "main.js"
 }

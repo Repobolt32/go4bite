@@ -1,4 +1,4 @@
-package com.goodrest.rider.locationsync;
+package com.restoloop.rider.locationsync;
 
 import android.Manifest;
 import android.content.Intent;

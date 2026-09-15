@@ -4,8 +4,8 @@ import { useState, useCallback, useEffect } from 'react';
 import { CartItem, MenuItem } from '@/types/menu';
 import { logger } from '@/lib/logger';
 
-const STORAGE_KEY = 'goodrest_cart_v2';
-const LEGACY_KEY = 'goodrest_cart';
+const STORAGE_KEY = 'restoloop_cart_v2';
+const LEGACY_KEY = 'restoloop_cart';
 
 function isValidCartItem(item: unknown): item is CartItem {
   if (typeof item !== 'object' || item === null) return false;

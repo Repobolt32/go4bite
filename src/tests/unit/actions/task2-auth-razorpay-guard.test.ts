@@ -51,7 +51,7 @@ describe('Task 2 — authActions refuses login when unconfigured (#3)', () => {
     vi.resetModules();
     const { login } = await import('@/app/actions/authActions');
 
-    const result = await login('goodrest88'); // the old hardcoded fallback password
+    const result = await login('legacy-fallback-probe'); // any password: unconfigured server must refuse
     expect(result.success).toBe(false);
     expect(result.error).toBe('Server configuration error');
     expect(mockSet).not.toHaveBeenCalled();

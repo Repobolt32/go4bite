@@ -2,7 +2,7 @@
 
 ## Reader
 
-Internal engineer or agent working on the COD-only Goodrest flow.
+Internal engineer or agent working on the COD-only RestoLoop flow.
 
 ## Post-Read Action
 

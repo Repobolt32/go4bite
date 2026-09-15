@@ -35,7 +35,7 @@ vi.mock('next/headers', () => ({
 import { login, logout } from '@/app/actions/authActions';
 import { checkLicense } from '@/lib/license';
 
-const ACTUAL_PASSWORD = process.env.ADMIN_PASSWORD || 'goodrest88';
+const ACTUAL_PASSWORD = process.env.ADMIN_PASSWORD || 'test-admin-password';
 
 describe('authActions', () => {
   beforeEach(() => {
@@ -65,7 +65,7 @@ describe('authActions', () => {
     const { login: loginWithoutConfig } = await import('@/app/actions/authActions');
 
     mockHeadersGet.mockReturnValue('127.0.0.1');
-    const result = await loginWithoutConfig('goodrest88');
+    const result = await loginWithoutConfig('legacy-fallback-probe');
     expect(result.success).toBe(false);
     expect(result.error).toBe('Server configuration error');
     expect(mockSet).not.toHaveBeenCalled();

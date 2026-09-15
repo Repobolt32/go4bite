@@ -1,6 +1,6 @@
-# Goodrest Owner Dashboard — Manual Testing Checklist
+# RestoLoop Owner Dashboard — Manual Testing Checklist
 
-Use this checklist to verify all owner-side features of the Goodrest platform. Mark each item with an `x` (e.g., `- [x]`) as you complete it.
+Use this checklist to verify all owner-side features of a RestoLoop clone. Mark each item with an `x` (e.g., `- [x]`) as you complete it.
 
 ---
 

@@ -31,7 +31,7 @@ const FAKE_CART = [
 async function seedCartAndCheckout(page: Page) {
   await page.goto('/');
   await page.evaluate((items) => {
-    localStorage.setItem('goodrest_cart_v2', JSON.stringify(items));
+    localStorage.setItem('restoloop_cart_v2', JSON.stringify(items));
   }, FAKE_CART);
   await page.goto('/checkout');
   await page.waitForSelector('#customer-name', { timeout: 15000 });

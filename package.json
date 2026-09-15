@@ -1,5 +1,5 @@
 {
-  "name": "goodrest",
+  "name": "restoloop",
   "version": "0.1.0",
   "private": true,
   "main": "electron/main.js",
@@ -67,8 +67,8 @@
     "wait-on": "^9.0.10"
   },
   "build": {
-    "appId": "com.goodrest.dashboard",
-    "productName": "Goodrest Dashboard",
+    "appId": "com.restoloop.dashboard",
+    "productName": "RestoLoop Dashboard",
     "directories": {
       "output": "release"
     },

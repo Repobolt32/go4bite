@@ -8,7 +8,7 @@ describe('license', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubGlobal('fetch', fetchMock);
-    process.env.NEXT_PUBLIC_RESTO_ID = 'goodrest';
+    process.env.NEXT_PUBLIC_RESTO_ID = 'demo-resto';
     process.env.NEXT_PUBLIC_LICENSE_URL = 'https://license.supabase.co';
     process.env.NEXT_PUBLIC_LICENSE_ANON_KEY = 'anon-key';
     fetchMock.mockReset();

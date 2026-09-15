@@ -16,7 +16,8 @@ test.describe('Application Route Audit', () => {
       
       // Basic accessibility check: ensure page title or a key heading is present
       if (route.path === '/') {
-        await expect(page).toHaveTitle(/Goodrest/i);
+        const restoName = process.env.NEXT_PUBLIC_RESTO_NAME || 'RestoLoop';
+        await expect(page).toHaveTitle(new RegExp(restoName, 'i'));
       } else {
         await expect(page.locator('h1, h2')).toHaveCount(Math.max(1, 0), { timeout: 5000 });
       }

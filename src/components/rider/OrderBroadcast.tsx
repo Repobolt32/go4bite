@@ -126,8 +126,8 @@ export default function OrderBroadcast({
     if (!riderId || hasActiveOrder || !isOnline) return;
 
     const soundUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}/audio/goodrest-bill.mp3`
-      : '/audio/goodrest-bill.mp3';
+      ? `${window.location.origin}/audio/new-order.mp3`
+      : '/audio/new-order.mp3';
     const alertSound = new Audio(soundUrl);
     alertSound.loop = true;
     audioRef.current = alertSound;
