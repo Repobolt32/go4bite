@@ -113,7 +113,7 @@ describe('adminActions', () => {
     it('should update order status on valid transition', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created' }, error: null }) }) }) })
-        .mockReturnValueOnce({ update: () => ({ eq: () => Promise.resolve({ error: null }) }) });
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [{ id: VALID_ORDER }], error: null }) }) }) }) });
       const result = await updateOrderStatus(VALID_ORDER, 'confirmed');
       expect(result.success).toBe(true);
     });
@@ -121,10 +121,19 @@ describe('adminActions', () => {
     it('should return error on DB failure during update', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created' }, error: null }) }) }) })
-        .mockReturnValueOnce({ update: () => ({ eq: () => Promise.resolve({ error: { message: 'DB error' } }) }) });
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: null, error: { message: 'DB error' } }) }) }) }) });
       const result = await updateOrderStatus(VALID_ORDER, 'confirmed');
       expect(result.success).toBe(false);
       expect(result.error).toBe('DB error');
+    });
+
+    it('should return error when order status was changed concurrently (TOCTOU race)', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'confirmed' }, error: null }) }) }) })
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }) }) });
+      const result = await updateOrderStatus(VALID_ORDER, 'preparing');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Order status was changed by another user. Please refresh and try again.');
     });
 
     it('should reject non-UUID orderId', async () => {
@@ -168,7 +177,7 @@ describe('adminActions', () => {
     it('should allow created -> cancelled', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'pending' }, error: null }) }) }) })
-        .mockReturnValueOnce({ update: () => ({ eq: () => Promise.resolve({ error: null }) }) });
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [{ id: VALID_ORDER }], error: null }) }) }) }) });
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
       expect(result.success).toBe(true);
     });
@@ -176,7 +185,7 @@ describe('adminActions', () => {
     it('should allow created -> cancelled and trigger refund when payment status is paid', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid' }, error: null }) }) }) })
-        .mockReturnValueOnce({ update: () => ({ eq: () => Promise.resolve({ error: null }) }) });
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [{ id: VALID_ORDER }], error: null }) }) }) }) });
       
       ownerMocks.mockInitiateRefund.mockResolvedValueOnce({ success: true });
 
@@ -186,17 +195,17 @@ describe('adminActions', () => {
       expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER);
     });
 
-    it('should return error when created -> cancelled but refund fails', async () => {
+    it('should return warning when created -> cancelled but refund fails', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid' }, error: null }) }) }) })
-        .mockReturnValueOnce({ update: () => ({ eq: () => Promise.resolve({ error: null }) }) });
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [{ id: VALID_ORDER }], error: null }) }) }) }) });
       
       ownerMocks.mockInitiateRefund.mockResolvedValueOnce({ success: false, error: 'Razorpay error' });
 
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
       
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('refund failed: Razorpay error');
+      expect(result.success).toBe(true);
+      expect(result.warning).toContain('Order cancelled, but automatic refund failed: Razorpay error. Please process refund manually.');
     });
 
     it('should reject out_for_delivery -> cancelled (food in flight, recall required)', async () => {
@@ -239,7 +248,7 @@ describe('adminActions', () => {
       let capturedSurvivorUpdate: Record<string, unknown> | null = null;
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'ready', payment_status: 'pending', batch_id: 'batch-1' }, error: null }) }) }) })
-        .mockReturnValueOnce({ update: () => ({ eq: () => Promise.resolve({ error: null }) }) })
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [{ id: VALID_ORDER }], error: null }) }) }) }) })
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ neq: () => Promise.resolve({ data: [{ id: 'survivor-id', distance_km: 2.5, order_status: 'ready' }], error: null }) }) }) })
         .mockReturnValueOnce({
           update: (payload: Record<string, unknown>) => {

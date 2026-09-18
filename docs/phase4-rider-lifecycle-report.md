@@ -64,7 +64,7 @@ Phase 4 (Rider Lifecycle / FCFS Delivery System) is **~90% complete**. All core 
 ### 7. Database Migrations — DONE
 | Migration | What it does |
 |-----------|-------------|
-| `20260508_add_rider_system.sql` | Creates `riders`, `rider_locations` tables; adds `rider_id`, `rider_accepted_at` to orders |
+| `20260508000000_add_rider_system.sql` | Creates `riders`, `rider_locations` tables; adds `rider_id`, `rider_accepted_at` to orders |
 | `20260509_rider_refactor.sql` | Adds `distance_km`, `rider_earning`, `rider_started_at` to orders; adds `total_deliveries`, `total_earnings` to riders; creates `deliver_order` RPC |
 | `20260419071122_add_tracking_to_orders.sql` | Adds `rider_phone`, `tracking_url` to orders (earlier migration) |
 

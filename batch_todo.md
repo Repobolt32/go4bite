@@ -50,11 +50,11 @@ Estimated implementation: **~2.5–3 focused days** across 5 phases. Single-orde
 | Item | Detail | Evidence |
 |------|--------|----------|
 | `orders.batch_id` (nullable uuid) | Exists in generated types | `src/types/database.types.ts:445` |
-| `orders.rider_id`, `rider_accepted_at`, `delivery_coordinates` | Rider assignment columns | `supabase/migrations/20260508_add_rider_system.sql:22-24` |
+| `orders.rider_id`, `rider_accepted_at`, `delivery_coordinates` | Rider assignment columns | `supabase/migrations/20260508000000_add_rider_system.sql:22-24` |
 | `orders.distance_km`, `rider_earning`, `rider_started_at` | Set on batch accept | `supabase/migrations/20260509_rider_refactor.sql:3-5` |
 | `batches` table (DORMANT) | `id, rider_phone, status (default 'pending'), tracking_url, created_at`; RLS already locked to service_role; **no application code writes/reads it** | `src/types/database.types.ts:166-188`; `supabase/migrations/20260417205730_rider_phone_routing.sql:5-15`; `supabase/migrations/20260909000000_consolidated_rls_lockdown.sql:197-199` |
 | `delivery_assignments` table (DORMANT) | `order_id, rider_id, assigned_at, picked_at, delivered_at, status`; RLS locked; unused by app code | `src/types/database.types.ts:244-273`; `20260909000000...:43` |
-| `riders.current_location` (JSONB) | Rider GPS position, updated by `updateLocation` | `20260508_add_rider_system.sql:9`; `src/app/actions/riderActions.ts:333-367` |
+| `riders.current_location` (JSONB) | Rider GPS position, updated by `updateLocation` | `20260508000000_add_rider_system.sql:9`; `src/app/actions/riderActions.ts:333-367` |
 
 ### 3.2 Server actions — the accidental batch path
 

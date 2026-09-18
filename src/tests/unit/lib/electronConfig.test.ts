@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+﻿import { describe, it, expect } from 'vitest';
 // @ts-expect-error CommonJS module in electron dir
 import { getValidatedServerUrl, isServerReadyStatusCode } from '../../../../electron/config';
 
@@ -63,13 +63,13 @@ describe('HUNT-M13: electron security and server validation', () => {
       try {
         process.env.ELECTRON_SERVER_URL = 'https://my-deploy.vercel.app';
         expect(getValidatedServerUrl('http://192.168.29.229:3000', true)).toBe('http://192.168.29.229:3000');
-        expect(getValidatedServerUrl('https://restoloop.trycloudflare.com', true)).toBe('https://restoloop.trycloudflare.com');
+        expect(getValidatedServerUrl('https://Resto.trycloudflare.com', true)).toBe('https://Resto.trycloudflare.com');
         // In production, reject LAN and tunnel even when env is set
         expect(getValidatedServerUrl('http://192.168.29.229:3000', false)).toBe('https://my-deploy.vercel.app');
-        expect(getValidatedServerUrl('https://restoloop.trycloudflare.com', false)).toBe('https://my-deploy.vercel.app');
+        expect(getValidatedServerUrl('https://Resto.trycloudflare.com', false)).toBe('https://my-deploy.vercel.app');
         delete process.env.ELECTRON_SERVER_URL;
         expect(getValidatedServerUrl('http://192.168.29.229:3000', false)).toBe('http://localhost:3000');
-        expect(getValidatedServerUrl('https://restoloop.trycloudflare.com', false)).toBe('http://localhost:3000');
+        expect(getValidatedServerUrl('https://Resto.trycloudflare.com', false)).toBe('http://localhost:3000');
       } finally {
         if (prev === undefined) delete process.env.ELECTRON_SERVER_URL;
         else process.env.ELECTRON_SERVER_URL = prev;

@@ -1,13 +1,16 @@
--- RestoLoop per-clone config — RUN MANUALLY for each new restaurant clone.
+-- Resto per-clone config â€” RUN MANUALLY for each new restaurant clone.
 -- This is NOT a migration (migrations must stay restaurant-neutral).
 -- Replace every <PLACEHOLDER> then run as postgres / service_role in the
 -- Supabase SQL editor of the clone's project.
 --
 -- 1. Restaurant coordinates (used by join_batch RPCs for distance guards).
 --    Get these from Google Maps (right-click the shop -> coordinates).
-UPDATE public.app_settings
-SET resto_lat = <RESTO_LAT>, resto_lng = <RESTO_LNG>, updated_at = now()
-WHERE id = '1';
+INSERT INTO public.app_settings (id, resto_lat, resto_lng, updated_at)
+VALUES ('1', <RESTO_LAT>, <RESTO_LNG>, now())
+ON CONFLICT (id) DO UPDATE
+SET resto_lat = EXCLUDED.resto_lat,
+    resto_lng = EXCLUDED.resto_lng,
+    updated_at = EXCLUDED.updated_at;
 
 -- 2. Delivery toggle + radius for this clone.
 UPDATE public.app_settings

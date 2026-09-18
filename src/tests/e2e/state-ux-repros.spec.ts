@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+﻿import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 
 /**
@@ -31,7 +31,7 @@ const FAKE_CART = [
 async function seedCartAndCheckout(page: Page) {
   await page.goto('/');
   await page.evaluate((items) => {
-    localStorage.setItem('restoloop_cart_v2', JSON.stringify(items));
+    localStorage.setItem('resto_cart_v2', JSON.stringify(items));
   }, FAKE_CART);
   await page.goto('/checkout');
   await page.waitForSelector('#customer-name', { timeout: 15000 });
@@ -197,7 +197,7 @@ test.describe('Phase 2 STATE/UX repros', () => {
     // Simulate backgrounding the tab mid-payment, then returning
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
-    // FIXED: dead popup detected on return — overlay clears, form usable
+    // FIXED: dead popup detected on return â€” overlay clears, form usable
     await expect(page.locator('text=Securing Order')).toBeHidden({ timeout: 15000 });
     await expect(payButton).toBeEnabled({ timeout: 10000 });
     await cleanupOrdersByPhone(phone);

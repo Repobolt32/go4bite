@@ -19,6 +19,7 @@ import {
   isValidAddress,
   isValidQuantity,
   isValidLatLng,
+  isWithinOperatingHours,
 } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import { applyOffers } from '@/lib/offers';
@@ -43,6 +44,7 @@ export type OrderInput = {
   payment_method: 'online' | 'cod';
   lat: number;
   lng: number;
+  idempotency_key?: string;
 };
 
 function normalizeOrderItems(
@@ -95,6 +97,27 @@ export async function createOrder(input: OrderInput) {
       }
     }
 
+    // T-006: Server-side idempotency replay check
+    if (input.idempotency_key && typeof input.idempotency_key === 'string' && input.idempotency_key.trim() !== '') {
+      const { data: existingOrder } = await supabaseAdmin
+        .from('orders')
+        .select('id, customer_name, total_amount')
+        .eq('idempotency_key', input.idempotency_key.trim())
+        .maybeSingle();
+
+      if (existingOrder) {
+        logger.log(`[createOrder] Idempotent replay detected for key: ${input.idempotency_key}, returning order ${existingOrder.id}`);
+        return {
+          success: true,
+          data: {
+            id: existingOrder.id,
+            customer_name: existingOrder.customer_name,
+            total_amount: Number(existingOrder.total_amount),
+          },
+        };
+      }
+    }
+
     try {
       const licenseState = await getLicenseState();
       if (licenseState === 'locked') {
@@ -104,6 +127,12 @@ export async function createOrder(input: OrderInput) {
         };
       }
     } catch {
+      if (process.env.LICENSE_FAIL_MODE === 'closed') {
+        return {
+          success: false as const,
+          error: 'Online ordering is temporarily unavailable. Please call the restaurant to place your order.',
+        };
+      }
       // fail open — allow order when license check throws
     }
 
@@ -137,8 +166,9 @@ export async function createOrder(input: OrderInput) {
       return { success: false, error: `Invalid menu items${detail}` };
     }
 
-    // Build price lookup
+    // Build price and name lookup
     priceMap = new Map(menuItems.map(m => [m.id, m.price]));
+    const nameMap = new Map(menuItems.map(m => [m.id, m.name]));
 
     // Recalculate total server-side
     for (const item of input.items) {
@@ -164,15 +194,26 @@ export async function createOrder(input: OrderInput) {
       return true;
     }).map(o => ({ id: o.id, type: o.type as 'discount_percent' | 'free_delivery', config: o.config as { percent?: number; max_amount?: number; threshold?: number } }));
 
-    // Check restaurant online status before creating order
+    // Check restaurant settings before creating order (online status, min order amount, operating hours)
     const { data: settings } = await supabaseAdmin
       .from('restaurant_settings')
-      .select('online_status')
+      .select('online_status, min_order_amount, open_time, close_time')
       .eq('id', 1)
       .single();
 
-    if (settings && !settings.online_status) {
-      return { success: false, error: 'Restaurant is currently unavailable. Please check back later.' };
+    if (settings) {
+      if (!settings.online_status) {
+        return { success: false, error: 'Restaurant is currently unavailable. Please check back later.' };
+      }
+
+      if (!isWithinOperatingHours(settings.open_time, settings.close_time)) {
+        return { success: false, error: 'Restaurant is currently closed. Please check operating hours.' };
+      }
+
+      const minOrder = Number(settings.min_order_amount ?? 0);
+      if (minOrder > 0 && serverTotal < minOrder) {
+        return { success: false, error: `Minimum order amount is ₹${minOrder}` };
+      }
     }
 
     // Check app-level serviceability settings (delivery toggle + radius)
@@ -232,7 +273,11 @@ export async function createOrder(input: OrderInput) {
       customer_name: sanitizedName,
       customer_phone: input.customer_phone,
       delivery_address: sanitizedAddress,
-      items: JSON.parse(JSON.stringify(input.items)), // Deep copy for JSONB
+      items: input.items.map(item => ({
+        ...item,
+        name: nameMap.get(item.id) ?? 'Item',
+        price: Number(priceMap.get(item.id) ?? item.price),
+      })),
       total_amount: serverTotal,
       payment_method: input.payment_method || 'online',
       payment_status: 'pending',
@@ -244,6 +289,7 @@ export async function createOrder(input: OrderInput) {
       discount_amount: discountAmount,
       delivery_fee: deliveryFee,
       applied_offers: offerResult.appliedOffers.length > 0 ? offerResult.appliedOffers : null,
+      idempotency_key: input.idempotency_key?.trim() || null,
     };
 
     const orderItemsData = normalizeOrderItems('00000000-0000-0000-0000-000000000000', input.items, priceMap).map(item => ({
@@ -579,7 +625,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
       return { success: false, error: 'Order not found' };
     }
 
-    if (order.customer_phone !== auth.session.phone || !auth.session.orderIds.includes(orderId)) {
+    if (order.customer_phone !== auth.session.phone || !(auth.session.orderIds ?? []).includes(orderId)) {
       return { success: false, error: 'Not authorized to cancel this order' };
     }
 
@@ -618,11 +664,13 @@ export async function cancelOrder(orderId: string, reason?: string) {
       return { success: false, error: 'Cancellation reason is required' };
     }
 
+    const finalReason = reason.trim();
+
     logger.log(`[cancelOrder] Updating DB: Marking order ${orderId} as cancelled by customer.`);
     const updatePayload: Record<string, unknown> = {
       order_status: 'cancelled',
       cancelled_by: 'customer',
-      cancel_reason: reason.trim(),
+      cancel_reason: finalReason,
     };
     if (order.payment_status === 'paid') {
       updatePayload.payment_status = 'requires_refund';

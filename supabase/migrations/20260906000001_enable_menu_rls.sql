@@ -1,4 +1,4 @@
-﻿-- FIX-2: Enable RLS on all tables that have no row-level security.
+-- FIX-2: Enable RLS on all tables that have no row-level security.
 -- Safe: SELECT policies on menu tables use USING(true) so customer-facing
 -- menu page (anon client) continues to work. All mutations require service_role.
 -- Idempotency guards: some policies may already exist on live (applied out-of-band).

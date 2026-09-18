@@ -1,8 +1,8 @@
-# COD Testing Blueprint
+﻿# COD Testing Blueprint
 
 ## Reader
 
-Internal engineer or agent working on the COD-only RestoLoop flow.
+Internal engineer or agent working on the COD-only Resto flow.
 
 ## Post-Read Action
 

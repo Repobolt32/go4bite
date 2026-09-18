@@ -1,4 +1,4 @@
-package com.restoloop.rider.locationsync;
+﻿package com.Resto.rider.locationsync;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -47,8 +47,8 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class LocationSyncService extends Service {
 
-    public static final String ACTION_START = "com.restoloop.rider.locationsync.START";
-    public static final String ACTION_STOP = "com.restoloop.rider.locationsync.STOP";
+    public static final String ACTION_START = "com.Resto.rider.locationsync.START";
+    public static final String ACTION_STOP = "com.Resto.rider.locationsync.STOP";
 
     public static final String EXTRA_TOKEN = "token";
     public static final String EXTRA_URL = "url";
@@ -58,7 +58,7 @@ public class LocationSyncService extends Service {
     public static final int DEFAULT_INTERVAL_MILLIS = 8000;
     public static final int DEFAULT_DISTANCE_METERS = 10;
 
-    private static final String CHANNEL_ID = "restoloop_location_sync";
+    private static final String CHANNEL_ID = "Resto_location_sync";
     private static final int NOTIFICATION_ID = 0xBEEF;
 
     /** Each location fix is optionally forwarded to JS (plugin registers this). */
@@ -233,7 +233,7 @@ public class LocationSyncService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        // App was swiped away — stop tracking rather than lingering as a ghost service.
+        // App was swiped away â€” stop tracking rather than lingering as a ghost service.
         stopTracking();
         stopSelf();
         super.onTaskRemoved(rootIntent);

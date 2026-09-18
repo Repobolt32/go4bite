@@ -1,9 +1,9 @@
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+﻿import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { SignJWT } from 'jose';
 
 /**
- * Failure-path E2E sweep (mock-only, no fixes) — failure-path-test-plan.md.
+ * Failure-path E2E sweep (mock-only, no fixes) â€” failure-path-test-plan.md.
  * Live browser + real Supabase. Each test encodes the SHOULD-BE contract.
  * PASS = traced clean (kept as regression cover).
  * FAIL = stop, report, user decides real bug vs bad mock.
@@ -58,7 +58,7 @@ async function stubGeolocation(page: Page, latitude: number, longitude: number) 
 }
 
 const GEO_NEAR = { latitude: 24.7975, longitude: 85.01 } as const;
-// Patna Junction — ~90km road distance, far beyond the 10km default radius.
+// Patna Junction â€” ~90km road distance, far beyond the 10km default radius.
 const GEO_FAR = { latitude: 25.6013, longitude: 85.1437 } as const;
 
 async function seedCartCheckout(page: Page) {
@@ -113,7 +113,7 @@ async function cleanupOrdersByPhone(phone: string) {
 async function cartCount(page: Page): Promise<number> {
   return page.evaluate(() => {
     try {
-      const raw = localStorage.getItem('restoloop_cart_v2');
+      const raw = localStorage.getItem('resto_cart_v2');
       const items = raw ? JSON.parse(raw) : [];
       return Array.isArray(items) ? items.length : 0;
     } catch {

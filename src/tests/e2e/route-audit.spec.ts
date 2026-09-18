@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+﻿import { test, expect } from '@playwright/test';
 
 // NOTE: This is a smoke test, NOT a trusted gate. COD proof-of-safety lives in
 // cod-happy-path.spec.ts and cod-cancel-window.spec.ts.
@@ -16,7 +16,7 @@ test.describe('Application Route Audit', () => {
       
       // Basic accessibility check: ensure page title or a key heading is present
       if (route.path === '/') {
-        const restoName = process.env.NEXT_PUBLIC_RESTO_NAME || 'RestoLoop';
+        const restoName = process.env.NEXT_PUBLIC_RESTO_NAME || 'Resto';
         await expect(page).toHaveTitle(new RegExp(restoName, 'i'));
       } else {
         await expect(page.locator('h1, h2')).toHaveCount(Math.max(1, 0), { timeout: 5000 });

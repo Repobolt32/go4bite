@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { createOrder } from '@/app/actions/orderActions';
-import { supabase } from '@/lib/supabase';
+import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 
 const authMocks = vi.hoisted(() => ({
@@ -31,12 +31,22 @@ describe('COD Integration: Create Order', () => {
   let testOrderId: string | null = null;
   const TEST_PHONE = '9800000001';
   let originalE2E: string | undefined;
+  let testMenuItem: { id: string; name: string; price: number } | null = null;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     originalE2E = process.env.E2E_MODE;
     process.env.E2E_MODE = 'true';
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: TEST_PHONE } });
     authMocks.signCustomerSession.mockResolvedValue('mock-token');
+
+    const { data: menuItem, error } = await supabase
+      .from('menu_items')
+      .select('id, name, price')
+      .eq('is_available', true)
+      .limit(1)
+      .single();
+    if (error || !menuItem) throw new Error(`No available menu item for COD test: ${error?.message}`);
+    testMenuItem = { id: menuItem.id, name: menuItem.name, price: Number(menuItem.price) };
   });
 
   afterAll(async () => {
@@ -48,6 +58,7 @@ describe('COD Integration: Create Order', () => {
   });
 
   it('should create a real COD order with status confirmed and persist items', async () => {
+    const item = testMenuItem!;
     const input = {
       customer_name: 'COD Create Test',
       customer_phone: TEST_PHONE,
@@ -55,16 +66,16 @@ describe('COD Integration: Create Order', () => {
       payment_method: 'cod' as const,
       items: [
         {
-          id: 'garlic-naan',
-          name: 'Garlic Naan',
-          price: 60,
+          id: item.id,
+          name: item.name,
+          price: item.price,
           category: 'Main Course' as Category,
           tags: [],
           is_available: true,
           quantity: 2,
         },
       ],
-      total_amount: 120,
+      total_amount: item.price * 2,
       lat: 24.79,
       lng: 85.01,
     };
@@ -99,6 +110,6 @@ describe('COD Integration: Create Order', () => {
     expect(items).not.toBeNull();
     expect(items!).toHaveLength(1);
     expect(items![0].quantity).toBe(2);
-    expect(Number(items![0].price_at_order)).toBe(60);
+    expect(Number(items![0].price_at_order)).toBe(item.price);
   }, 15000);
 });

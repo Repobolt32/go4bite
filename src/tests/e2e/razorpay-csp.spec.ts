@@ -40,7 +40,7 @@ async function collectCspViolations(page: import('@playwright/test').Page): Prom
 
 async function seedCartAndLocation(page: import('@playwright/test').Page): Promise<void> {
   await page.addInitScript((item) => {
-    localStorage.setItem('restoloop_cart', JSON.stringify([item]));
+    localStorage.setItem('resto_cart_v2', JSON.stringify([item]));
   }, cartItem);
   await page.context().grantPermissions(['geolocation']);
   await page.context().setGeolocation({ latitude: RESTO_LAT, longitude: RESTO_LNG });

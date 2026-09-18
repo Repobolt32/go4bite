@@ -1,35 +1,35 @@
-# Handover: Electron Desktop Wrapper Implementation
+﻿# Handover: Electron Desktop Wrapper Implementation
 
 **Date:** 2026-05-19  
 **Branch:** master  
 **Plan file:** `.claude/plans/ethereal-squishing-cook.md`  
-**Phase:** 5 — POSD-01 (Electron desktop wrapper for owner dashboard)
+**Phase:** 5 â€” POSD-01 (Electron desktop wrapper for owner dashboard)
 
 ---
 
 ## 1. What This Document Is
 
-This is the complete handover for implementing the Electron desktop wrapper for the RestoLoop owner dashboard. Everything below is what the next session needs to pick up and execute. Read this document first, then follow the task sequence.
+This is the complete handover for implementing the Electron desktop wrapper for the Resto owner dashboard. Everything below is what the next session needs to pick up and execute. Read this document first, then follow the task sequence.
 
 ---
 
 ## 2. Current State of the Codebase
 
-### 2.1 What's Already Done (Phase 5 UI — DO NOT TOUCH)
+### 2.1 What's Already Done (Phase 5 UI â€” DO NOT TOUCH)
 
 All owner dashboard UI is implemented and working. These files are DONE:
 
 | Component | File | What It Does |
 |-----------|------|--------------|
 | OwnerDashboardClient | `src/components/owner/OwnerDashboardClient.tsx` | Main orders page. Supabase Realtime subscription. Has `window.electronAPI` detection at line 16. |
-| BellNotification | `src/components/owner/BellNotification.tsx` | Floating overlay with audio loop (Web Audio API 880Hz→1100Hz). Shows when `confirmed` orders exist. |
+| BellNotification | `src/components/owner/BellNotification.tsx` | Floating overlay with audio loop (Web Audio API 880Hzâ†’1100Hz). Shows when `confirmed` orders exist. |
 | OrderCard | `src/components/owner/OrderCard.tsx` | Single order card. Accept/Food Ready/Dispatch buttons. |
 | PrepTimer | `src/components/owner/PrepTimer.tsx` | Countdown MM:SS until prep_deadline. Urgent styling <5min. |
 | RiderPanel | `src/components/owner/RiderPanel.tsx` | Rider assignment status. Realtime listener. |
 | OnlineToggle | `src/components/owner/OnlineToggle.tsx` | ON/OFF toggle for restaurant_settings.online_status. |
 | ownerActions | `src/app/actions/ownerActions.ts` | Server actions: acceptOrder, markFoodReady, dispatchOrder, toggleOnlineStatus, etc. |
 | settingsActions | `src/app/actions/settingsActions.ts` | Server actions: getAppSettings, updateAppSettings. |
-| authActions | `src/app/actions/authActions.ts` | Server actions: login (password→JWT→cookie), logout. |
+| authActions | `src/app/actions/authActions.ts` | Server actions: login (passwordâ†’JWTâ†’cookie), logout. |
 | DB migration | `supabase/migrations/20260519100000_phase5_owner_dashboard.sql` | Pushed. Adds accepted_at, prep_deadline, food_ready_at, manual_dispatch, manual_dispatch_note columns + restaurant_settings table + pg_cron auto-reject. |
 | DB migration | `supabase/migrations/20260519120000_fix_menu_items_id_default.sql` | Pushed. Adds gen_random_uuid() default to menu_items.id. |
 
@@ -40,30 +40,30 @@ The `electron/` directory exists with skeleton files but is NOT functional. Here
 | # | Problem | Detail |
 |---|---------|--------|
 | 1 | **Deps not installed** | `electron/package.json` has deps but no `node_modules/` or lock file. Never ran `npm install`. |
-| 2 | **No icon assets** | `electron/assets/` is empty. `main.js` references `icon.png` and `tray-icon.png` — app crashes at startup. |
-| 3 | **Wrong production strategy** | `main.js:26` loads `file://...out/admin/orders/index.html` but `output: 'export'` is not in `next.config.ts`. Static export won't work anyway — server actions, `force-dynamic`, Realtime, JWT middleware all need a running server. |
+| 2 | **No icon assets** | `electron/assets/` is empty. `main.js` references `icon.png` and `tray-icon.png` â€” app crashes at startup. |
+| 3 | **Wrong production strategy** | `main.js:26` loads `file://...out/admin/orders/index.html` but `output: 'export'` is not in `next.config.ts`. Static export won't work anyway â€” server actions, `force-dynamic`, Realtime, JWT middleware all need a running server. |
 | 4 | **Build config wrong** | Root `package.json` `build.files` references `out/**/*` (static export). Should reference standalone server output. |
 | 5 | **Unused dep** | `electron-updater` declared in `electron/package.json` but no auto-update logic in main.js. |
-| 6 | **IPC listener leak** | `preload.js:9` — `onNewOrder` registers new `ipcRenderer.on` listener every call, never removes. Listeners stack. |
-| 7 | **Static countdown** | `bell.html:27` — "Auto-reject in 5 minutes" is plain HTML text, no JS timer. |
+| 6 | **IPC listener leak** | `preload.js:9` â€” `onNewOrder` registers new `ipcRenderer.on` listener every call, never removes. Listeners stack. |
+| 7 | **Static countdown** | `bell.html:27` â€” "Auto-reject in 5 minutes" is plain HTML text, no JS timer. |
 | 8 | **No child process logic** | `main.js` has no `child_process` spawning for prod server. |
 
 ### 2.3 Files That Exist (Read These)
 
 ```
 electron/
-├── main.js          # 119 lines. Creates mainWindow, bellWindow, tray. IPC handlers. NEEDS REWRITE.
-├── preload.js       # 10 lines. contextBridge exposing electronAPI. NEEDS FIX (listener leak).
-├── bell.html        # 36 lines. Notification popup. NEEDS REWRITE (add countdown).
-├── package.json     # 15 lines. Has deps. NEEDS STRIP to minimal.
-└── assets/          # EMPTY. Needs icon.png + tray-icon.png.
+â”œâ”€â”€ main.js          # 119 lines. Creates mainWindow, bellWindow, tray. IPC handlers. NEEDS REWRITE.
+â”œâ”€â”€ preload.js       # 10 lines. contextBridge exposing electronAPI. NEEDS FIX (listener leak).
+â”œâ”€â”€ bell.html        # 36 lines. Notification popup. NEEDS REWRITE (add countdown).
+â”œâ”€â”€ package.json     # 15 lines. Has deps. NEEDS STRIP to minimal.
+â””â”€â”€ assets/          # EMPTY. Needs icon.png + tray-icon.png.
 ```
 
 ### 2.4 Existing Icons (Reuse These)
 
 ```
-public/icons/icon-512x512.png   → Copy to electron/assets/icon.png
-public/icons/icon-192x192.png   → Copy to electron/assets/tray-icon.png
+public/icons/icon-512x512.png   â†’ Copy to electron/assets/icon.png
+public/icons/icon-192x192.png   â†’ Copy to electron/assets/tray-icon.png
 ```
 
 main.js:63 resizes tray icon to 16x16 via `nativeImage.resize()`, so 192x192 source is fine.
@@ -78,9 +78,9 @@ const api = (window as any).electronAPI;
 ```
 
 The `triggerBell()` function calls:
-- `api.playNotificationSound()` — triggers native OS notification
-- `api.showBellWindow(orderData)` — shows the always-on-top bell popup
-- `api.updateTrayBadge(count)` — updates tray tooltip with pending count
+- `api.playNotificationSound()` â€” triggers native OS notification
+- `api.showBellWindow(orderData)` â€” shows the always-on-top bell popup
+- `api.updateTrayBadge(count)` â€” updates tray tooltip with pending count
 
 This code works as-is. No changes needed.
 
@@ -100,7 +100,7 @@ ALL of these require a running Node.js server. Static export (`output: 'export'`
 
 ### The Solution
 
-**`output: 'standalone'`** — Next.js produces `.next/standalone/server.js`, a self-contained Node.js server (~15-20MB) with only the dependencies the app actually imports. Electron spawns this as a child process.
+**`output: 'standalone'`** â€” Next.js produces `.next/standalone/server.js`, a self-contained Node.js server (~15-20MB) with only the dependencies the app actually imports. Electron spawns this as a child process.
 
 - **Dev mode:** User runs `npm run dev` in Terminal 1 (Next.js dev server). Electron loads `http://localhost:3000/admin/orders`. No child process needed.
 - **Prod mode:** Electron spawns `node .next/standalone/server.js` with `PORT=3000`, waits for HTTP readiness, then loads `http://localhost:3000/admin/orders`. On app quit, kills the child process.
@@ -118,17 +118,17 @@ ALL of these require a running Node.js server. Static export (`output: 'export'`
 **Steps:**
 1. Look up latest Electron and electron-builder versions via context7:
    ```
-   mcp__context7__resolve-library-id → /electron/electron
-   mcp__context7__resolve-library-id → /electron-userland/electron-builder
+   mcp__context7__resolve-library-id â†’ /electron/electron
+   mcp__context7__resolve-library-id â†’ /electron-userland/electron-builder
    ```
 2. Add to root `package.json` `devDependencies`:
    - `electron` (latest stable, e.g. ^28.0.0 or newer)
    - `electron-builder` (latest stable)
-   - `wait-on` (^8.0.0 — used by `electron:dev` script to wait for Next.js)
+   - `wait-on` (^8.0.0 â€” used by `electron:dev` script to wait for Next.js)
 3. Strip `electron/package.json` to:
    ```json
    {
-     "name": "restoloop-desktop",
+     "name": "Resto-desktop",
      "version": "1.0.0",
      "main": "main.js"
    }
@@ -147,8 +147,8 @@ ALL of these require a running Node.js server. Static export (`output: 'export'`
 - `electron/assets/tray-icon.png`
 
 **Steps:**
-1. Copy `public/icons/icon-512x512.png` → `electron/assets/icon.png`
-2. Copy `public/icons/icon-192x192.png` → `electron/assets/tray-icon.png`
+1. Copy `public/icons/icon-512x512.png` â†’ `electron/assets/icon.png`
+2. Copy `public/icons/icon-192x192.png` â†’ `electron/assets/tray-icon.png`
 
 That's it. main.js:63 already resizes the tray icon to 16x16.
 
@@ -185,7 +185,7 @@ const nextConfig: NextConfig = {
 
 **MCP docs:** Before implementing, look up:
 ```
-mcp__ref-context__ref_search_documentation → "next.js output standalone app router server actions"
+mcp__ref-context__ref_search_documentation â†’ "next.js output standalone app router server actions"
 ```
 Confirm that `output: 'standalone'` works with App Router, server actions, and middleware in Next.js 16.
 
@@ -197,10 +197,10 @@ Confirm that `output: 'standalone'` works with App Router, server actions, and m
 
 **Current file:** 119 lines. Has createMainWindow, createBellWindow, createTray, IPC handlers.
 
-**MCP docs — fetch BEFORE writing:**
+**MCP docs â€” fetch BEFORE writing:**
 ```
-mcp__context7__query-docs → /electron/electron → "BrowserWindow app.whenReady child process spawn"
-mcp__context7__query-docs → /electron-userland/electron-builder → "standalone next.js packaging"
+mcp__context7__query-docs â†’ /electron/electron â†’ "BrowserWindow app.whenReady child process spawn"
+mcp__context7__query-docs â†’ /electron-userland/electron-builder â†’ "standalone next.js packaging"
 ```
 
 **What to KEEP (copy verbatim):**
@@ -228,7 +228,7 @@ let serverProcess = null;
 ```js
 const isDev = !app.isPackaged;
 ```
-(Use `app.isPackaged` instead of `process.env.NODE_ENV` — more reliable in Electron)
+(Use `app.isPackaged` instead of `process.env.NODE_ENV` â€” more reliable in Electron)
 
 4. Change createMainWindow URL (line 24-27). Remove the `file://` path:
 ```js
@@ -349,7 +349,7 @@ app.on('before-quit', () => {
 });
 ```
 
-**Key point:** In prod mode, `process.resourcesPath` points to the packaged app's resources directory. The standalone server files will be there after electron-builder packages them. In dev mode, no child process is spawned — the user runs `npm run dev` separately.
+**Key point:** In prod mode, `process.resourcesPath` points to the packaged app's resources directory. The standalone server files will be there after electron-builder packages them. In dev mode, no child process is spawned â€” the user runs `npm run dev` separately.
 
 ---
 
@@ -368,8 +368,8 @@ app.on('before-quit', () => {
 **Build config to replace** (the existing `"build"` key):
 ```json
 "build": {
-  "appId": "com.restoloop.dashboard",
-  "productName": "RestoLoop Dashboard",
+  "appId": "com.Resto.dashboard",
+  "productName": "Resto Dashboard",
   "directories": {
     "output": "release"
   },
@@ -485,7 +485,7 @@ console.log('Icons copied to electron/assets/');
 - **Peak-End Rule:** Make the notification moment feel urgent and important
 
 **Changes:**
-1. Add actual JS countdown timer: `5:00` → `0:00`, decrements every second
+1. Add actual JS countdown timer: `5:00` â†’ `0:00`, decrements every second
 2. Style countdown with color urgency: `>3min` = green, `1-3min` = amber, `<1min` = red
 3. Add large Accept button (green, 48px+ height)
 4. Add dismiss (X) button (top-right corner)
@@ -540,12 +540,12 @@ npx electron .
 
 **Verify:**
 1. Electron window opens, shows /admin/orders (login page if no session)
-2. Login with password `<ADMIN_PASSWORD>` → redirects to orders page
+2. Login with password `<ADMIN_PASSWORD>` â†’ redirects to orders page
 3. Orders page loads with sidebar, header, order cards
 4. If a `confirmed` order exists, BellNotification overlay appears with audio
-5. Tray icon visible in system tray. Right-click → "Show Dashboard" / "Quit"
+5. Tray icon visible in system tray. Right-click â†’ "Show Dashboard" / "Quit"
 6. DevTools opens in detached mode (dev)
-7. Closing all windows → app quits, server process killed (prod only)
+7. Closing all windows â†’ app quits, server process killed (prod only)
 
 **Test production build:**
 ```bash
@@ -558,16 +558,16 @@ Check `release/` directory for installer.
 ## 5. Environment Variables
 
 The `.env` file at project root contains all required variables:
-- `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable key (new system, preferred for client)
-- `SUPABASE_SECRET_KEY` — Supabase secret key (new system, preferred for server actions)
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase anonymous key (legacy fallback)
-- `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (legacy fallback, server actions)
-- `SUPABASE_DB_PASSWORD` — DB password
-- `SUPABASE_ACCESS_TOKEN` — Supabase CLI token (for migrations)
-- `JWT_SECRET` — JWT signing secret
-- `ADMIN_PASSWORD` — Admin login password
-- `GOOGLE_MAPS_API_KEY` — Google Maps Routes API
+- `NEXT_PUBLIC_SUPABASE_URL` â€” Supabase project URL
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` â€” Supabase publishable key (new system, preferred for client)
+- `SUPABASE_SECRET_KEY` â€” Supabase secret key (new system, preferred for server actions)
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` â€” Supabase anonymous key (legacy fallback)
+- `SUPABASE_SERVICE_ROLE_KEY` â€” Supabase service role key (legacy fallback, server actions)
+- `SUPABASE_DB_PASSWORD` â€” DB password
+- `SUPABASE_ACCESS_TOKEN` â€” Supabase CLI token (for migrations)
+- `JWT_SECRET` â€” JWT signing secret
+- `ADMIN_PASSWORD` â€” Admin login password
+- `GOOGLE_MAPS_API_KEY` â€” Google Maps Routes API
 
 In prod mode, `electron/main.js` reads `.env` via `dotenv` and merges into the child process env. No special handling needed.
 
@@ -595,7 +595,7 @@ In prod mode, `electron/main.js` reads `.env` via `dotenv` and merges into the c
 
 ```json
 {
-  "name": "restoloop-desktop",
+  "name": "Resto-desktop",
   "version": "1.0.0",
   "main": "main.js"
 }
@@ -629,7 +629,7 @@ In prod mode, `electron/main.js` reads `.env` via `dotenv` and merges into the c
 | `output: 'standalone'` breaks something | Low | High | Test `next build` after adding. Server actions + middleware should work unchanged. |
 | Electron version incompatible with electron-builder | Low | Medium | Look up compatibility via context7 MCP before installing. |
 | Standalone server doesn't load .env | Medium | Medium | main.js explicitly reads .env via dotenv and passes to spawn env. |
-| Port 3000 conflict | Low | Low | Single-restaurant POS — dedicated PC, no conflicts expected. |
+| Port 3000 conflict | Low | Low | Single-restaurant POS â€” dedicated PC, no conflicts expected. |
 | Tray icon not showing on Windows | Low | Low | nativeImage.resize() handles it. Test on actual Windows machine. |
 | Standalone server slow to start | Low | Medium | waitForReady polls for up to 30s. POS user can wait. |
 
@@ -662,11 +662,11 @@ npx supabase gen types typescript --linked > src/types/database.types.ts  # Rege
 
 The implementation is DONE when:
 
-1. `npm install` — no errors
-2. `npm run dev` + `npx electron .` — window opens, loads /admin/orders
-3. Login → orders page → bell notification on new order → Accept works
+1. `npm install` â€” no errors
+2. `npm run dev` + `npx electron .` â€” window opens, loads /admin/orders
+3. Login â†’ orders page â†’ bell notification on new order â†’ Accept works
 4. Tray icon visible, right-click menu works
-5. `npm run electron:build` — produces installer in `release/`
+5. `npm run electron:build` â€” produces installer in `release/`
 6. Build passes (`npm run build`)
 7. Tests pass (`npm run test`)
 8. Lint passes (`npm run lint`)
@@ -677,10 +677,10 @@ The implementation is DONE when:
 
 | Skill | When |
 |-------|------|
-| `frontend-design` (`.agent/skills/frontend-design/SKILL.md`) | When improving bell.html — apply Fitts' Law, Von Restorff, urgency design |
+| `frontend-design` (`.agent/skills/frontend-design/SKILL.md`) | When improving bell.html â€” apply Fitts' Law, Von Restorff, urgency design |
 | `systematic-debugging` (`.claude/skills/systematic-debugging/`) | If anything breaks during implementation |
 | `test-driven-development` (`.claude/skills/test-driven-development/`) | If adding tests for Electron-specific code |
-| `verification-before-completion` (`.claude/skills/verification-before-completion/`) | Before claiming done — run build + test + lint |
+| `verification-before-completion` (`.claude/skills/verification-before-completion/`) | Before claiming done â€” run build + test + lint |
 
 ---
 
@@ -690,18 +690,18 @@ Before writing ANY code that touches an external library, look it up:
 
 ```
 # Electron APIs
-mcp__context7__resolve-library-id → libraryName: "electron"
-mcp__context7__query-docs → libraryId: "/electron/electron" → query: "BrowserWindow app.whenReady Tray"
+mcp__context7__resolve-library-id â†’ libraryName: "electron"
+mcp__context7__query-docs â†’ libraryId: "/electron/electron" â†’ query: "BrowserWindow app.whenReady Tray"
 
 # Electron Builder
-mcp__context7__resolve-library-id → libraryName: "electron-builder"
-mcp__context7__query-docs → libraryId: "/electron-userland/electron-builder" → query: "files config standalone packaging"
+mcp__context7__resolve-library-id â†’ libraryName: "electron-builder"
+mcp__context7__query-docs â†’ libraryId: "/electron-userland/electron-builder" â†’ query: "files config standalone packaging"
 
 # Next.js standalone
-mcp__ref-context__ref_search_documentation → "next.js output standalone deployment child process"
+mcp__ref-context__ref_search_documentation â†’ "next.js output standalone deployment child process"
 
 # If you hit an error
-mcp__ref-context__ref_search_documentation → "<paste the error message here>"
+mcp__ref-context__ref_search_documentation â†’ "<paste the error message here>"
 ```
 
 **Rule: Never guess an API. Fetch docs first.**

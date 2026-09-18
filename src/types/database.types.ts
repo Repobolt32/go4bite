@@ -510,6 +510,7 @@ export type Database = {
           customer_help_message: string | null
           refund_status: string | null
           deleted_at: string | null
+          idempotency_key: string | null
         }
         Insert: {
           accepted_at?: string | null
@@ -558,6 +559,7 @@ export type Database = {
           customer_help_message?: string | null
           refund_status?: string | null
           deleted_at?: string | null
+          idempotency_key?: string | null
         }
         Update: {
           accepted_at?: string | null
@@ -606,6 +608,7 @@ export type Database = {
           customer_help_message?: string | null
           refund_status?: string | null
           deleted_at?: string | null
+          idempotency_key?: string | null
         }
         Relationships: [
           {
@@ -663,6 +666,9 @@ export type Database = {
           online_status: boolean | null
           prep_time_minutes: number | null
           updated_at: string | null
+          min_order_amount: number | null
+          open_time: string | null
+          close_time: string | null
         }
         Insert: {
           auto_reject_minutes?: number | null
@@ -670,6 +676,9 @@ export type Database = {
           online_status?: boolean | null
           prep_time_minutes?: number | null
           updated_at?: string | null
+          min_order_amount?: number | null
+          open_time?: string | null
+          close_time?: string | null
         }
         Update: {
           auto_reject_minutes?: number | null
@@ -677,6 +686,9 @@ export type Database = {
           online_status?: boolean | null
           prep_time_minutes?: number | null
           updated_at?: string | null
+          min_order_amount?: number | null
+          open_time?: string | null
+          close_time?: string | null
         }
         Relationships: []
       }

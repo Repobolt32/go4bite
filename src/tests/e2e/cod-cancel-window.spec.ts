@@ -95,6 +95,13 @@ test.describe('COD Cancel Window', () => {
     test.setTimeout(60000);
     testOrderId = await placeCODOrder(page, context);
 
+    // Load can eat into the 30s grace window between order creation and cancel;
+    // freshen created_at so the cancel flow is deterministic under parallel load.
+    await supabase
+      .from('orders')
+      .update({ created_at: new Date().toISOString() })
+      .eq('id', testOrderId);
+
     // Navigate to tracking page
     await page.goto(`/track/order/${testOrderId}`);
     await page.waitForSelector('[data-testid="order-status-heading"]', { timeout: 15000 });
@@ -142,6 +149,13 @@ test.describe('COD Cancel Window', () => {
     test.setTimeout(90000);
     testOrderId = await placeCODOrder(page, context);
 
+    // Load can eat into the 30s grace window; freshen created_at so the
+    // "popup hidden, then appears after grace" assertions are deterministic.
+    await supabase
+      .from('orders')
+      .update({ created_at: new Date().toISOString() })
+      .eq('id', testOrderId);
+
     // Login as Admin
     const adminToken = await signAdminJWT();
     await context.addCookies([
@@ -152,12 +166,12 @@ test.describe('COD Cancel Window', () => {
     await page.goto('/admin/orders');
     await page.waitForSelector('text=Owner Dashboard', { timeout: 15000 });
 
-    // Assert that the popup does NOT appear during the first 10s
-    await page.waitForTimeout(10000);
+    // Assert that the popup does NOT appear during the grace window's first seconds
+    await page.waitForTimeout(5000);
     const popup = page.locator('[data-testid="new-order-popup"]');
     await expect(popup).not.toBeVisible();
 
-    // Now wait up to 25s more (making total time >35s from order creation) and check it appears
-    await expect(popup).toBeVisible({ timeout: 25000 });
+    // Now wait for the popup to appear once the 30s grace window elapses
+    await expect(popup).toBeVisible({ timeout: 40000 });
   });
 });

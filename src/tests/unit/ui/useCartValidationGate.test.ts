@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+﻿import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -6,11 +6,11 @@ const file = join(process.cwd(), 'src/hooks/useCart.ts');
 const src = () => readFileSync(file, 'utf8');
 
 describe('BUG-027: Cart hydration trusts localStorage shape', () => {
-  it('storage key is versioned to restoloop_cart_v2', () => {
+  it('storage key is versioned to resto_cart_v2', () => {
     const s = src();
-    expect(s).toContain('restoloop_cart_v2');
+    expect(s).toContain('resto_cart_v2');
     // legacy key should not be primary
-    expect(s).not.toMatch(/const STORAGE_KEY\s*=\s*['"]restoloop_cart['"]/);
+    expect(s).not.toMatch(/const STORAGE_KEY\s*=\s*['"]resto_cart['"]/);
   });
 
   it('validates parsed shape per item (id string, price finite >0, quantity int >=1)', () => {

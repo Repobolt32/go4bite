@@ -27,9 +27,9 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  -- Resto anchor (mirrors getRestoCoordinates env source).
-  c_resto_lat CONSTANT DOUBLE PRECISION := 24.797471691999753;
-  c_resto_lng CONSTANT DOUBLE PRECISION := 85.0100327655486;
+  -- Resto anchor (neutral placeholder; overridden by 20260914000000_batch_rpc_guards.sql via app_settings).
+  c_resto_lat CONSTANT DOUBLE PRECISION := 0.0;
+  c_resto_lng CONSTANT DOUBLE PRECISION := 0.0;
   c_near_store_km CONSTANT DOUBLE PRECISION := 0.3;
   c_max_angular_diff CONSTANT DOUBLE PRECISION := 90;
   c_max_detour_ratio CONSTANT DOUBLE PRECISION := 1.4;

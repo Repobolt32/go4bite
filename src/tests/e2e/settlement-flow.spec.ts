@@ -8,7 +8,9 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
 const TEST_PREFIX = 'E2E_SETTLE';
-const TEST_RIDER_PHONE = `9998${Date.now().toString().slice(-6)}`;
+const RUN_TAG = Date.now().toString().slice(-6);
+const TEST_RIDER_PHONE = `9998${RUN_TAG}`;
+const TEST_RIDER_USERNAME = `${TEST_PREFIX}_user_${RUN_TAG}`;
 
 let testRiderId: string;
 
@@ -28,7 +30,7 @@ test.beforeAll(async () => {
     .insert({
       name: `${TEST_PREFIX}_Rider`,
       phone: TEST_RIDER_PHONE,
-      username: `${TEST_PREFIX}_user`,
+      username: TEST_RIDER_USERNAME,
       password_hash: hashedPassword,
       is_active: true,
       is_online: false,
@@ -94,12 +96,11 @@ test.describe('Settlement Feature', () => {
     const response = await page.goto('/admin/orders');
     expect(response?.status()).toBe(200);
 
-    // Wait for the page to hydrate
-    await page.waitForTimeout(2000);
-
-    // Check that RiderPayoutsPanel renders (shows heading or empty state)
-    const hasPayoutsSection = await page.locator('text=Rider Payouts').or(page.locator('text=No rider payouts')).count();
-    expect(hasPayoutsSection).toBeGreaterThan(0);
+    // Check that RiderPayoutsPanel renders (heading or empty state). The
+    // panel streams in after hydration, so auto-wait instead of counting.
+    await expect(
+      page.locator('text=Rider Payouts').or(page.locator('text=No rider payouts')).first()
+    ).toBeVisible({ timeout: 20000 });
 
     // No critical JS errors (filter pre-existing CSP/Razorpay noise)
     const criticalErrors = consoleErrors.filter(e =>

@@ -267,8 +267,7 @@ export default function RiderDashboardPage() {
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await refreshData();
-    setRefreshing(false);
+    try { await refreshData(); } finally { setRefreshing(false); }
   };
 
   const handleLogout = async () => {
@@ -294,26 +293,42 @@ export default function RiderDashboardPage() {
   const handleStartRiding = async (orderId: string) => {
     if (!rider) return;
     setActionLoading(true);
-    const lat = lastLat ?? undefined;
-    const lng = lastLng ?? undefined;
-    const result = await startRiding(rider.token, orderId, rider.id, lat, lng);
-    if (result.success) {
-      await refreshData();
-    } else {
-      alert(result.error || 'Failed to start riding');
+    try {
+      const lat = lastLat ?? undefined;
+      const lng = lastLng ?? undefined;
+      const result = await startRiding(rider.token, orderId, rider.id, lat, lng);
+      if (result.success) {
+        try { await refreshData(); } catch (e) {
+          logger.error('[RiderDashboard] refreshData after startRiding failed:', e);
+        }
+      } else {
+        alert(result.error || 'Failed to start riding');
+      }
+    } catch (err) {
+      logger.error('[RiderDashboard] handleStartRiding error:', err);
+      alert('A network error occurred. Please try again.');
+    } finally {
+      setActionLoading(false);
     }
-    setActionLoading(false);
   };
 
   const handleDelivered = async (orderId: string): Promise<{ success: boolean; error?: string }> => {
     if (!rider) return { success: false, error: 'No active session' };
     setActionLoading(true);
-    const result = await markOrderAsDeliveredRider(rider.token, orderId, rider.id);
-    if (result.success) {
-      await refreshData();
+    try {
+      const result = await markOrderAsDeliveredRider(rider.token, orderId, rider.id);
+      if (result.success) {
+        try { await refreshData(); } catch (e) {
+          logger.error('[RiderDashboard] refreshData after delivery failed (delivery succeeded):', e);
+        }
+      }
+      return result;
+    } catch (err) {
+      logger.error('[RiderDashboard] handleDelivered error:', err);
+      return { success: false, error: 'A network error occurred. Please try again.' };
+    } finally {
+      setActionLoading(false);
     }
-    setActionLoading(false);
-    return result;
   };
 
   const handleAcceptBroadcast = async () => {

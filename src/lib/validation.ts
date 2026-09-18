@@ -88,3 +88,30 @@ export function isValidLatLng(lat: unknown, lng: unknown): boolean {
   );
 }
 
+/**
+ * Validates whether the current time is within operating hours (T-012).
+ * Supports same-day and overnight windows. Fails open if unconfigured.
+ */
+export function isWithinOperatingHours(
+  openTime?: string | null,
+  closeTime?: string | null,
+  now = new Date()
+): boolean {
+  if (!openTime || !closeTime) return true;
+
+  const parseMinutes = (t: string) => {
+    const parts = t.split(':').map(Number);
+    return (parts[0] || 0) * 60 + (parts[1] || 0);
+  };
+
+  const openMinutes = parseMinutes(openTime);
+  const closeMinutes = parseMinutes(closeTime);
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+  if (openMinutes <= closeMinutes) {
+    return currentMinutes >= openMinutes && currentMinutes < closeMinutes;
+  } else {
+    return currentMinutes >= openMinutes || currentMinutes < closeMinutes;
+  }
+}
+

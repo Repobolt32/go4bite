@@ -7,6 +7,11 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 const createdOfferIds: string[] = [];
 
+// Offers are subject to a global unique index (one active offer per type), and
+// beforeEach wipes label E2E_%. Parallel workers would race on both, so this
+// file must run serially.
+test.describe.configure({ mode: 'serial' });
+
 async function cleanupOffers() {
   if (createdOfferIds.length > 0) {
     await supabase.from('offers').delete().in('id', createdOfferIds);

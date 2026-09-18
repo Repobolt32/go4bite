@@ -397,11 +397,18 @@ test.describe.serial('Post-hoc merge E2E', () => {
       await expect(riderPage.getByText('Delivered')).toHaveCount(2);
 
       // Deliver both stops through the confirmation modal.
-      for (let i = 0; i < 2; i++) {
-        await riderPage.getByText('Delivered').first().click();
-        await riderPage.locator('button:has-text("Yes, Delivered")').click();
-        await riderPage.waitForTimeout(3000);
-      }
+      // Stop 1:
+      await riderPage.getByText('Delivered').first().click();
+      await riderPage.locator('button:has-text("Yes, Delivered")').click();
+      await expect(riderPage.locator('[role="dialog"]')).toHaveCount(0, { timeout: 15000 });
+      await expect(riderPage.getByText('Delivered')).toHaveCount(1, { timeout: 15000 });
+
+      // Stop 2:
+      await riderPage.getByText('Delivered').first().click();
+      await riderPage.locator('button:has-text("Yes, Delivered")').click();
+      await expect(riderPage.locator('[role="dialog"]')).toHaveCount(0, { timeout: 15000 });
+      await expect(riderPage.getByText('Delivered')).toHaveCount(0, { timeout: 15000 });
+
       await riderPage.reload();
       await expect(riderPage.locator('text=Batch Trip · 2 stops')).toHaveCount(0, {
         timeout: 30000,

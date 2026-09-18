@@ -15,7 +15,7 @@ interface ActiveOrder {
 }
 
 interface DeliveryConfirmationModalProps {
-  order: ActiveOrder;
+  order?: ActiveOrder | null;
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => Promise<{ success: boolean; error?: string }>;
@@ -32,7 +32,7 @@ export default function DeliveryConfirmationModal({
   const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !order) return;
 
     const previousActiveElement = document.activeElement;
     
@@ -83,7 +83,7 @@ export default function DeliveryConfirmationModal({
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !order) return null;
 
   const handleConfirm = async () => {
     if (loading) return; // Only first tap counts
@@ -103,7 +103,7 @@ export default function DeliveryConfirmationModal({
     }
   };
 
-  const orderNum = formatFriendlyId(order.friendly_id, order.id);
+  const orderNum = order ? formatFriendlyId(order.friendly_id, order.id) : '';
 
   return (
     <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">

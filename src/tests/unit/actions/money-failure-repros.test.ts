@@ -281,7 +281,7 @@ describe('4.2 owner cancels a paid order', () => {
       batch_id: null,
     });
     const updateCaptured: Record<string, unknown>[] = [];
-    const upd = updateCapturing(updateCaptured, { error: null });
+    const upd = updateCapturing(updateCaptured, { data: [{ id: VALID_UUID }], error: null });
     db.from.mockReturnValueOnce({ select: lookup.select }).mockReturnValueOnce({ update: upd.update });
 
     const updateWithReason = updateOrderStatus as unknown as (

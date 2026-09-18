@@ -1,4 +1,4 @@
-# RestoLoop — Restaurant Ordering Template
+﻿# Resto â€” Restaurant Ordering Template
 
 Clone-per-restaurant ordering stack: customer menu/checkout, owner dashboard,
 rider app (Capacitor) + desktop wrapper (Electron), Razorpay payments,
@@ -12,7 +12,7 @@ Supabase backend. One clone = one restaurant = one Supabase project + one deploy
    `npx supabase db push` (baseline + all deltas apply cleanly on a fresh project).
 3. Run `docs/clone-config.sql` in the clone's SQL editor (coordinates, license
    row, delivery toggle). License row `restaurant_id` must equal `NEXT_PUBLIC_RESTO_ID`.
-4. `docs/DEPLOY-CHECKLIST.md` — per-clone renames (Android `app_name`,
+4. `docs/DEPLOY-CHECKLIST.md` â€” per-clone renames (Android `app_name`,
    Electron builder identity). Never commit per-restaurant values.
 5. `npm run build && npm run test`, then deploy.
 
@@ -28,7 +28,7 @@ Supabase backend. One clone = one restaurant = one Supabase project + one deploy
 
 ## Template rules (enforced)
 
-- No restaurant-specific values in code, migrations, or tests — everything
+- No restaurant-specific values in code, migrations, or tests â€” everything
   per-clone flows through env (`NEXT_PUBLIC_RESTO_*`) or `docs/clone-config.sql`.
 - Migrations must stay restaurant-neutral (no baked coordinates, names, URLs).
 - `TEMPLATE-DRIFT` tests fail the suite if brand strings leak back in.

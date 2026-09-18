@@ -61,7 +61,7 @@ export default function TerminalView({
   riderId, sessionToken, isOnline, geoError, stats, activeOrder, activeOrders, actionLoading,
   onToggleOnline, onStartRiding, onDelivered, onAcceptBroadcast,
 }: TerminalViewProps) {
-  const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
+  const [confirmingOrder, setConfirmingOrder] = useState<ActiveOrder | null>(null);
   const todayEarnings = stats?.todayEarnings ?? 0;
   const todayOrders = stats?.todayDeliveries ?? 0;
   const todayDistance = stats?.todayDistanceKm ?? 0;
@@ -159,7 +159,7 @@ export default function TerminalView({
             <Navigation size={16} /> Navigate
           </a>
           <button
-            onClick={() => setConfirmingOrderId(order.id)}
+            onClick={() => setConfirmingOrder(order)}
             disabled={actionLoading}
             className="flex-1 py-4 bg-[#3AB757] hover:bg-[#2b9241] text-white rounded-xl font-semibold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all disabled:opacity-50"
           >
@@ -310,12 +310,12 @@ export default function TerminalView({
       />
 
       {/* Delivery Confirmation Modal */}
-      {confirmingOrderId && (
+      {confirmingOrder && (
         <DeliveryConfirmationModal
-          order={resolvedActiveOrders.find(o => o.id === confirmingOrderId)!}
-          isOpen={confirmingOrderId !== null}
-          onClose={() => setConfirmingOrderId(null)}
-          onConfirm={() => onDelivered(confirmingOrderId)}
+          order={confirmingOrder}
+          isOpen={confirmingOrder !== null}
+          onClose={() => setConfirmingOrder(null)}
+          onConfirm={() => onDelivered(confirmingOrder.id)}
         />
       )}
     </>

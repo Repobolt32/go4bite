@@ -9,7 +9,7 @@ import {
   markOrderAsDeliveredRider,
 } from '@/app/actions/riderActions';
 import { getOrdersByPhone } from '@/app/actions/trackActions';
-import { supabase } from '@/lib/supabase';
+import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 import bcrypt from 'bcryptjs';
 
@@ -99,7 +99,10 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
       await supabase.from('orders').delete().eq('id', orderId);
     }
     if (riderAId || riderBId) {
-      await supabase.from('riders').delete().in('id', [riderAId, riderBId].filter(Boolean) as string[]);
+      const ids = [riderAId, riderBId].filter(Boolean) as string[];
+      await supabase.from('rider_settlements').delete().in('rider_id', ids);
+      await supabase.from('rider_locations').delete().in('rider_id', ids);
+      await supabase.from('riders').delete().in('id', ids);
     }
   });
 

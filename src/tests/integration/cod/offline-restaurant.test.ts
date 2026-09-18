@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { createOrder } from '@/app/actions/orderActions';
-import { supabase } from '@/lib/supabase';
+import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 
 const authMocks = vi.hoisted(() => ({
@@ -30,12 +30,22 @@ const isDBConfigured =
 describe('COD Integration: Offline Restaurant Rejection', () => {
   let testOrderId: string | null = null;
   let originalE2E: string | undefined;
+  let testMenuItem: { id: string; name: string; price: number } | null = null;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     originalE2E = process.env.E2E_MODE;
     process.env.E2E_MODE = 'true';
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9999999999' } });
     authMocks.signCustomerSession.mockResolvedValue('mock-token');
+
+    const { data: menuItem, error } = await supabase
+      .from('menu_items')
+      .select('id, name, price')
+      .eq('is_available', true)
+      .limit(1)
+      .single();
+    if (error || !menuItem) throw new Error(`No available menu item for offline test: ${error?.message}`);
+    testMenuItem = { id: menuItem.id, name: menuItem.name, price: Number(menuItem.price) };
   });
 
   afterAll(async () => {
@@ -63,6 +73,7 @@ describe('COD Integration: Offline Restaurant Rejection', () => {
 
     expect(settings?.online_status).toBe(false);
 
+    const item = testMenuItem!;
     const input = {
       customer_name: 'Offline Test',
       customer_phone: '9800000002',
@@ -70,16 +81,16 @@ describe('COD Integration: Offline Restaurant Rejection', () => {
       payment_method: 'cod' as const,
       items: [
         {
-          id: 'garlic-naan',
-          name: 'Garlic Naan',
-          price: 60,
+          id: item.id,
+          name: item.name,
+          price: item.price,
           category: 'Main Course' as Category,
           tags: [],
           is_available: true,
           quantity: 1,
         },
       ],
-      total_amount: 60,
+      total_amount: item.price,
       lat: 24.79,
       lng: 85.01,
     };
@@ -97,6 +108,7 @@ describe('COD Integration: Offline Restaurant Rejection', () => {
 
     expect(settingsError).toBeNull();
 
+    const item = testMenuItem!;
     const input = {
       customer_name: 'Online Test',
       customer_phone: '9800000003',
@@ -104,16 +116,16 @@ describe('COD Integration: Offline Restaurant Rejection', () => {
       payment_method: 'cod' as const,
       items: [
         {
-          id: 'jeera-rice',
-          name: 'Jeera Rice',
-          price: 120,
+          id: item.id,
+          name: item.name,
+          price: item.price,
           category: 'Main Course' as Category,
           tags: [],
           is_available: true,
           quantity: 1,
         },
       ],
-      total_amount: 120,
+      total_amount: item.price,
       lat: 24.79,
       lng: 85.01,
     };

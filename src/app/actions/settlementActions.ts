@@ -12,11 +12,13 @@ interface SettlePayload {
   notes?: string;
 }
 
+const inFlightSettlements = new Map<string, Promise<{ success: boolean; data?: unknown; error?: string }>>();
+
 export async function settleWeeklyPayout(payload: SettlePayload) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
-  const { riderId, weekStart, weekEnd, notes } = payload;
+  const { riderId, weekStart, weekEnd } = payload;
 
   if (!riderId || typeof riderId !== 'string' || riderId.length === 0) {
     return { success: false, error: 'Invalid rider ID' };
@@ -25,6 +27,26 @@ export async function settleWeeklyPayout(payload: SettlePayload) {
     return { success: false, error: 'Week start and end dates are required' };
   }
 
+  const flightKey = `${riderId}:${weekStart}`;
+  const existingFlight = inFlightSettlements.get(flightKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const execPromise = (async () => {
+    try {
+      return await executeSettlement(payload);
+    } finally {
+      inFlightSettlements.delete(flightKey);
+    }
+  })();
+
+  inFlightSettlements.set(flightKey, execPromise);
+  return execPromise;
+}
+
+async function executeSettlement(payload: SettlePayload) {
+  const { riderId, weekStart, weekEnd, notes } = payload;
   const weekStartIso = new Date(`${weekStart}T00:00:00+05:30`).toISOString();
   const weekEndIso = new Date(`${weekEnd}T23:59:59+05:30`).toISOString();
 

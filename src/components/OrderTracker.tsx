@@ -581,11 +581,12 @@ export default function OrderTracker({
                           setIsCancelling(true);
                           setCancelError(null);
                           try {
-                            const res = await onCancel(cancelInputReason);
+                            const reasonToSend = cancelInputReason.trim() || 'No reason provided';
+                            const res = await onCancel(reasonToSend);
                             if (res.success) {
                               setStatus('cancelled');
                               setCancelledBy('customer');
-                              setCancelReason(cancelInputReason);
+                              setCancelReason(reasonToSend);
                             } else {
                               setCancelError(res.error || 'Failed to cancel order.');
                             }

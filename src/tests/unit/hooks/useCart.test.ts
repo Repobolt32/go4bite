@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+﻿import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
 // localStorage mock lives in src/tests/setup.ts
@@ -178,7 +178,7 @@ describe('useCart', () => {
 
     unmount();
 
-    const saved = JSON.parse(localStorage.getItem('restoloop_cart_v2') || '[]');
+    const saved = JSON.parse(localStorage.getItem('resto_cart_v2') || '[]');
     expect(saved).toHaveLength(1);
     expect(saved[0].id).toBe('1');
   });

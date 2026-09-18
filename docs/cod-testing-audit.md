@@ -1,8 +1,8 @@
-# COD Testing Audit
+﻿# COD Testing Audit
 
 ## Purpose
 
-This note stores the current testing audit for the COD-only version of RestoLoop so the team can fix gaps later without losing context.
+This note stores the current testing audit for the COD-only version of Resto so the team can fix gaps later without losing context.
 
 Related follow-up:
 

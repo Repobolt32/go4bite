@@ -69,6 +69,28 @@ describe('menuValidation', () => {
       expect(result.success).toBe(false);
     });
 
+    it('accepts Postgres NULL for nullable fields (image_url, category_id)', () => {
+      const items = [
+        {
+          id: '1',
+          name: 'Butter Chicken',
+          price: 350,
+          category: 'Main Course',
+          category_id: null,
+          image_url: null,
+          tags: [],
+          is_available: true,
+        },
+      ];
+
+      const result = validateMenuItems(items);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data[0].image_url).toBeUndefined();
+        expect(result.data[0].category_id).toBeUndefined();
+      }
+    });
+
     it('handles empty array', () => {
       const result = validateMenuItems([]);
       expect(result.success).toBe(true);

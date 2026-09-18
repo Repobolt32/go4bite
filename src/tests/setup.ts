@@ -1,4 +1,4 @@
-import * as util from 'node:util';
+﻿import * as util from 'node:util';
 import '@testing-library/jest-dom';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -15,10 +15,10 @@ process.env.SUPABASE_SECRET_KEY ||= 'test-secret-key';
 process.env.ADMIN_PASSWORD ||= 'test-admin-password';
 process.env.JWT_SECRET ||= 'test-jwt-secret';
 
-// Identity: cart storage uses a fixed versioned key ('restoloop_cart_v2').
+// Identity: cart storage uses a fixed versioned key ('resto_cart_v2').
 // Storage is per-origin and each restaurant gets its own deployment, so no
 // per-restaurant key derivation is needed. Default resto name for branding.
-process.env.NEXT_PUBLIC_RESTO_NAME ||= 'RestoLoop';
+process.env.NEXT_PUBLIC_RESTO_NAME ||= 'Resto';
 
 // Geo hardening: createOrder requires restaurant coordinates. Provide
 // test-only defaults so unit tests exercise logic, not config.

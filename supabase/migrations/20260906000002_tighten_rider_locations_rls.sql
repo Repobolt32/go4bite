@@ -1,4 +1,4 @@
-﻿-- FIX-3: Tighten rider_locations RLS.
+-- FIX-3: Tighten rider_locations RLS.
 -- Old open policies allow any anon to INSERT fake GPS or read full history.
 -- Nothing in the customer-facing app reads this table directly.
 -- Live location comes from riders.current_location, not this table.

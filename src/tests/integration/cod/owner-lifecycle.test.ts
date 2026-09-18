@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { createOrder } from '@/app/actions/orderActions';
 import { acceptOrder, markFoodReady, dispatchOrder } from '@/app/actions/ownerActions';
 import { acceptOrder as riderAcceptOrder, startRiding, markOrderAsDeliveredRider } from '@/app/actions/riderActions';
-import { supabase } from '@/lib/supabase';
+import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 import bcrypt from 'bcryptjs';
 
@@ -47,6 +47,7 @@ describe('COD Integration: Owner Lifecycle', () => {
   let testOrderId: string | null = null;
   let testRiderId: string | null = null;
   let originalE2E: string | undefined;
+  let testMenuItem: { id: string; name: string; price: number } | null = null;
   const TEST_PREFIX = 'INT_OWNER_LC';
 
   beforeAll(async () => {
@@ -55,6 +56,15 @@ describe('COD Integration: Owner Lifecycle', () => {
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9999999999' } });
     authMocks.signCustomerSession.mockResolvedValue('mock-token');
     authMocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+
+    const { data: menuItem, error: menuError } = await supabase
+      .from('menu_items')
+      .select('id, name, price')
+      .eq('is_available', true)
+      .limit(1)
+      .single();
+    if (menuError || !menuItem) throw new Error(`No available menu item for owner lifecycle: ${menuError?.message}`);
+    testMenuItem = { id: menuItem.id, name: menuItem.name, price: Number(menuItem.price) };
 
     // Create a test rider for assignment
     const hashedPassword = await bcrypt.hash('testpass', 10);
@@ -85,11 +95,14 @@ describe('COD Integration: Owner Lifecycle', () => {
       await supabase.from('orders').delete().eq('id', testOrderId);
     }
     if (testRiderId) {
+      await supabase.from('rider_settlements').delete().eq('rider_id', testRiderId);
+      await supabase.from('rider_locations').delete().eq('rider_id', testRiderId);
       await supabase.from('riders').delete().eq('id', testRiderId);
     }
   });
 
   it('should flow confirmed -> preparing -> ready -> dispatch -> out_for_delivery -> delivered', async () => {
+    const item = testMenuItem!;
     // 1. Create COD order (confirmed)
     const input = {
       customer_name: `${TEST_PREFIX}_Customer`,
@@ -98,16 +111,16 @@ describe('COD Integration: Owner Lifecycle', () => {
       payment_method: 'cod' as const,
       items: [
         {
-          id: 'garlic-naan',
-          name: 'Garlic Naan',
-          price: 60,
+          id: item.id,
+          name: item.name,
+          price: item.price,
           category: 'Main Course' as Category,
           tags: [],
           is_available: true,
           quantity: 1,
         },
       ],
-      total_amount: 60,
+      total_amount: item.price,
       lat: 24.79,
       lng: 85.01,
     };

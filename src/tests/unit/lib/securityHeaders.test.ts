@@ -1,10 +1,10 @@
-import { describe, it, expect } from 'vitest';
+﻿import { describe, it, expect } from 'vitest';
 import nextConfig from '../../../../next.config';
 
 // Template identity: production origins come from NEXT_PUBLIC_ALLOWED_ORIGINS
 // (one clone = one restaurant). Pin it here so expectations are deterministic
 // regardless of the developer's local .env.
-process.env.NEXT_PUBLIC_ALLOWED_ORIGINS ||= 'https://restoloop-template.vercel.app';
+process.env.NEXT_PUBLIC_ALLOWED_ORIGINS ||= 'https://resto-template.vercel.app';
 const TEST_ORIGIN = process.env.NEXT_PUBLIC_ALLOWED_ORIGINS.split(',')[0].trim();
 const TEST_HOST = new URL(TEST_ORIGIN).host;
 

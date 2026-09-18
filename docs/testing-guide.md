@@ -1,41 +1,41 @@
-# RestoLoop — Testing Guide
+﻿# Resto â€” Testing Guide
 
-This document defines the testing architecture and execution strategies for a RestoLoop clone. Testing is split into two distinct tiers: **Security/Cryptographic Tests** (running with real crypto) and **Advisory Action Tests** (running with mocked environments).
-
----
-
-## 🏛️ Two-Tier Testing Architecture
-
-```
-                      ┌───────────────────────────────────┐
-                      │            E2E Tests              │
-                      │       (Playwright / Live App)     │
-                      │  - Injects real-signed cookies    │
-                      │  - Exercises full live crypto     │
-                      └─────────────────┬─────────────────┘
-                                        │
-                                        ▼
-                      ┌───────────────────────────────────┐
-                      │      Tier 1: Security Tests       │
-                      │     (Vitest / Node Environment)   │
-                      │  - Real jose JWT verification     │
-                      │  - Real HMAC signature validation │
-                      │  - Fail-closed rate limiting      │
-                      └─────────────────┬─────────────────┘
-                                        │
-                                        ▼
-                      ┌───────────────────────────────────┐
-                      │      Tier 2: Advisory Tests       │
-                      │     (Vitest / JSDOM Environment)  │
-                      │  - Mocked sessions / cookies      │
-                      │  - Bypass auth check logic        │
-                      │  - Fast business flow validation  │
-                      └───────────────────────────────────┘
-```
+This document defines the testing architecture and execution strategies for a Resto clone. Testing is split into two distinct tiers: **Security/Cryptographic Tests** (running with real crypto) and **Advisory Action Tests** (running with mocked environments).
 
 ---
 
-## 🔒 Tier 1: Security & Cryptographic Tests
+## ðŸ›ï¸ Two-Tier Testing Architecture
+
+```
+                      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+                      â”‚            E2E Tests              â”‚
+                      â”‚       (Playwright / Live App)     â”‚
+                      â”‚  - Injects real-signed cookies    â”‚
+                      â”‚  - Exercises full live crypto     â”‚
+                      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                        â”‚
+                                        â–¼
+                      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+                      â”‚      Tier 1: Security Tests       â”‚
+                      â”‚     (Vitest / Node Environment)   â”‚
+                      â”‚  - Real jose JWT verification     â”‚
+                      â”‚  - Real HMAC signature validation â”‚
+                      â”‚  - Fail-closed rate limiting      â”‚
+                      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                        â”‚
+                                        â–¼
+                      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+                      â”‚      Tier 2: Advisory Tests       â”‚
+                      â”‚     (Vitest / JSDOM Environment)  â”‚
+                      â”‚  - Mocked sessions / cookies      â”‚
+                      â”‚  - Bypass auth check logic        â”‚
+                      â”‚  - Fast business flow validation  â”‚
+                      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+```
+
+---
+
+## ðŸ”’ Tier 1: Security & Cryptographic Tests
 
 These tests verify access control, cryptographic signature checking, and rate-limiting integrity. They run without mocking the security layer.
 
@@ -44,10 +44,10 @@ These tests verify access control, cryptographic signature checking, and rate-li
 *   **Environment**: Must use the native Node environment (`@vitest-environment node`) because `jsdom`'s `Uint8Array` implementation causes type-mismatches with the `jose` encryption library.
 
 ### Key Characteristics:
-1.  **Real JWT Cryptography**: Uses the actual `jose` library and `JWT_SECRET` keys via [jwt-helpers.ts](file:///e:/desktop/landing-page-restoloop/go4bite-new/src/tests/helpers/jwt-helpers.ts). It generates authentic admin, rider, and customer tokens.
+1.  **Real JWT Cryptography**: Uses the actual `jose` library and `JWT_SECRET` keys via [jwt-helpers.ts](file:///e:/desktop/landing-page-Resto/go4bite-new/src/tests/helpers/jwt-helpers.ts). It generates authentic admin, rider, and customer tokens.
 2.  **Strict Role Checks**: Asserts that sending a valid Customer token to an Admin route fails with `401 Unauthorized` or `403 Forbidden` (preventing cross-role privilege escalation).
 3.  **Real Webhook Signatures**: Computes real HMAC-SHA256 signatures for Razorpay webhook verification tests instead of mocking the verification function return values.
-4.  **Fail-Closed Rate Limiting**: The rate-limiter helper [mock-helpers.ts](file:///e:/desktop/landing-page-restoloop/go4bite-new/src/tests/helpers/mock-helpers.ts) defaults to **blocked**. Tests must explicitly opt in to allow operations.
+4.  **Fail-Closed Rate Limiting**: The rate-limiter helper [mock-helpers.ts](file:///e:/desktop/landing-page-Resto/go4bite-new/src/tests/helpers/mock-helpers.ts) defaults to **blocked**. Tests must explicitly opt in to allow operations.
 
 ### Writing a Tier 1 Test:
 Always add the node environment directive at the top of the test file:
@@ -68,7 +68,7 @@ describe('Admin Authentication', () => {
 
 ---
 
-## ⚡ Tier 2: Advisory Business Logic Tests
+## âš¡ Tier 2: Advisory Business Logic Tests
 
 These tests cover the functional logic of Next.js Server Actions and page interactions under the assumption that authentication and rate-limiting have already passed.
 
@@ -83,7 +83,7 @@ These tests cover the functional logic of Next.js Server Actions and page intera
 
 ---
 
-## 🚀 End-to-End (E2E) Testing (Playwright)
+## ðŸš€ End-to-End (E2E) Testing (Playwright)
 
 E2E tests interact with a live running server. Because the server runs production code, **auth cannot be stubbed out or bypassed in memory**. However, manually logging in via UI fields on every test is slow and causes flakiness.
 

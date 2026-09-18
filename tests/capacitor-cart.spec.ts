@@ -1,35 +1,44 @@
-import { test, expect } from '@playwright/test';
+﻿import { test, expect, type Page } from '@playwright/test';
 
 const BASE_URL = 'http://localhost:3000';
 
+async function getMenuItems(page: Page): Promise<{ name: string; addLabel: string }[]> {
+  await page.waitForSelector('button[aria-label^="Add "]', { timeout: 20000 });
+  const labels = await page
+    .locator('button[aria-label^="Add "]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || ''));
+  return labels
+    .map((label) => ({ addLabel: label, name: label.replace(/^Add /, '').replace(/ to cart$/, '') }))
+    .filter((entry) => entry.name.length > 0);
+}
+
 test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
-  
   test('FloatingCart overlap: tapping dish card should not trigger checkout navigation', async ({ page }) => {
     // Simulate mobile viewport (Capacitor)
     await page.setViewportSize({ width: 390, height: 844 }); // iPhone 14
-    
+
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('resto_cart_v2'));
     await page.waitForSelector('main', { timeout: 10000 });
-    
+
     // Scroll down to make FloatingCart appear
     await page.evaluate(() => window.scrollTo(0, 300));
     await page.waitForTimeout(500);
-    
+
     // Check if FloatingCart is visible
     const floatingCart = page.locator('a[href="/checkout"]').first();
     const isFloatingCartVisible = await floatingCart.isVisible().catch(() => false);
     console.log('FloatingCart visible:', isFloatingCartVisible);
-    
+
     // Get FloatingCart position
     if (isFloatingCartVisible) {
       const box = await floatingCart.boundingBox();
       console.log('FloatingCart position:', box);
-      
+
       // Check if any dish card overlaps with FloatingCart
       const dishCards = page.locator('.bento-card');
       const count = await dishCards.count();
-      
+
       for (let i = 0; i < count; i++) {
         const cardBox = await dishCards.nth(i).boundingBox();
         if (cardBox && box) {
@@ -38,42 +47,45 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
             box.y + box.height < cardBox.y
           );
           if (overlaps) {
-            console.error(`❌ OVERLAP DETECTED: Dish card ${i} overlaps with FloatingCart`);
+            console.error(`âŒ OVERLAP DETECTED: Dish card ${i} overlaps with FloatingCart`);
           }
         }
       }
     }
-    
-    // Add item to cart
-    const addBtn = page.getByRole('button', { name: 'Add Butter Chicken to cart' });
+
+    // Add item to cart (first item from the clone's actual menu)
+    const menuItems = await getMenuItems(page);
+    expect(menuItems.length).toBeGreaterThan(0);
+
+    const addBtn = page.getByRole('button', { name: menuItems[0].addLabel });
     await addBtn.scrollIntoViewIfNeeded();
     await addBtn.click();
     await page.waitForTimeout(300);
-    
+
     // Verify item added
     const cart = await page.evaluate(() => {
-      const data = localStorage.getItem('restoloop_cart_v2');
+      const data = localStorage.getItem('resto_cart_v2');
       return data ? JSON.parse(data) : [];
     });
     expect(cart.length).toBe(1);
-    
+
     // Now tap the dish card area (not the button) - should NOT navigate
     const dishCard = page.locator('.bento-card').first();
     const cardBox = await dishCard.boundingBox();
-    
+
     if (cardBox) {
       // Tap center of card (not on any button)
       await page.mouse.click(cardBox.x + cardBox.width / 2, cardBox.y + 50);
       await page.waitForTimeout(500);
-      
+
       // Should still be on menu page
       const url = page.url();
       console.log('URL after tapping card:', url);
       expect(url).toBe(`${BASE_URL}/`);
-      
+
       // Cart should still have items
       const cartAfterTap = await page.evaluate(() => {
-        const data = localStorage.getItem('restoloop_cart_v2');
+        const data = localStorage.getItem('resto_cart_v2');
         return data ? JSON.parse(data) : [];
       });
       expect(cartAfterTap.length).toBe(1);
@@ -82,72 +94,72 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
 
   test('multiple rapid navigations should not lose cart state', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    
+
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('resto_cart_v2'));
     await page.waitForSelector('main', { timeout: 10000 });
-    
-    // Add item
-    const addBtn = page.getByRole('button', { name: 'Add Butter Chicken to cart' });
+
+    // Add item (first item from the clone's actual menu)
+    const menuItems = await getMenuItems(page);
+    expect(menuItems.length).toBeGreaterThan(0);
+
+    const addBtn = page.getByRole('button', { name: menuItems[0].addLabel });
     await addBtn.scrollIntoViewIfNeeded();
     await addBtn.click();
     await page.waitForTimeout(300);
-    
-    // Rapid navigation: menu → checkout → menu → checkout → menu
+
+    // Rapid navigation: menu â†’ checkout â†’ menu â†’ checkout â†’ menu
     for (let i = 0; i < 5; i++) {
       await page.goto(`${BASE_URL}/checkout`);
       await page.waitForTimeout(200);
       await page.goto(BASE_URL);
       await page.waitForTimeout(200);
     }
-    
+
     // Final check at checkout
     await page.goto(`${BASE_URL}/checkout`);
     await page.waitForTimeout(1000);
-    
+
     const cart = await page.evaluate(() => {
-      const data = localStorage.getItem('restoloop_cart_v2');
+      const data = localStorage.getItem('resto_cart_v2');
       return data ? JSON.parse(data) : [];
     });
-    
+
     console.log('Cart after rapid navigation:', cart.length, 'items');
-    
+
     const emptyCart = page.getByText('Your cart is empty.');
     const isCartEmpty = await emptyCart.isVisible().catch(() => false);
-    
+
     if (isCartEmpty) {
-      console.error('❌ BUG: Cart empty after rapid navigation');
+      console.error('âŒ BUG: Cart empty after rapid navigation');
       await page.screenshot({ path: 'tests/bug-evidence-rapid-nav.png' });
     }
-    
+
     expect(cart.length).toBe(1);
     expect(isCartEmpty).toBe(false);
   });
 
   test('localStorage corruption check: verify cart data integrity', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    
+
     await page.goto(BASE_URL);
-    await page.evaluate(() => localStorage.removeItem('restoloop_cart_v2'));
+    await page.evaluate(() => localStorage.removeItem('resto_cart_v2'));
     await page.waitForSelector('main', { timeout: 10000 });
-    
-    // Add multiple items
-    const items = [
-      'Add Butter Chicken to cart',
-      'Add Garlic Naan to cart',
-      'Add Gulab Jamun to cart',
-    ];
-    
-    for (const itemLabel of items) {
-      const btn = page.getByRole('button', { name: itemLabel });
+
+    // Add multiple items (from the clone's actual menu)
+    const menuItems = await getMenuItems(page);
+    expect(menuItems.length).toBeGreaterThanOrEqual(3);
+
+    for (const item of menuItems.slice(0, 3)) {
+      const btn = page.getByRole('button', { name: item.addLabel });
       await btn.scrollIntoViewIfNeeded();
       await btn.click();
       await page.waitForTimeout(200);
     }
-    
+
     // Check localStorage integrity
     const cartData = await page.evaluate(() => {
-      const raw = localStorage.getItem('restoloop_cart_v2');
+      const raw = localStorage.getItem('resto_cart_v2');
       return {
         raw,
         parsed: raw ? JSON.parse(raw) : null,
@@ -163,15 +175,15 @@ test.describe('Bug #3: Capacitor-Specific Cart Issues', () => {
         })()
       };
     });
-    
+
     console.log('Cart data integrity:', cartData.isValid);
     console.log('Cart items:', cartData.parsed?.length);
-    
+
     if (!cartData.isValid) {
-      console.error('❌ CORRUPTED CART DATA:', cartData.raw);
+      console.error('âŒ CORRUPTED CART DATA:', cartData.raw);
       await page.screenshot({ path: 'tests/bug-evidence-corruption.png' });
     }
-    
+
     expect(cartData.isValid).toBe(true);
     expect(cartData.parsed?.length).toBe(3);
   });

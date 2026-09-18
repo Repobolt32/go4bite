@@ -1,5 +1,5 @@
 {
-  "name": "restoloop",
+  "name": "Resto",
   "version": "0.1.0",
   "private": true,
   "main": "electron/main.js",
@@ -67,8 +67,8 @@
     "wait-on": "^9.0.10"
   },
   "build": {
-    "appId": "com.restoloop.dashboard",
-    "productName": "RestoLoop Dashboard",
+    "appId": "com.Resto.dashboard",
+    "productName": "Resto Dashboard",
     "directories": {
       "output": "release"
     },

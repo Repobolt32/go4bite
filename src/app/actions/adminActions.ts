@@ -70,7 +70,11 @@ async function cleanupBatchSurvivors(batchId: string, excludedOrderId: string): 
   }
 }
 
-export async function updateOrderStatus(orderId: string, status: string, reason?: string) {
+export async function updateOrderStatus(
+  orderId: string,
+  status: string,
+  reason?: string,
+): Promise<{ success: boolean; error?: string; warning?: string }> {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
@@ -109,14 +113,20 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
     updateData.cancel_reason = reason || 'Cancelled by admin';
   }
 
-  const { error } = await supabaseAdmin
+  const { data: updatedRows, error } = await supabaseAdmin
     .from('orders')
     .update(updateData)
-    .eq('id', orderId);
+    .eq('id', orderId)
+    .eq('order_status', currentStatus)
+    .select('id');
 
   if (error) {
     logger.error('Failed to update order status:', error);
     return { success: false, error: error.message };
+  }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    return { success: false, error: 'Order status was changed by another user. Please refresh and try again.' };
   }
 
   if (status === 'cancelled' && (order as { batch_id?: string | null }).batch_id) {
@@ -127,7 +137,12 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
     const refundRes = await initiateRefund(orderId);
     if (!refundRes.success) {
       logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
-      return { success: false, error: `Order cancelled, but refund failed: ${refundRes.error}` };
+      revalidatePath('/admin/orders');
+      revalidatePath('/admin/reports');
+      return {
+        success: true,
+        warning: `Order cancelled, but automatic refund failed: ${refundRes.error}. Please process refund manually.`,
+      };
     }
   }
 

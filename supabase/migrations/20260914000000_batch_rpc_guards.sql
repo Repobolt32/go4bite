@@ -25,11 +25,9 @@ ALTER TABLE public.app_settings
 ALTER TABLE public.app_settings
   ADD COLUMN IF NOT EXISTS resto_lng DOUBLE PRECISION;
 
-INSERT INTO public.app_settings (id, resto_lat, resto_lng)
-VALUES (1, 24.797471691999753, 85.0100327655486)
-ON CONFLICT (id) DO UPDATE
-  SET resto_lat = COALESCE(public.app_settings.resto_lat, EXCLUDED.resto_lat),
-      resto_lng = COALESCE(public.app_settings.resto_lng, EXCLUDED.resto_lng);
+INSERT INTO public.app_settings (id)
+VALUES ('1')
+ON CONFLICT (id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- join_batch: FOR UPDATE locks + geometry/detour guards (BUG-016, BUG-001.3).

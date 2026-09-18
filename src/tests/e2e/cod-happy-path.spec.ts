@@ -191,6 +191,25 @@ test.describe('COD Happy Path', () => {
     await page.goto('/rider/dashboard');
     await page.waitForSelector('text=Terminal', { timeout: 15000 });
 
+    // Remove stale broadcasts from interrupted runs. getUnassignedOrders()
+    // returns the OLDEST unassigned preparing/ready order first, so any
+    // leftover older than this test would preempt it in the broadcast modal
+    // and steal the rider's Accept click. Concurrent tests create fresh
+    // orders, so a 10-minute cutoff only targets abandoned data.
+    const staleCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const { data: staleOrders } = await supabase
+      .from('orders')
+      .select('id')
+      .is('rider_id', null)
+      .in('order_status', ['preparing', 'ready'])
+      .lt('created_at', staleCutoff);
+    const staleIds = (staleOrders || []).map((o) => o.id).filter((id) => id !== testOrderId);
+    if (staleIds.length > 0) {
+      console.log(`[E2E] Removing ${staleIds.length} stale unassigned order(s) from interrupted runs`);
+      await supabase.from('order_items').delete().in('order_id', staleIds);
+      await supabase.from('orders').delete().in('id', staleIds);
+    }
+
     // Mock geolocation for rider and go online
     await mockGeolocation(page);
     await page.click('button:has-text("Go Online")');
@@ -207,10 +226,13 @@ test.describe('COD Happy Path', () => {
     await page.waitForTimeout(500);
     await supabase.from('orders').update({ order_status: 'preparing' }).eq('id', testOrderId);
 
-    // Poll for broadcast modal
+    // Poll for broadcast modal showing THIS test's order (the modal only
+    // renders the first unassigned order, so assert our own customer name).
     await expect.poll(async () => {
-      return await page.locator('text=New Delivery!').isVisible();
-    }, { timeout: 25000 }).toBe(true);
+      const modalVisible = await page.locator('text=New Delivery!').isVisible();
+      const isOwnOrder = await page.locator('text=E2E Happy Path').isVisible();
+      return modalVisible && isOwnOrder;
+    }, { timeout: 30000 }).toBe(true);
     
     // Add event listener to capture alert messages if accept order fails
     page.on('dialog', async dialog => {

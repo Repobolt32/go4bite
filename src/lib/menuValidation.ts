@@ -1,12 +1,21 @@
 import { z } from 'zod';
 
+// Postgres returns NULL (not undefined) for nullable columns such as
+// menu_items.image_url / category_id, so optional fields must be nullish or
+// the whole menu fails validation on any item saved without an image.
 const MenuItemSchema = z.object({
   id: z.string(),
   name: z.string(),
   price: z.number().finite().nonnegative(),
   category: z.string(),
-  category_id: z.string().optional(),
-  image_url: z.string().optional(),
+  category_id: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  image_url: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
   tags: z.array(z.string()),
   is_available: z.boolean(),
 });

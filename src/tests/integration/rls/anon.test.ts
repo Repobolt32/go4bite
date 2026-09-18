@@ -137,8 +137,13 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
     if (!isDBConfigured) return;
     if (batchId) await admin.from('batches').delete().eq('id', batchId);
     await admin.from('orders').delete().eq('id', orderId);
-    // Cascades rider_locations + rider_settlements (FK ON DELETE CASCADE).
-    if (riderId) await admin.from('riders').delete().eq('id', riderId);
+    // rider_settlements.rider_id is ON DELETE RESTRICT (20260917050000) and
+    // rider_locations.rider_id cascades — delete settlements then the rider.
+    if (riderId) {
+      await admin.from('rider_settlements').delete().eq('rider_id', riderId);
+      await admin.from('rider_locations').delete().eq('rider_id', riderId);
+      await admin.from('riders').delete().eq('id', riderId);
+    }
 
     const { count: ordersLeft } = await admin
       .from('orders')

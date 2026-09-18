@@ -487,6 +487,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
           payment_method: 'online', // Enforced
           lat: formData.lat,
           lng: formData.lng,
+          idempotency_key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
         });
 
         if (!result.success || !result.data) {
@@ -656,6 +657,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         payment_method: 'cod',
         lat: formData.lat,
         lng: formData.lng,
+        idempotency_key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
       });
 
       if (!result.success || !result.data) {

@@ -1,5 +1,5 @@
 import { createOrder } from '@/app/actions/orderActions';
-import { supabase } from '@/lib/supabase';
+import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 import { vi } from 'vitest';
 

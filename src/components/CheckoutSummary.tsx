@@ -8,9 +8,10 @@ import type { OfferResult } from '@/lib/offers';
 
 interface CheckoutSummaryProps {
   offerResult?: OfferResult;
+  minOrderAmount?: number;
 }
 
-export default function CheckoutSummary({ offerResult }: CheckoutSummaryProps) {
+export default function CheckoutSummary({ offerResult, minOrderAmount }: CheckoutSummaryProps) {
   const { items, totalPrice, removeFromCart, mounted } = useCart();
 
   if (!mounted) return (
@@ -116,6 +117,12 @@ export default function CheckoutSummary({ offerResult }: CheckoutSummaryProps) {
             </span>
           </div>
         </div>
+        {minOrderAmount && minOrderAmount > 0 && totalPrice < minOrderAmount ? (
+          <div className="mt-2 text-xs font-medium text-amber-800 bg-amber-50 p-2 rounded-lg border border-amber-200 flex items-center justify-between">
+            <span>Minimum order: ₹{minOrderAmount}</span>
+            <span className="font-bold">Add ₹{minOrderAmount - totalPrice} more</span>
+          </div>
+        ) : null}
       </div>
     </div>
   );
