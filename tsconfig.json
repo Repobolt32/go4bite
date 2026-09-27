@@ -43,6 +43,7 @@
   ],
   "exclude": [
     "node_modules",
+    ".next-keyless",
     "src/tests",
     "**/*.test.ts",
     "**/*.test.tsx",
