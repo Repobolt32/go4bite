@@ -1,6 +1,6 @@
 # GOAL — RestoLoop: Item 3 (Template Fixes) + Item 2 (Order Quota)
 
-**Execution order: Item 3 (COMPLETE), then Item 2 (PENDING).** Item 1 (settlement handshake) is PARKED — out of scope.
+**Execution order: Item 3 (COMPLETE), then Item 2 (COMPLETE).** Item 1 (settlement handshake) is PARKED — out of scope.
 
 - Branch: `fix/known-bugs-round-2` → `origin` = `https://github.com/Repobolt32/go4bite-new`
 - Baseline: `npm run test` = 1231+ passed / 12 skipped; `npm run lint` = 0 errors / 23 warnings.
@@ -25,19 +25,21 @@
 
 ---
 
-## PART B — Item 2: Order Quota / Plans / Credit (PENDING)
+## PART B — Item 2: Order Quota / Plans / Credit (COMPLETED)
+
+**Status: 100% COMPLETE, VERIFIED & PUSHED** — plan executed task-by-task (TDD: each test watched RED → GREEN), commits `efc619d` → `f09799e` on `fix/known-bugs-round-2`.
 
 **Plan (authoritative):** `docs/plans/2026-09-27-order-quota-plans.md` — 7 tasks, TDD, exact code + tests + per-task commits:
 
-- [ ] **Task 1: License plan fields** — `src/lib/license.ts` → `select=*` + `LicenseRow` + `getLicensePlanInfo()`; `docs/central-license-plan-fields.sql`; update `docs/DEPLOY-CHECKLIST.md`.
-- [ ] **Task 2: Plan catalog + billing math** — `src/lib/plans.ts` (starter ₹999/250, growth ₹2999/1000, pro ₹6999/unlimited, computeOverage at ₹2.50/order, IST billing helpers) + unit tests.
-- [ ] **Task 3: getMonthlyUsage() server action** — `src/app/actions/usageActions.ts` deriving count from `orders` (IST month, UTC+5:30), advisory only + unit tests.
-- [ ] **Task 4: Dashboard banner** — `src/components/owner/PlanUsageBanner.tsx` (renders nothing on failure) + wire into `OwnerDashboardClient.tsx` + mock in 3 dashboard tests.
-- [ ] **Task 5: /admin/plan page** — `PlanUsagePanel` (plan card, manual UPI statement, renewal notice, Pro fair-use) + nav link in `src/app/admin/layout.tsx`.
-- [ ] **Task 6: Never-block source guard** — `src/tests/unit/actions/quota-no-gate.test.ts` (asserts `orderActions.ts`/`CheckoutForm.tsx` have no quota references) + check off `todo.md` §4 tasks.
-- [ ] **Task 7: Full verification & push** — `npm run lint`, `npm run test`, `npm run build`.
+- [x] **Task 1: License plan fields** (`efc619d`) — `src/lib/license.ts` `select=*` + `LicenseRow` + `getLicensePlanInfo()`; `docs/central-license-plan-fields.sql`; `docs/DEPLOY-CHECKLIST.md` Plan/Quota section. Tests: 14/14 in `license.test.ts` (9 old unchanged + 5 new).
+- [x] **Task 2: Plan catalog + billing math** (`846ec0d`) — `src/lib/plans.ts` (starter ₹999/250, growth ₹2999/1000, pro ₹6999/unlimited, `computeOverage` ₹2.50/order, IST billing helpers) + `plans.test.ts` 12/12.
+- [x] **Task 3: getMonthlyUsage() server action** (`3f36404`) — `src/app/actions/usageActions.ts` derives count from `orders` (IST month, UTC+5:30), advisory only + `usageActions.test.ts` 8/8.
+- [x] **Task 4: Dashboard banner** (`bf4db6d`) — `src/components/owner/PlanUsageBanner.tsx` (renders null on failure) wired into `OwnerDashboardClient.tsx`; `usageActions` mock added to `OwnerDashboardClient` / `OwnerDashboard.timer` / `MergeAlertDashboard` tests — all green unchanged. `PlanUsageBanner.test.tsx` 6/6.
+- [x] **Task 5: /admin/plan page** (`f8a44f6`) — `PlanUsagePanel` (plan card, manual UPI statement, renewal notice, Pro fair-use) + `src/app/admin/plan/page.tsx` + "My Plan" nav in `src/app/admin/layout.tsx`. `PlanUsagePanel.test.tsx` 8/8; `AdminLayout.test.tsx` fixed (lucide mock needed `CreditCard`) → 10/10 combined.
+- [x] **Task 6: Never-block source guard** (`67ae3f9`) — `src/tests/unit/actions/quota-no-gate.test.ts` (3/3 pass; **verified it FAILS when a quota reference is injected into `orderActions.ts`, restored clean**); `todo.md` quota sections checked off with per-item status notes.
+- [x] **Task 7: Full verification & push** (`f09799e`) — `npm run lint` 0 errors / 23 warnings (exact baseline after dropping one unused import), `npm run test` **1282 passed / 12 skipped / 0 failed** (baseline 1231 → +51 new), `npm run build` passes (`/admin/plan` route emitted). Pushed `3d5984b..f09799e` → `origin`.
 
-**Locked decisions:** derive from `orders` (never a separate counter); legacy license = unlimited; UI failure = render nothing (never gate); manual UPI only; no Razorpay SaaS code; copy rules — owner sees "₹155 overage (₹387.50)", customer-facing billing block is informational only.
+**Locked decisions:** derive from `orders` (never a separate counter); legacy license = unlimited; UI failure = render nothing (never gate); manual UPI only; no Razorpay SaaS code; copy rules — owner sees "₹155 overage (₹387.50)", customer-facing billing block is informational only. **All held.**
 
 ---
 
@@ -54,15 +56,15 @@
 - [x] `npm run lint` → 0 errors (23 warnings baseline).
 - [x] `npm run test` → all pass.
 
-### Part B (item 2) — plan Task 7 + repo hygiene (Pending execution)
+### Part B (item 2) — plan Task 7 + repo hygiene: ALL PASSED ✅ (verified 2026-09-28)
 
-- [ ] `npm run lint` → 0 errors (23 warnings max, no new).
-- [ ] `npm run test` → all pass incl. new: `license.test.ts`, `plans.test.ts`, `usageActions.test.ts`, `PlanUsageBanner.test.tsx`, `PlanUsagePanel.test.tsx`, `quota-no-gate.test.ts`; 3 dashboard test files still green with the usageActions mock.
-- [ ] `npm run build` → passes.
-- [ ] `quota-no-gate.test.ts` asserts `orderActions.ts` + `CheckoutForm.tsx` contain no quota references (the never-block invariant).
-- [ ] `docs/central-license-plan-fields.sql` written; `docs/DEPLOY-CHECKLIST.md` updated.
-- [ ] `todo.md` §4 (lines 71-137) tasks checked off with note + status.
-- [ ] `git status` clean; all work committed on `fix/known-bugs-round-2` and pushed to `origin`.
+- [x] `npm run lint` → 0 errors (23 warnings max, no new) — **actual output: `✖ 23 problems (0 errors, 23 warnings)` = exact baseline.**
+- [x] `npm run test` → all pass incl. new: `license.test.ts` (14), `plans.test.ts` (12), `usageActions.test.ts` (8), `PlanUsageBanner.test.tsx` (6), `PlanUsagePanel.test.tsx` (8), `quota-no-gate.test.ts` (3); 3 dashboard test files still green with the usageActions mock — **actual output: `Test Files 106 passed | 2 skipped (108)` / `Tests 1282 passed | 12 skipped (1294)` (baseline 1231 → +51 new, 0 failed; the 2 skipped files / 12 skipped tests are pre-existing, e.g. BUG-021).**
+- [x] `npm run build` → passes — **actual output: build succeeded, `○ /admin/plan` present in route table.**
+- [x] `quota-no-gate.test.ts` asserts `orderActions.ts` + `CheckoutForm.tsx` contain no quota references (the never-block invariant) — **3/3 pass on clean tree; injection check: appended `getMonthlyUsage` probe to `orderActions.ts` → test FAILED (1 failed), file restored, `git diff` clean → guard is live.**
+- [x] `docs/central-license-plan-fields.sql` written; `docs/DEPLOY-CHECKLIST.md` updated — **Plan/Quota section appended.**
+- [x] `todo.md` §4 (lines 71-137) tasks checked off with note + status — **every quota task `[x]` with per-item implementation note; plan-change item left `[ ]` as instructed (manual op — DEPLOY-CHECKLIST); header status line added.**
+- [x] `git status` clean; all work committed on `fix/known-bugs-round-2` and pushed to `origin` — **7 commits `efc619d…f09799e` pushed (`3d5984b..f09799e`); working tree clean except environment-managed `.opencode/goals/state.json.lock` (goal-plugin sentinel, bundled with this docs commit).**
 
 ### Global invariants (never violate)
 

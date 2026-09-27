@@ -132,7 +132,7 @@ Economics backing it (verified): maps cost ₹0.50/order (DRIVE, list rate, no f
 ### 6. Tests + verify
 - [x] Unit: usage count correct across month boundary (IST), overage math, legacy license = no block — **`plans.test.ts`, `usageActions.test.ts`, `license.test.ts`**
 - [x] Unit: order placement NEVER calls quota check (assert no gate path exists) — **`quota-no-gate.test.ts` (verified it fails when a quota reference is injected)**
-- [ ] `npm run build` / `npm run test` / `npm run lint` all pass — **Task 7 (full verification) — checked off once green**
+- [x] `npm run build` / `npm run test` / `npm run lint` all pass — **Task 7 verified 2026-09-28: lint 0 errors/23 warnings (baseline), test 1282 passed/12 skipped/0 failed, build passes**
 
 ## Explicit non-goals (this round)
 - Multi-tenant `tenant_id` work (separate decision, stays future)
