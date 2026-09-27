@@ -1,4 +1,4 @@
-﻿# COD Testing Audit
+# COD Testing Audit
 
 ## Purpose
 

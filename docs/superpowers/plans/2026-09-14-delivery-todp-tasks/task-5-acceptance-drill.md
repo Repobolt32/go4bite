@@ -1,4 +1,4 @@
-﻿# TASK 5: Acceptance drill — 8 scenarios + recorded report + final gate
+# TASK 5: Acceptance drill — 8 scenarios + recorded report + final gate
 
 > **Goal workflow task file.** Execute independently. Source plan: `../2026-09-14-delivery-todp-implementation.md` (context/reference only — this file is self-contained).
 

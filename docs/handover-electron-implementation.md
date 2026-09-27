@@ -1,4 +1,4 @@
-﻿# Handover: Electron Desktop Wrapper Implementation
+# Handover: Electron Desktop Wrapper Implementation
 
 **Date:** 2026-05-19  
 **Branch:** master  

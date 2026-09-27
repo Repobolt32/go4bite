@@ -1,10 +1,10 @@
-﻿apply plugin: 'com.android.application'
+apply plugin: 'com.android.application'
 
 android {
-    namespace "com.Resto.rider"
+    namespace "com.resto.rider"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.Resto.rider"
+        applicationId "com.resto.rider"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

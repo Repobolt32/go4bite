@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 // @ts-expect-error CommonJS module in electron dir
 import { getValidatedServerUrl, isServerReadyStatusCode } from '../../../../electron/config';
 

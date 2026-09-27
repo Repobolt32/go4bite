@@ -1,4 +1,4 @@
-﻿import { test, expect } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 // NOTE: This is a smoke test, NOT a trusted gate. COD proof-of-safety lives in
 // cod-happy-path.spec.ts and cod-cancel-window.spec.ts.

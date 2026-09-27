@@ -1,6 +1,7 @@
-﻿import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { SignJWT } from 'jose';
+import { ensureE2EMenu } from './e2eMenuSeed';
 
 /**
  * Failure-path E2E sweep (mock-only, no fixes) â€” failure-path-test-plan.md.
@@ -28,6 +29,10 @@ const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERV
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const uniqPhone = (prefix: string) => `${prefix}${Date.now().toString().slice(-8)}`;
+
+test.beforeAll(async () => {
+  await ensureE2EMenu(supabase);
+});
 
 async function stubGeolocation(page: Page, latitude: number, longitude: number) {
   await page.evaluate(

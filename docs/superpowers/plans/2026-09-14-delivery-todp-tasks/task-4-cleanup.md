@@ -1,4 +1,4 @@
-﻿# TASK 4: Cleanup — unused hero PNGs + doc domain placeholders
+# TASK 4: Cleanup — unused hero PNGs + doc domain placeholders
 
 > **Goal workflow task file.** Execute independently. Source plan: `../2026-09-14-delivery-todp-implementation.md` (context/reference only — this file is self-contained).
 

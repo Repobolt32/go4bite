@@ -1,4 +1,4 @@
-﻿# TASK 0: Setup — git init + verified green baseline
+# TASK 0: Setup — git init + verified green baseline
 
 > **Goal workflow task file.** Execute independently. Source plan: `../2026-09-14-delivery-todp-implementation.md` (context/reference only — this file is self-contained).
 

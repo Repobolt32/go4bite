@@ -9,7 +9,7 @@ import { logger } from '@/lib/logger';
 export const useMenu = (category: Category | 'All') => {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
-  const [categoryMap, setCategoryMap] = useState<Map<string, string>>(new Map());
+  const [categoryMap, setCategoryMap] = useState<Map<string, string> | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Fetch categories once on mount
@@ -27,7 +27,11 @@ export const useMenu = (category: Category | 'All') => {
       
       if (catError) {
         logger.error('[useMenu] Error fetching categories:', catError);
-      } else if (catData) {
+        setCategoryMap(new Map());
+        return;
+      }
+
+      if (catData) {
         const validated = validateCategories(catData);
         if (validated.success) {
           setCategories(validated.data.map(c => c.name));
@@ -36,6 +40,7 @@ export const useMenu = (category: Category | 'All') => {
           setCategoryMap(map);
         } else {
           logger.error('[useMenu] Invalid category data:', validated.error);
+          setCategoryMap(new Map());
         }
       }
     };
@@ -49,12 +54,16 @@ export const useMenu = (category: Category | 'All') => {
   useEffect(() => {
     let cancelled = false;
 
+    // Wait for the category map so items are fetched exactly once, with names resolved
+    const map = categoryMap;
+    if (!map) return;
+
     const fetchMenuItems = async () => {
       setLoading(true);
       
       let categoryId: string | null = null;
       if (category !== 'All') {
-        const entries = Array.from(categoryMap.entries());
+        const entries = Array.from(map.entries());
         const matched = entries.find(([, name]) => name === category);
         categoryId = matched ? matched[0] : 'non-existent';
       }
@@ -77,7 +86,7 @@ export const useMenu = (category: Category | 'All') => {
         // Map category back in memory to preserve compatibility
         const mapped = data.map(item => ({
           ...item,
-          category: item.category || (item.category_id ? (categoryMap.get(item.category_id) || 'Other') : 'Other')
+          category: item.category || (item.category_id ? (map.get(item.category_id) || 'Other') : 'Other')
         }));
         
         const validated = validateMenuItems(mapped);

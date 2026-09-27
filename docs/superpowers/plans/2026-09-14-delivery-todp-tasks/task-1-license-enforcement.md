@@ -1,4 +1,4 @@
-﻿# TASK 1: License enforcement (grace, checkout, createOrder, boolean API)
+# TASK 1: License enforcement (grace, checkout, createOrder, boolean API)
 
 > **Goal workflow task file.** Execute independently. Source plan: `../2026-09-14-delivery-todp-implementation.md` (context/reference only — this file is self-contained).
 

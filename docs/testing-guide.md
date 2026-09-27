@@ -1,4 +1,4 @@
-﻿# Resto â€” Testing Guide
+# Resto â€” Testing Guide
 
 This document defines the testing architecture and execution strategies for a Resto clone. Testing is split into two distinct tiers: **Security/Cryptographic Tests** (running with real crypto) and **Advisory Action Tests** (running with mocked environments).
 

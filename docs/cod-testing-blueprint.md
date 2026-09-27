@@ -1,4 +1,4 @@
-﻿# COD Testing Blueprint
+# COD Testing Blueprint
 
 ## Reader
 

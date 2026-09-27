@@ -1,9 +1,9 @@
-﻿package com.Resto.rider;
+package com.resto.rider;
 
 import android.os.Bundle;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
-import com.Resto.rider.locationsync.LocationSyncPlugin;
+import com.resto.rider.locationsync.LocationSyncPlugin;
 
 public class MainActivity extends BridgeActivity {
   @Override

@@ -1,4 +1,4 @@
-﻿# Resto â€” Restaurant Ordering Template
+# Resto â€” Restaurant Ordering Template
 
 Clone-per-restaurant ordering stack: customer menu/checkout, owner dashboard,
 rider app (Capacitor) + desktop wrapper (Electron), Razorpay payments,

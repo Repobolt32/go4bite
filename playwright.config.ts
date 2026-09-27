@@ -5,6 +5,12 @@ import path from 'path';
 /**
  * Read environment variables from file.
  * https://github.com/motdotla/dotenv
+ *
+ * Precedence (T-026): `.env` first = shared infra (Supabase project, keys).
+ * `.env.e2e` second = E2E-only extras (branding override, admin password,
+ * Razorpay test keys, E2E gates). dotenv never overrides a key that is already
+ * set, so shared keys intentionally resolve to `.env`; do not duplicate them in
+ * `.env.e2e`.
  */
 dotenv.config({ path: path.resolve(__dirname, '.env') });
 dotenv.config({ path: path.resolve(__dirname, '.env.e2e') });
@@ -26,6 +32,9 @@ export default defineConfig({
   timeout: 60000,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: 'list',
+  /* Seed a minimal menu when the target database has none (fresh clones) */
+  globalSetup: path.resolve(__dirname, 'src/tests/e2e/global-setup.ts'),
+
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('/')`. */
@@ -56,20 +65,42 @@ export default defineConfig({
   ],
 
   /* Run your local dev server before starting the tests */
-  webServer: {
-    command: 'npm run dev -- -p 3000',
-    url: 'http://localhost:3000',
-    timeout: 120 * 1000,
-    reuseExistingServer: true,
-    env: {
-      E2E_MODE: 'true',
-      E2E_ALLOWED: 'true', // BUG-009: dedicated bypass gate required by proxy.ts
-      E2E_VERIFICATION_SECRET: process.env.E2E_VERIFICATION_SECRET || '',
-      ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
-      JWT_SECRET: process.env.JWT_SECRET || '',
-      GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY || '',
+  webServer: [
+    {
+      command: 'npm run dev -- -p 3000',
+      url: 'http://localhost:3000',
+      timeout: 120 * 1000,
+      reuseExistingServer: true,
+      env: {
+        E2E_MODE: 'true',
+        E2E_ALLOWED: 'true', // BUG-009: dedicated bypass gate required by proxy.ts
+        E2E_VERIFICATION_SECRET: process.env.E2E_VERIFICATION_SECRET || '',
+        ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
+        JWT_SECRET: process.env.JWT_SECRET || '',
+        GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY || '',
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
     },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  },
+    {
+      // T-033: keyless distance-service server for failure-path-sweep-14.
+      // GOOGLE_MAPS_API_KEY='' wins over the .env files (Next never overrides
+      // an already-defined process env var, including an empty string).
+      command: 'npm run dev -- -p 3001',
+      url: 'http://localhost:3001',
+      timeout: 120 * 1000,
+      reuseExistingServer: true,
+      env: {
+        E2E_MODE: 'true',
+        E2E_ALLOWED: 'true',
+        E2E_VERIFICATION_SECRET: process.env.E2E_VERIFICATION_SECRET || '',
+        ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
+        JWT_SECRET: process.env.JWT_SECRET || '',
+        GOOGLE_MAPS_API_KEY: '',
+        NEXT_DIST_DIR: '.next-keyless',
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  ],
 });

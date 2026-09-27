@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { ensureE2EMenu } from './e2eMenuSeed';
 
 // Verifies the Razorpay checkout CSP fix end-to-end:
 // 1. checkout.js is no longer blocked by CSP and loads (200)
@@ -47,6 +48,8 @@ async function seedCartAndLocation(page: import('@playwright/test').Page): Promi
 }
 
 test.beforeAll(async () => {
+  await ensureE2EMenu(supabase);
+
   const { data, error } = await supabase
     .from('menu_items')
     .select('id, name, price, is_available, category_id, categories(name)')

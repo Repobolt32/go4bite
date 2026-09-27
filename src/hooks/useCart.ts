@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useCallback, useEffect } from 'react';
 import { CartItem, MenuItem } from '@/types/menu';

@@ -1,4 +1,4 @@
-﻿# TASK 2: Template drift removal
+# TASK 2: Template drift removal
 
 > **Goal workflow task file.** Execute independently. Source plan: `../2026-09-14-delivery-todp-implementation.md` (context/reference only — this file is self-contained).
 

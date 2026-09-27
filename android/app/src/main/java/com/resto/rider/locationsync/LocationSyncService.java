@@ -1,4 +1,4 @@
-﻿package com.Resto.rider.locationsync;
+package com.resto.rider.locationsync;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -47,8 +47,8 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class LocationSyncService extends Service {
 
-    public static final String ACTION_START = "com.Resto.rider.locationsync.START";
-    public static final String ACTION_STOP = "com.Resto.rider.locationsync.STOP";
+    public static final String ACTION_START = "com.resto.rider.locationsync.START";
+    public static final String ACTION_STOP = "com.resto.rider.locationsync.STOP";
 
     public static final String EXTRA_TOKEN = "token";
     public static final String EXTRA_URL = "url";

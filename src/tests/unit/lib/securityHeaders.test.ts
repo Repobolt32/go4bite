@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import nextConfig from '../../../../next.config';
 
 // Template identity: production origins come from NEXT_PUBLIC_ALLOWED_ORIGINS

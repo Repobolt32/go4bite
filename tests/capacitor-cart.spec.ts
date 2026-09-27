@@ -1,12 +1,16 @@
-﻿import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { createE2EClient, ensureE2EMenu } from '../src/tests/e2e/e2eMenuSeed';
 
 const BASE_URL = 'http://localhost:3000';
 
+test.beforeAll(async () => {
+  await ensureE2EMenu(createE2EClient());
+});
+
 async function getMenuItems(page: Page): Promise<{ name: string; addLabel: string }[]> {
-  await page.waitForSelector('button[aria-label^="Add "]', { timeout: 20000 });
-  const labels = await page
-    .locator('button[aria-label^="Add "]')
-    .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || ''));
+  const addButtons = page.locator('button[aria-label^="Add "]');
+  await expect.poll(() => addButtons.count(), { timeout: 20000 }).toBeGreaterThan(0);
+  const labels = await addButtons.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || ''));
   return labels
     .map((label) => ({ addLabel: label, name: label.replace(/^Add /, '').replace(/ to cart$/, '') }))
     .filter((entry) => entry.name.length > 0);

@@ -21,6 +21,10 @@ function toHttpsOrigin(origin: string): string {
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: ['localhost:3000'],
+  // T-033: E2E runs a second (keyless) dev server on :3001 in the same project
+  // dir. Next refuses two `next dev` processes sharing one dist dir, so the
+  // keyless server gets its own via NEXT_DIST_DIR.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   experimental: {
     serverActions: {
       bodySizeLimit: '10mb',

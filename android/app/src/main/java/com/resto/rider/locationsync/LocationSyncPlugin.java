@@ -1,4 +1,4 @@
-﻿package com.Resto.rider.locationsync;
+package com.resto.rider.locationsync;
 
 import android.Manifest;
 import android.content.Intent;
