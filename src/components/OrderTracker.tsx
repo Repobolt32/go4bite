@@ -355,16 +355,20 @@ export default function OrderTracker({
 
           {/* Restaurant Phone support */}
           <div className="border-t border-slate-100 pt-6 flex flex-col items-center gap-3">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] text-center">
-              📞 Need immediate support? Call Restaurant
-            </p>
-            <a
-              href={`tel:${process.env.NEXT_PUBLIC_RESTO_PHONE || '+919876543210'}`}
-              className="flex items-center justify-center gap-2 px-6 py-4 bg-white border border-slate-200 text-slate-800 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all w-full max-w-xs font-mono shadow-sm"
-            >
-              <Phone size={14} className="text-slate-600" />
-              {process.env.NEXT_PUBLIC_RESTO_PHONE || '+91 98765 43210'}
-            </a>
+            {restaurant.phone ? (
+              <>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] text-center">
+                  📞 Need immediate support? Call Restaurant
+                </p>
+                <a
+                  href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
+                  className="flex items-center justify-center gap-2 px-6 py-4 bg-white border border-slate-200 text-slate-800 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all w-full max-w-xs font-mono shadow-sm"
+                >
+                  <Phone size={14} className="text-slate-600" />
+                  {restaurant.phone}
+                </a>
+              </>
+            ) : null}
             <p className="text-[9px] font-medium text-slate-400 text-center max-w-sm leading-relaxed mt-2 uppercase tracking-wide">
               ℹ️ If you paid online, your manual refund will be processed by the restaurant within 24 hours.
             </p>
@@ -642,12 +646,14 @@ export default function OrderTracker({
                       The kitchen is actively preparing your order. Please call the restaurant directly to request changes.
                     </p>
                   </div>
-                  <a
-                    href={`tel:${process.env.NEXT_PUBLIC_RESTO_PHONE || '+919876543210'}`}
-                    className="flex items-center justify-center gap-2 px-6 py-3 bg-red-600 text-white rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-red-700 transition-all font-mono shadow-md w-full sm:w-auto text-center"
-                  >
-                    <Phone size={12} /> Call Restaurant
-                  </a>
+                  {restaurant.phone ? (
+                    <a
+                      href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
+                      className="flex items-center justify-center gap-2 px-6 py-3 bg-red-600 text-white rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-red-700 transition-all font-mono shadow-md w-full sm:w-auto text-center"
+                    >
+                      <Phone size={12} /> Call Restaurant
+                    </a>
+                  ) : null}
                 </div>
               )}
             </div>

@@ -1,6 +1,16 @@
 import { render, screen, act } from '@testing-library/react';
-import OrderTracker from '@/components/OrderTracker';
 import { expect, it, describe, vi } from 'vitest';
+
+const mockRestaurant = vi.hoisted(() => ({
+  name: 'Resto',
+  phone: '+919999988888',
+}));
+
+vi.mock('../../config/restaurant', () => ({
+  restaurant: mockRestaurant,
+}));
+
+import OrderTracker from '@/components/OrderTracker';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -198,6 +208,33 @@ describe('OrderTracker', () => {
     expect(screen.queryByText(/Cancel Order/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Call Restaurant/i)).toBeInTheDocument();
     expect(screen.getByText(/The kitchen is actively preparing your order/i)).toBeInTheDocument();
+    expect(screen.getByText(/Call Restaurant/i).closest('a')).toHaveAttribute('href', 'tel:+919999988888');
+  });
+
+  it('hides Call Restaurant button and renders no 9876543210 literal when restaurant.phone is empty', () => {
+    mockRestaurant.phone = '';
+    const handleCancel = vi.fn();
+    const expiredCreatedAt = new Date(Date.now() - 31000).toISOString();
+    const { container } = render(
+      <OrderTracker
+        orderId="123"
+        initialStatus="confirmed"
+        createdAt={expiredCreatedAt}
+        onCancel={handleCancel}
+      />
+    );
+
+    expect(screen.queryByText(/Call Restaurant/i)).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain('9876543210');
+    expect(container.textContent).not.toContain('98765 43210');
+  });
+
+  it('does not render hardcoded 9876543210 phone fallback when order is cancelled', () => {
+    mockRestaurant.phone = '';
+    const { container } = render(<OrderTracker orderId="123" initialStatus="cancelled" />);
+    expect(container.textContent).not.toContain('9876543210');
+    expect(container.textContent).not.toContain('98765 43210');
+    expect(screen.queryByText(/Need immediate support\? Call Restaurant/i)).not.toBeInTheDocument();
   });
 
   it.skip('throttles rapid realtime updates but applies the final update trailing edge [SKIP BUG-021: Realtime throttling removed; polling only]', async () => {
