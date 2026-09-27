@@ -38,3 +38,9 @@
 
 ### Tracker columns (operator sheet â€” one row per restaurant)
 - [ ] page link | owner dashboard link | expiry date | payment status | owner phone | online-payments pending (Y/N)
+
+## Plan / Quota (central license DB)
+
+- One time: run `docs/central-license-plan-fields.sql` on the CENTRAL license Supabase project.
+- Plan change (manual, owner-side): `UPDATE public.restaurants SET plan_id='growth', included_orders=1000, overage_rate=2.50, price_locked=false WHERE restaurant_id='<NEXT_PUBLIC_RESTO_ID>';` — visible on next dashboard load. Mid-month changes take effect immediately: usage is recomputed against the new `included_orders` each fetch, so credit accrual stops at swap time (credit-system.md Rule 5).
+- NEVER add quota checks to order placement — overage is billing-only (see `credit-system.md`).

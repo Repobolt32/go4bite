@@ -19,7 +19,7 @@ describe('license', () => {
     vi.unstubAllGlobals();
   });
 
-  function mockRow(row: { plan_expiry: string; active: boolean } | null) {
+  function mockRow(row: Record<string, unknown> | null) {
     fetchMock.mockResolvedValue({
       ok: true,
       status: 200,
@@ -86,5 +86,59 @@ describe('license', () => {
     await getLicenseState();
     await getLicenseState();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches license row with select=* (forward-compatible)', async () => {
+    mockRow({ plan_expiry: '2999-01-01', active: true });
+    const { getLicensePlanInfo } = await import('@/lib/license');
+    await getLicensePlanInfo();
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('select=*'), expect.anything());
+  });
+
+  it('getLicensePlanInfo parses plan fields from full row', async () => {
+    mockRow({
+      plan_expiry: '2027-03-31',
+      active: true,
+      plan_id: 'starter',
+      included_orders: 250,
+      overage_rate: 2.5,
+      price_locked: true,
+    });
+    const { getLicensePlanInfo } = await import('@/lib/license');
+    const info = await getLicensePlanInfo();
+    expect(info).toEqual({
+      state: 'active',
+      planId: 'starter',
+      includedOrders: 250,
+      overageRateINR: 2.5,
+      priceLocked: true,
+      planExpiry: '2027-03-31',
+    });
+  });
+
+  it('getLicensePlanInfo treats legacy rows (no plan fields) as unlimited', async () => {
+    mockRow({ plan_expiry: '2999-01-01', active: true });
+    const { getLicensePlanInfo } = await import('@/lib/license');
+    const info = await getLicensePlanInfo();
+    expect(info?.planId).toBeNull();
+    expect(info?.includedOrders).toBeNull();
+    expect(info?.overageRateINR).toBe(2.5);
+    expect(info?.priceLocked).toBe(false);
+  });
+
+  it('getLicensePlanInfo returns null when unconfigured', async () => {
+    delete process.env.NEXT_PUBLIC_RESTO_ID;
+    const { getLicensePlanInfo } = await import('@/lib/license');
+    await expect(getLicensePlanInfo()).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('getLicensePlanInfo fails open to legacy defaults when central is down', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500, json: () => Promise.resolve({}) });
+    const { getLicensePlanInfo } = await import('@/lib/license');
+    const info = await getLicensePlanInfo();
+    expect(info?.state).toBe('fail_open');
+    expect(info?.planId).toBeNull();
+    expect(info?.priceLocked).toBe(false);
   });
 });
