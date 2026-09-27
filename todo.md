@@ -68,7 +68,9 @@ Owner taps Settle only after handing cash. Rider sees persistent banner + confir
 
 ---
 
-# TODO — Order Quota + Plans (pricing FINAL; NOTHING implemented yet)
+# TODO — Order Quota + Plans (pricing FINAL)
+
+**Status 2026-09-28: implemented** (Tasks 1–6 of `docs/plans/2026-09-27-order-quota-plans.md`, commits `efc619d`→`f8a44f6` + guard). Items below are checked as completed; manual-op and verify items are annotated inline.
 
 Date: 2026-09-27. **Pricing finalized same day — supersedes earlier Founding/Scale/₹1.50 draft.** This repo (single-resto template) currently has **no order limit and no plan tiers**. Plan/quota work happens HERE, not in goodrest-claude (that repo stays single-resto). Full pricing + landing-page copy + quiz logic: `E:\desktop\landing-page-restoloop\todo.md`.
 
@@ -103,34 +105,34 @@ Economics backing it (verified): maps cost ₹0.50/order (DRIVE, list rate, no f
 ## Issues / tasks
 
 ### 1. Usage metering — "how many orders this month"
-- [ ] Decide counter source: derive from `orders` table count by month (`restaurant_id` + `created_at`) vs a `monthly_usage` counter row (derive = no drift, needs index; counter = cheap, needs RPC update hooks)
-- [ ] Server action `getMonthlyUsage()` — returns `orders_used`, `plan_included`, `overage_orders` for current billing month (IST)
-- [ ] Fallback: if usage query fails, UI shows nothing (NEVER gates order placement)
+- [x] Decide counter source: derive from `orders` table count by month (`restaurant_id` + `created_at`) vs a `monthly_usage` counter row (derive = no drift, needs index; counter = cheap, needs RPC update hooks) — **decided: derive from `orders`**
+- [x] Server action `getMonthlyUsage()` — returns `orders_used`, `plan_included`, `overage_orders` for current billing month (IST) — **`src/app/actions/usageActions.ts`**
+- [x] Fallback: if usage query fails, UI shows nothing (NEVER gates order placement) — **banner renders null; panel shows friendly notice; neither affects ordering**
 
 ### 2. Plan field — where quota lives
-- [ ] Add plan to license payload (`license.ts`): `plan_id`, `included_orders`, `overage_rate`, `price_locked` (founding grandfather flag)
-- [ ] Keep backward compat: existing licenses without plan = treat as unlimited/legacy (do not lock out current client)
-- [ ] Plan catalog as static config (no DB table needed for 4 entries: Starter/Growth/Pro/Enterprise; single-resto template)
+- [x] Add plan to license payload (`license.ts`): `plan_id`, `included_orders`, `overage_rate`, `price_locked` (founding grandfather flag) — **`select=*` + `getLicensePlanInfo()`; central DB migration: `docs/central-license-plan-fields.sql`**
+- [x] Keep backward compat: existing licenses without plan = treat as unlimited/legacy (do not lock out current client) — **legacy = unlimited tests in `license.test.ts` / `plans.test.ts`**
+- [x] Plan catalog as static config (no DB table needed for 4 entries: Starter/Growth/Pro/Enterprise; single-resto template) — **`src/lib/plans.ts`**
 
 ### 3. Owner UI — visible meter (transparency = the whole point)
-- [ ] Dashboard banner: "X / 250 orders this month" — plain, no upsell nag (per plan: 250 / 1,000 / unlimited)
-- [ ] Overage state: "312 orders — 62 over plan (₹155)" — informational only
-- [ ] Settings/plan page: current plan, included orders, price, grandfather note if `price_locked`
-- [ ] Owner can see billing month progress (day + orders) — builds trust for manual UPI renewal
+- [x] Dashboard banner: "X / 250 orders this month" — plain, no upsell nag (per plan: 250 / 1,000 / unlimited) — **`src/components/owner/PlanUsageBanner.tsx`**
+- [x] Overage state: "312 orders — 62 over plan (₹155)" — informational only — **banner + `/admin/plan` panel**
+- [x] Settings/plan page: current plan, included orders, price, grandfather note if `price_locked` — **`/admin/plan` (`PlanUsagePanel`)**
+- [x] Owner can see billing month progress (day + orders) — builds trust for manual UPI renewal — **"Day N of M · Month YYYY" in banner + panel**
 
 ### 4. Renewal / expiry (billing-aware license)
-- [ ] License expiry stays the single block condition (existing behavior — only "Expired" blocks)
-- [ ] Grace notice at expiry −3 days on dashboard (renewal UPI reminder with month's statement)
-- [ ] Plan change = swap license payload on central Supabase row (manual, owner-side — no self-serve flow)
+- [x] License expiry stays the single block condition (existing behavior — only "Expired" blocks) — **pre-existing semantics verified unchanged by `license.test.ts` (14 pass)**
+- [x] Grace notice at expiry −3 days on dashboard (renewal UPI reminder with month's statement) — **renewal banner ≤3 days + "View statement" link; grace-state copy in banner + panel**
+- [ ] Plan change = swap license payload on central Supabase row (manual, owner-side — no self-serve flow) — **manual op — see DEPLOY-CHECKLIST "Plan / Quota (central license DB)" section**
 
 ### 5. Billing statement (for manual UPI)
-- [ ] Generate month summary: base plan price + extra orders × ₹2.50 = total due
-- [ ] Admin/owner copy — keep it a simple read view, no PDF/invoicing engine (do-not-build-yet)
+- [x] Generate month summary: base plan price + extra orders × ₹2.50 = total due — **statement card on `/admin/plan` (manual UPI only)**
+- [x] Admin/owner copy — keep it a simple read view, no PDF/invoicing engine (do-not-build-yet) — **read-only JSX, no invoicing code**
 
 ### 6. Tests + verify
-- [ ] Unit: usage count correct across month boundary (IST), overage math, legacy license = no block
-- [ ] Unit: order placement NEVER calls quota check (assert no gate path exists)
-- [ ] `npm run build` / `npm run test` / `npm run lint` all pass
+- [x] Unit: usage count correct across month boundary (IST), overage math, legacy license = no block — **`plans.test.ts`, `usageActions.test.ts`, `license.test.ts`**
+- [x] Unit: order placement NEVER calls quota check (assert no gate path exists) — **`quota-no-gate.test.ts` (verified it fails when a quota reference is injected)**
+- [ ] `npm run build` / `npm run test` / `npm run lint` all pass — **Task 7 (full verification) — checked off once green**
 
 ## Explicit non-goals (this round)
 - Multi-tenant `tenant_id` work (separate decision, stays future)
