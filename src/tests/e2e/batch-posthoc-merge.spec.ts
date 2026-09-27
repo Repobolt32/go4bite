@@ -77,7 +77,7 @@ function seedOrderDef(
     key,
     customer_name: `${TAG}_${key}`,
     customer_phone: `9${TAG.slice(-9)}`,
-    delivery_address: 'E2E Test Address, Gaya',
+    delivery_address: 'E2E Test Address, Test City',
     payment_method: 'cod',
     total_amount: 250,
     order_status: 'ready',

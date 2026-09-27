@@ -72,7 +72,7 @@ describe.skipIf(!isDBConfigured)('RPC lockdown: anon caller', () => {
       .insert({
         customer_name: `${TAG}_OFD`,
         customer_phone: `92222${TAG.slice(-5)}`,
-        delivery_address: 'RLS OFD Address, Gaya',
+        delivery_address: 'RLS OFD Address, Test City',
         payment_method: 'cod',
         total_amount: 300,
         order_status: 'out_for_delivery',

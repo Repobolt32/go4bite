@@ -153,7 +153,7 @@ function orderInput(overrides: Partial<OrderInput> = {}): OrderInput {
   return {
     customer_name: 'Test User',
     customer_phone: '1234567890',
-    delivery_address: '123 Test St, Gaya',
+    delivery_address: '123 Test St, Test City',
     items: [{ id: 'item1', name: 'Paneer Tikka', price: 200, quantity: 1 }],
     total_amount: 200,
     payment_method: 'cod',

@@ -68,7 +68,7 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
       .insert({
         customer_name: `${TAG}_ORD`,
         customer_phone: `91111${TAG.slice(-5)}`,
-        delivery_address: 'RLS Test Address, Gaya',
+        delivery_address: 'RLS Test Address, Test City',
         payment_method: 'cod',
         total_amount: 250,
         order_status: 'ready',
