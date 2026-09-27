@@ -3,6 +3,7 @@ import Razorpay from "razorpay";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { rateLimit } from "@/lib/rateLimit";
 import { getClientIp } from "@/lib/clientIp";
+import { logger } from "@/lib/logger";
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,7 +12,7 @@ export async function POST(req: NextRequest) {
     const maxLimit = ip === 'untrusted' ? 120 : 30;
     const limitResult = rateLimit(`webhook_razorpay_${ip}`, maxLimit);
     if (!limitResult.allowed) {
-      console.warn(`[Webhook] Rate limit exceeded for IP: ${ip}`);
+      logger.warn(`[Webhook] Rate limit exceeded for IP: ${ip}`);
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
 
     if (!webhookSecret) {
-      console.error("[Webhook] RAZORPAY_WEBHOOK_SECRET is not configured");
+      logger.error("[Webhook] RAZORPAY_WEBHOOK_SECRET is not configured");
       return NextResponse.json({ error: "Webhook secret not configured" }, { status: 500 });
     }
 
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
     // 1. Verify signature using SDK utility (Context7: validateWebhookSignature is the correct method)
     const isValid = Razorpay.validateWebhookSignature(body, signature, webhookSecret);
     if (!isValid) {
-      console.warn("[Webhook] Invalid signature detected");
+      logger.warn("[Webhook] Invalid signature detected");
       return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
     }
 
@@ -39,10 +40,10 @@ export async function POST(req: NextRequest) {
     try {
       event = JSON.parse(body) as RazorpayWebhookEvent;
     } catch {
-      console.error("[Webhook] Malformed JSON payload");
+      logger.error("[Webhook] Malformed JSON payload");
       return NextResponse.json({ error: "Malformed JSON" }, { status: 400 });
     }
-    console.log(`[Webhook] Received event: ${event.event}`);
+    logger.log(`[Webhook] Received event: ${event.event}`);
 
     // 2. Route to the correct event handler
     switch (event.event) {
@@ -52,11 +53,27 @@ export async function POST(req: NextRequest) {
         const razorpay_payment_id = event.payload.payment?.entity?.id;
 
         if (!razorpay_order_id || !razorpay_payment_id) {
-          console.error("[Webhook] payment.captured: missing order_id or payment_id");
+          logger.error("[Webhook] payment.captured: missing order_id or payment_id");
           return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
         }
 
         const handlerStatus = await handlePaymentCaptured(razorpay_order_id, razorpay_payment_id);
+        if (handlerStatus !== 200) {
+          return NextResponse.json({ error: "Webhook processing failed" }, { status: handlerStatus });
+        }
+        break;
+      }
+
+      case "refund.created":
+      case "refund.processed":
+      case "refund.failed": {
+        // HUNT-015b: reconcile provider refund state to the DB order.
+        const refund = event.payload.refund?.entity;
+        if (!refund?.payment_id) {
+          logger.error(`[Webhook] ${event.event}: missing payment_id`);
+          return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+        }
+        const handlerStatus = await handleRefundEvent(event.event, refund.payment_id, refund.id);
         if (handlerStatus !== 200) {
           return NextResponse.json({ error: "Webhook processing failed" }, { status: handlerStatus });
         }
@@ -70,7 +87,7 @@ export async function POST(req: NextRequest) {
         const error_description = event.payload.payment?.entity?.error_description ?? "Payment failed";
 
         if (!razorpay_order_id) {
-          console.error("[Webhook] payment.failed: missing order_id");
+          logger.error("[Webhook] payment.failed: missing order_id");
           return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
         }
 
@@ -82,12 +99,12 @@ export async function POST(req: NextRequest) {
       }
 
       default:
-        console.log(`[Webhook] Unhandled event type: ${event.event} — acknowledged.`);
+        logger.log(`[Webhook] Unhandled event type: ${event.event} — acknowledged.`);
     }
 
     return NextResponse.json({ received: true });
   } catch (err) {
-    console.error("[Webhook] Internal error:", err);
+    logger.error("[Webhook] Internal error:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
@@ -98,24 +115,55 @@ export async function POST(req: NextRequest) {
 async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment_id: string): Promise<number> {
   const { data: order, error } = await supabaseAdmin
     .from("orders")
-    .select("id, payment_status, order_status, cancelled_by")
+    .select("id, payment_status, order_status, cancelled_by, total_amount")
     .eq("razorpay_order_id", razorpay_order_id)
     .single();
 
   if (error || !order) {
-    console.error(`[Webhook] payment.captured: Order not found for razorpay_order_id=${razorpay_order_id}`);
+    logger.error(`[Webhook] payment.captured: Order not found for razorpay_order_id=${razorpay_order_id}`);
     return 500;
   }
 
   if (order.payment_status === "paid") {
-    console.log(`[Webhook] payment.captured: Order ${order.id} already marked paid — skipping (idempotent).`);
+    logger.log(`[Webhook] payment.captured: Order ${order.id} already marked paid — skipping (idempotent).`);
     return 200;
   }
 
   // Refund already in motion or completed (e.g. owner cancelled + refunded before capture landed)
   if (order.payment_status === "refund_processing" || order.payment_status === "refunded") {
-    console.log(`[Webhook] payment.captured: Order ${order.id} refund already ${order.payment_status} — skipping (idempotent).`);
+    logger.log(`[Webhook] payment.captured: Order ${order.id} refund already ${order.payment_status} — skipping (idempotent).`);
     return 200;
+  }
+
+  // HUNT-012: the event signature proves origin, not capture. Confirm captured
+  // status + exact amount with the provider before marking anything paid.
+  // (Idempotent early-returns above run first: no provider call for orders
+  // already settled.)
+  try {
+    const { razorpay: rzpClient } = await import("@/lib/razorpay");
+    const { verifyProviderCapture } = await import("@/lib/paymentVerify");
+    const capture = await verifyProviderCapture(
+      rzpClient,
+      razorpay_payment_id,
+      Math.round(Number((order as { total_amount: number }).total_amount) * 100),
+    );
+    if (!capture.ok) {
+      logger.error(`[Webhook] payment.captured: provider check failed for order ${order.id}: ${capture.error}`);
+      // Amount mismatch with money captured: flag for manual refund, ack the
+      // event (retries cannot fix a mismatch). Unconfirmed/transient states: 500.
+      if (capture.error.includes("mismatch")) {
+        await supabaseAdmin
+          .from("orders")
+          .update({ payment_status: "requires_refund", razorpay_payment_id })
+          .eq("id", order.id)
+          .in("payment_status", ["pending", "failed"]);
+        return 200;
+      }
+      return 500;
+    }
+  } catch (err) {
+    logger.error(`[Webhook] payment.captured: provider check unavailable for order ${order.id}:`, err);
+    return 500;
   }
 
   if (order.order_status === "cancelled") {
@@ -139,11 +187,11 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
         .single();
 
       if (reviveError) {
-        console.error(`[Webhook] payment.captured: Revive failed for auto-cancelled order ${order.id}:`, reviveError);
+        logger.error(`[Webhook] payment.captured: Revive failed for auto-cancelled order ${order.id}:`, reviveError);
       }
 
       if (revived) {
-        console.log(`[Webhook] payment.captured: Order ${order.id} was auto-cancelled before payment landed — revived as confirmed.`);
+        logger.log(`[Webhook] payment.captured: Order ${order.id} was auto-cancelled before payment landed — revived as confirmed.`);
         return 200;
       }
     }
@@ -157,16 +205,16 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
       .in("payment_status", ["failed", "pending", "requires_refund"]);
 
     if (refundError) {
-      console.error(`[Webhook] payment.captured: Failed to flag requires_refund for order ${order.id}:`, refundError);
+      logger.error(`[Webhook] payment.captured: Failed to flag requires_refund for order ${order.id}:`, refundError);
       return 500;
     }
 
     if (refundCount === 0) {
-      console.error(`[Webhook] payment.captured: requires_refund flag matched 0 rows for order ${order.id} (payment_status=${order.payment_status})`);
+      logger.error(`[Webhook] payment.captured: requires_refund flag matched 0 rows for order ${order.id} (payment_status=${order.payment_status})`);
       return 500;
     }
 
-    console.log(`[Webhook] payment.captured: Payment captured for cancelled order ${order.id} — flagged requires_refund.`);
+    logger.log(`[Webhook] payment.captured: Payment captured for cancelled order ${order.id} — flagged requires_refund.`);
     return 200;
   }
 
@@ -185,16 +233,16 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
     .neq("order_status", "cancelled");
 
   if (updateError) {
-    console.error(`[Webhook] payment.captured: Failed to update order ${order.id}:`, updateError);
+    logger.error(`[Webhook] payment.captured: Failed to update order ${order.id}:`, updateError);
     return 500;
   }
 
   if (updateCount === 0) {
-    console.error(`[Webhook] payment.captured: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status}, order_status=${order.order_status})`);
+    logger.error(`[Webhook] payment.captured: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status}, order_status=${order.order_status})`);
     return 500;
   }
 
-  console.log(`[Webhook] payment.captured: Order ${order.id} marked as paid.`);
+  logger.log(`[Webhook] payment.captured: Order ${order.id} marked as paid.`);
   return 200;
 }
 
@@ -210,13 +258,13 @@ async function handlePaymentFailed(
     .single();
 
   if (error || !order) {
-    console.error(`[Webhook] payment.failed: Order not found for razorpay_order_id=${razorpay_order_id}`);
+    logger.error(`[Webhook] payment.failed: Order not found for razorpay_order_id=${razorpay_order_id}`);
     return 500;
   }
 
   // Only mark failed if not already paid (idempotent — don't overwrite a successful payment)
   if (order.payment_status === "paid") {
-    console.log(`[Webhook] payment.failed: Order ${order.id} already paid — ignoring failure event.`);
+    logger.log(`[Webhook] payment.failed: Order ${order.id} already paid — ignoring failure event.`);
     return 200;
   }
 
@@ -235,38 +283,103 @@ async function handlePaymentFailed(
     .neq("order_status", "cancelled");
 
   if (updateError) {
-    console.error(`[Webhook] payment.failed: Failed to update order ${order.id}:`, updateError);
+    logger.error(`[Webhook] payment.failed: Failed to update order ${order.id}:`, updateError);
     return 500;
   }
 
   if (updateCount === 0) {
-    console.error(`[Webhook] payment.failed: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status})`);
+    logger.error(`[Webhook] payment.failed: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status})`);
     return 500;
   }
 
-  console.log(`[Webhook] payment.failed: Order ${order.id} marked as failed. Reason: ${error_description}`);
+  logger.log(`[Webhook] payment.failed: Order ${order.id} marked as failed. Reason: ${error_description}`);
   return 200;
 }
 
 // --- Types for Razorpay Webhook Event ---
+
+/** HUNT-015b: reconcile provider refund events to the DB order. */
+async function handleRefundEvent(event: string, razorpay_payment_id: string, refund_id: string): Promise<number> {
+  const { data: order, error } = await supabaseAdmin
+    .from("orders")
+    .select("id, payment_status")
+    .eq("razorpay_payment_id", razorpay_payment_id)
+    .single();
+
+  if (error || !order) {
+    // Untraceable provider refund (HUNT-013 orphan): log loudly, ack so the
+    // event is not retried forever; the reconcile cron surfaces it.
+    logger.error(`[Webhook] ${event}: no DB order for payment ${razorpay_payment_id} (refund ${refund_id})`);
+    return 200;
+  }
+
+  if (event === "refund.processed") {
+    const { error: updateError } = await supabaseAdmin
+      .from("orders")
+      .update({ payment_status: "refunded" })
+      .eq("id", order.id)
+      .in("payment_status", ["refund_processing", "requires_refund", "paid"]);
+    if (updateError) {
+      logger.error(`[Webhook] refund.processed: DB update failed for order ${order.id}:`, updateError);
+      return 500;
+    }
+    logger.log(`[Webhook] refund.processed: Order ${order.id} marked refunded (refund ${refund_id}).`);
+    return 200;
+  }
+
+  if (event === "refund.failed") {
+    // Money may still be captured: never revert to paid, flag for retry/review.
+    const { error: updateError } = await supabaseAdmin
+      .from("orders")
+      .update({ payment_status: "requires_refund" })
+      .eq("id", order.id)
+      .in("payment_status", ["refund_processing", "requires_refund"]);
+    if (updateError) {
+      logger.error(`[Webhook] refund.failed: DB update failed for order ${order.id}:`, updateError);
+      return 500;
+    }
+    logger.log(`[Webhook] refund.failed: Order ${order.id} flagged requires_refund (refund ${refund_id}).`);
+    return 200;
+  }
+
+  // refund.created: a refund is in motion — record it if the order was paid.
+  const { error: updateError } = await supabaseAdmin
+    .from("orders")
+    .update({ payment_status: "refund_processing" })
+    .eq("id", order.id)
+    .in("payment_status", ["paid", "requires_refund"]);
+  if (updateError) {
+    logger.error(`[Webhook] refund.created: DB update failed for order ${order.id}:`, updateError);
+    return 500;
+  }
+  logger.log(`[Webhook] refund.created: Order ${order.id} marked refund_processing (refund ${refund_id}).`);
+  return 200;
+}
 
 interface RazorpayWebhookEvent {
   entity: string;
   account_id: string;
   event: "payment.captured" | "payment.failed" | "payment.authorized" | string;
   contains: string[];
-  payload: {
-    payment?: {
-      entity: {
-        id: string;
-        order_id: string;
-        status: string;
-        amount: number;
-        currency: string;
-        error_description?: string;
-        error_code?: string;
+    payload: {
+      payment?: {
+        entity: {
+          id: string;
+          order_id: string;
+          status: string;
+          amount: number;
+          currency: string;
+          error_description?: string;
+          error_code?: string;
+        };
       };
-    };
+      refund?: {
+        entity: {
+          id: string;
+          payment_id: string;
+          status: string;
+        };
+      };
     order?: {
       entity: {
         id: string;

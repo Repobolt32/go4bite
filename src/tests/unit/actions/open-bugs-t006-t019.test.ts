@@ -365,16 +365,17 @@ describe('Open Bugs Verification (T-006, T-010, T-011, T-012, T-015, T-019)', ()
             }),
             update: (payload: Record<string, unknown>) => {
               capturedPayload = payload;
-              return {
-                eq: vi.fn().mockReturnValue({
-                  select: vi.fn().mockReturnValue({
-                    single: vi.fn().mockResolvedValue({
-                      data: { id: 'order-cancel-1', ...payload },
-                      error: null,
-                    }),
-                  }),
+              // cancelOrder guards with two .eq() filters (id + order_status)
+              // before .select().single(); the chain must absorb both.
+              const link: Record<string, unknown> = {};
+              link.eq = vi.fn().mockReturnValue(link);
+              link.select = vi.fn().mockReturnValue({
+                single: vi.fn().mockResolvedValue({
+                  data: { id: 'order-cancel-1', ...payload },
+                  error: null,
                 }),
-              };
+              });
+              return link;
             },
           };
         }

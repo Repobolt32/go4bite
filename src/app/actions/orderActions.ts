@@ -135,7 +135,6 @@ export async function createOrder(input: OrderInput) {
       }
       // fail open — allow order when license check throws
     }
-
     const limitResult = rateLimit(`create_order_${input.customer_phone}`, 10);
     if (!limitResult.allowed) {
       return { success: false, error: 'Too many order attempts. Please try again in 1 minute.' };
@@ -358,6 +357,10 @@ export async function generateRazorpayOrder(orderId: string) {
     logger.warn('[generateRazorpayOrder] WARNING: Using RAZORPAY TEST KEY. Real UPI apps will not work for scanning.');
   }
   try {
+    const customerSession = await verifyCustomerSession();
+    if (!customerSession.success || !customerSession.session) {
+      return { success: false, error: 'Unauthorized' };
+    }
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
       .select()
@@ -374,6 +377,12 @@ export async function generateRazorpayOrder(orderId: string) {
       return { success: false, error: 'Order already paid' };
     }
 
+    const ownsOrder =
+      customerSession.session.orderIds?.includes(orderId) === true &&
+      customerSession.session.phone === order.customer_phone;
+    if (!ownsOrder) {
+      return { success: false, error: 'Unauthorized' };
+    }
     // Idempotency Guard: If we already created a Razorpay order for this DB order, reuse it.
     // BUG-032: Razorpay holds the authoritative amount. If an admin edits
     // total_amount after RP creation, returning the recomputed DB amount would
@@ -421,18 +430,50 @@ export async function generateRazorpayOrder(orderId: string) {
 
     logger.log(`[generateRazorpayOrder] RP: Received RP Order ID ${rzpOrder.id}`);
 
-    // Trace RP order ID back to our DB record
-    const { error: updateError } = await supabaseAdmin
+    // BUG-038: atomically claim the empty slot. Concurrent callers can both
+    // reach this point; only the UPDATE matching WHERE razorpay_order_id IS NULL
+    // wins. The loser re-reads and reuses the winner's order id — never
+    // overwrites it (which would orphan a Razorpay order that may hold money).
+    const { data: claimed, error: updateError } = await supabaseAdmin
       .from('orders')
       .update({ razorpay_order_id: rzpOrder.id })
-      .eq('id', order.id);
+      .eq('id', order.id)
+      .is('razorpay_order_id', null)
+      .select('razorpay_order_id')
+      .single();
 
-    if (updateError) {
+    if (updateError || !claimed) {
+      const { data: fresh } = await supabaseAdmin
+        .from('orders')
+        .select('razorpay_order_id')
+        .eq('id', order.id)
+        .single();
+
+      if (fresh?.razorpay_order_id) {
+        logger.warn(`[generateRazorpayOrder] RACE: reusing concurrent RP ID ${fresh.razorpay_order_id} for order ${orderId}`);
+        const { razorpay: rzpClient } = await import('@/lib/razorpay');
+        try {
+          const rzpExisting = await rzpClient.orders.fetch(fresh.razorpay_order_id);
+          const heldAmount = Number(rzpExisting.amount);
+          if (Number.isFinite(heldAmount)) {
+            return {
+              success: true,
+              razorpayOrderId: fresh.razorpay_order_id,
+              amount: heldAmount,
+              currency: 'INR',
+            };
+          }
+        } catch (rzpErr) {
+          logger.error(`[generateRazorpayOrder] RP FETCH FAILURE after race for ${fresh.razorpay_order_id}:`, rzpErr);
+        }
+        return { success: false, error: 'Failed to generate payment link' };
+      }
+
       logger.error('[generateRazorpayOrder] DB FAILURE: Failed to trace RP Order ID to DB:', updateError);
-    } else {
-      logger.log(`[generateRazorpayOrder] DB SUCCESS: Traced RP ID ${rzpOrder.id} to Order ${order.id}`);
+      return { success: false, error: 'Failed to generate payment link' };
     }
 
+    logger.log(`[generateRazorpayOrder] DB SUCCESS: Traced RP ID ${rzpOrder.id} to Order ${order.id}`);
     return {
       success: true,
       razorpayOrderId: rzpOrder.id,
@@ -481,7 +522,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
     // Idempotency Check: Don't double-update an already paid order
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, payment_status, order_status, cancelled_by')
+      .select('id, payment_status, order_status, cancelled_by, total_amount')
       .eq('razorpay_order_id', razorpay_order_id)
       .single();
 
@@ -497,6 +538,25 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
       return { success: true, message: 'Already processed' };
     }
 
+    // HUNT-012: a valid signature proves the callback came from Razorpay, not
+    // that money was captured for the right amount. Fetch the provider payment
+    // and verify captured status + exact amount before marking anything paid.
+    try {
+      const { razorpay: rzpClient } = await import('@/lib/razorpay');
+      const { verifyProviderCapture } = await import('@/lib/paymentVerify');
+      const capture = await verifyProviderCapture(
+        rzpClient,
+        razorpay_payment_id,
+        Math.round(Number(order.total_amount) * 100),
+      );
+      if (!capture.ok) {
+        logger.warn(`[verifyPaymentSignature] Provider capture check failed for order ${order.id}: ${capture.error}`);
+        return { success: false, error: 'Payment capture could not be confirmed with the provider.' };
+      }
+    } catch (err) {
+      logger.error(`[verifyPaymentSignature] Provider check unavailable for order ${order.id}:`, err);
+      return { success: false, error: 'Payment capture could not be confirmed with the provider.' };
+    }
     // Auto-cancel race: cron cancelled the order while the customer was still
     // paying. Revive it so the paid order reaches the owner; if revival is
     // refused (owner already refunded/processed), flag for manual refund.
@@ -531,6 +591,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
         .from('orders')
         .update({ payment_status: 'requires_refund', razorpay_payment_id })
         .eq('id', order.id)
+        .eq('order_status', 'cancelled')
         .in('payment_status', ['failed', 'pending']);
 
       if (refundError) {
@@ -577,6 +638,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
           .from('orders')
           .update({ payment_status: 'requires_refund', razorpay_payment_id })
           .eq('id', order.id)
+          .eq('order_status', 'cancelled')
           .in('payment_status', ['pending', 'failed']);
 
         if (raceRefundError) {
@@ -634,6 +696,10 @@ export async function cancelOrder(orderId: string, reason?: string) {
       return { success: true, message: 'Order is already cancelled' };
     }
 
+    if (order.order_status == null) {
+      logger.warn(`[cancelOrder] FAILURE: Order ${orderId} has no status — cannot guard cancel.`);
+      return { success: false, error: 'Order status unavailable — please refresh and try again.' };
+    }
     // Cancellation only allowed before preparing, out_for_delivery or delivered
     const forbiddenStatuses = ['preparing', 'ready', 'out_for_delivery', 'delivered'];
     if (order.order_status && forbiddenStatuses.includes(order.order_status)) {
@@ -665,12 +731,13 @@ export async function cancelOrder(orderId: string, reason?: string) {
     }
 
     const finalReason = reason.trim();
-
     logger.log(`[cancelOrder] Updating DB: Marking order ${orderId} as cancelled by customer.`);
     const updatePayload: Record<string, unknown> = {
       order_status: 'cancelled',
       cancelled_by: 'customer',
       cancel_reason: finalReason,
+      // HUNT-001: a cancelled order must never retain a delivery timestamp.
+      delivered_at: null,
     };
     if (order.payment_status === 'paid') {
       updatePayload.payment_status = 'requires_refund';
@@ -680,12 +747,31 @@ export async function cancelOrder(orderId: string, reason?: string) {
       .from('orders')
       .update(updatePayload)
       .eq('id', orderId)
+      .eq('order_status', order.order_status)
       .select()
       .single();
 
-    if (updateError || !updatedOrder) {
+    if (updateError) {
       logger.error(`[cancelOrder] FAILURE: DB update failed for order ${orderId}:`, updateError);
-      return { success: false, error: updateError?.message || 'Failed to cancel order' };
+      return { success: false, error: updateError.message };
+    }
+    if (!updatedOrder) {
+      logger.warn(`[cancelOrder] FAILURE: Order ${orderId} status changed concurrently — cancel refused.`);
+      return { success: false, error: 'Order status changed concurrently — please refresh.' };
+    }
+
+    // A payment can be captured between the SELECT above and the guarded UPDATE.
+    // The guarded update's returned row is authoritative, so if it is paid the
+    // refund must be flagged with a second guarded write.
+    if (updatedOrder.payment_status === 'paid') {
+      const { error: flagError } = await supabaseAdmin
+        .from('orders')
+        .update({ payment_status: 'requires_refund' })
+        .eq('id', orderId)
+        .eq('payment_status', 'paid');
+      if (flagError) {
+        logger.error(`[cancelOrder] FAILURE: could not flag requires_refund for order ${orderId}:`, flagError);
+      }
     }
 
     logger.log(`[cancelOrder] SUCCESS: Order ${orderId} successfully cancelled by customer.`);

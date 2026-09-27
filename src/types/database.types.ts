@@ -940,6 +940,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      auto_complete_stuck_orders: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       auto_reject_expired_orders: { Args: never; Returns: undefined }
       deliver_order: {
         Args: {

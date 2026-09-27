@@ -1,0 +1,35 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { logger } from '@/lib/logger';
+
+function authorized(req: NextRequest): boolean {
+  const expected = process.env.CRON_SECRET;
+  if (!expected) return false;
+  const got = req.headers.get('x-cron-secret');
+  return got === expected;
+}
+
+/**
+ * HUNT-015a: production caller for the stuck-refund sweep. The server action
+ * requires an admin session cookie, which cron has — so this secret-guarded
+ * route invokes the session-free core instead.
+ */
+export async function GET(req: NextRequest) {
+  if (!authorized(req)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  try {
+    const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+    const result = await runRefundRecovery();
+    if (!result.success) {
+      logger.error('[cron/recover-refunds] sweep failed:', result.error);
+      return NextResponse.json({ error: result.error }, { status: 500 });
+    }
+    logger.log(
+      `[cron/recover-refunds] recovered=${result.recovered} reverted=${result.reverted} autoRefunded=${result.autoRefunded}`,
+    );
+    return NextResponse.json({ ok: true, ...result });
+  } catch (err) {
+    logger.error('[cron/recover-refunds] internal error:', err);
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+  }
+}

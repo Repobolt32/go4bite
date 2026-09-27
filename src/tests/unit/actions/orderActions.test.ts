@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   mockEq: vi.fn(),
   mockNeq: vi.fn(),
   mockIn: vi.fn(),
+  mockIs: vi.fn(),
   mockInsert: vi.fn(),
   mockUpdate: vi.fn(),
   mockFrom: vi.fn(),
@@ -22,6 +23,9 @@ const authMocks = vi.hoisted(() => ({
 const rzpMocks = vi.hoisted(() => ({
   razorpayOrdersCreate: vi.fn(() => Promise.resolve({ id: 'rzp_test_order_123' })),
   razorpayOrdersFetch: vi.fn(() => Promise.resolve({ id: 'rzp_test_order_123', amount: 40000 })),
+  razorpayPaymentsFetch: vi.fn(() =>
+    Promise.resolve({ id: 'pay_test_abc', status: 'captured', amount: 40000, amount_refunded: 0 })
+  ),
   validatePaymentVerification: vi.fn(() => true),
 }));
 
@@ -52,6 +56,9 @@ vi.mock('@/lib/razorpay', () => ({
       create: rzpMocks.razorpayOrdersCreate,
       fetch: rzpMocks.razorpayOrdersFetch,
     },
+    payments: {
+      fetch: rzpMocks.razorpayPaymentsFetch,
+    },
   },
 }));
 
@@ -75,12 +82,12 @@ vi.mock('@/lib/rateLimit', () => ({
   rateLimit: vi.fn(() => ({ allowed: true, remaining: 9 })),
 }));
 
-vi.mock('@/app/actions/distanceActions', () => ({
-  getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
-}));
-
 vi.mock('@/lib/license', () => ({
   getLicenseState: vi.fn().mockResolvedValue('active'),
+}));
+
+vi.mock('@/app/actions/distanceActions', () => ({
+  getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
 }));
 
 import {
@@ -90,8 +97,8 @@ import {
   cancelOrder,
   updateRefundStatus,
 } from '@/app/actions/orderActions';
-import { redactPhone } from '@/lib/redaction';
 import { getLicenseState } from '@/lib/license';
+import { redactPhone } from '@/lib/redaction';
 
 describe('orderActions', () => {
   let currentTable = '';
@@ -113,6 +120,7 @@ describe('orderActions', () => {
     eq: mocks.mockEq,
     neq: mocks.mockNeq,
     in: mocks.mockIn,
+    is: mocks.mockIs,
     single: mocks.mockSingle,
   };
 
@@ -126,6 +134,7 @@ describe('orderActions', () => {
     mocks.mockEq.mockReset();
     mocks.mockNeq.mockReset();
     mocks.mockIn.mockReset();
+    mocks.mockIs.mockReset();
     mocks.mockSingle.mockReset();
     mocks.mockRpc.mockReset();
     rzpMocks.razorpayOrdersCreate.mockReset();
@@ -133,9 +142,9 @@ describe('orderActions', () => {
     rzpMocks.validatePaymentVerification.mockReset();
     distanceMocks.getGoogleMapsRouteData.mockReset();
     distanceMocks.getGoogleMapsRouteData.mockResolvedValue({ distanceKm: 2.5, durationSeconds: 300 });
-    vi.mocked(getLicenseState).mockReset();
+        vi.mocked(getLicenseState).mockReset();
     vi.mocked(getLicenseState).mockResolvedValue('active');
-    authMocks.verifyCustomerSession.mockReset();
+authMocks.verifyCustomerSession.mockReset();
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['order-1'] } });
     authMocks.signCustomerSession.mockReset();
     authMocks.signCustomerSession.mockResolvedValue('mock-jwt-token-customer');
@@ -148,6 +157,7 @@ describe('orderActions', () => {
     mocks.mockInsert.mockReturnValue(chain);
     mocks.mockUpdate.mockReturnValue(chain);
     mocks.mockNeq.mockReturnValue(chain);
+    mocks.mockIs.mockReturnValue(chain);
 
     mocks.mockEq.mockImplementation(() => {
       if (currentTable === 'offers') {
@@ -503,7 +513,7 @@ describe('orderActions', () => {
 
     it('should reuse existing razorpay_order_id (idempotency)', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing' },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing', customer_phone: '1234567890' },
         error: null,
       });
 
@@ -515,7 +525,7 @@ describe('orderActions', () => {
     it('BUG-032: idempotent hit returns RP-held amount, not drifted DB total', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
         // Admin edited total_amount to 400 AFTER RP order was created holding 350
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing' },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing', customer_phone: '1234567890' },
         error: null,
       });
       rzpMocks.razorpayOrdersFetch.mockResolvedValueOnce({ id: 'rzp_existing', amount: 35000 });
@@ -528,7 +538,7 @@ describe('orderActions', () => {
 
     it('BUG-032: idempotent hit fails cleanly when RP fetch fails', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing' },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing', customer_phone: '1234567890' },
         error: null,
       });
       rzpMocks.razorpayOrdersFetch.mockRejectedValueOnce(new Error('RP API down'));
@@ -539,7 +549,7 @@ describe('orderActions', () => {
 
     it('BUG-032: RP amount returned as number even when SDK hands back a string', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing' },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing', customer_phone: '1234567890' },
         error: null,
       });
       rzpMocks.razorpayOrdersFetch.mockResolvedValueOnce({ id: 'rzp_test_order_123', amount: '35000' });
@@ -552,7 +562,7 @@ describe('orderActions', () => {
 
     it('BUG-032: idempotent hit fails cleanly when RP amount is not a usable number', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing' },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing', customer_phone: '1234567890' },
         error: null,
       });
       rzpMocks.razorpayOrdersFetch.mockResolvedValueOnce({ id: 'rzp_test_order_123', amount: 'abc' });
@@ -563,7 +573,7 @@ describe('orderActions', () => {
 
     it('should return error when Razorpay API call fails', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: null },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: null, customer_phone: '1234567890' },
         error: null,
       });
       rzpMocks.razorpayOrdersCreate.mockRejectedValueOnce(new Error('Razorpay API down'));
@@ -573,9 +583,9 @@ describe('orderActions', () => {
       expect(result.error).toBe('Failed to generate payment link');
     });
 
-    it('should still succeed when DB trace update fails (RP order created)', async () => {
+    it('BUG-037: fails when the DB trace update fails (RP order created)', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: null },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: null, customer_phone: '1234567890' },
         error: null,
       });
       rzpMocks.razorpayOrdersCreate.mockResolvedValueOnce({ id: 'rzp_new_order_123' });
@@ -586,20 +596,19 @@ describe('orderActions', () => {
         .mockResolvedValueOnce({ error: { message: 'DB trace failed' } });
 
       const result = await generateRazorpayOrder('order-1');
-      expect(result.success).toBe(true);
-      expect(result.razorpayOrderId).toBe('rzp_new_order_123');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Failed to generate payment link');
     });
 
     it('should compute correct amount in paise', async () => {
-      mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 250.50, razorpay_order_id: null },
-        error: null,
-      });
+      mocks.mockSingle
+        .mockResolvedValueOnce({
+          data: { id: 'order-1', payment_status: 'pending', total_amount: 250.50, razorpay_order_id: null, customer_phone: '1234567890' },
+          error: null,
+        })
+        .mockResolvedValueOnce({ data: { razorpay_order_id: 'rzp_new_order' }, error: null });
       rzpMocks.razorpayOrdersCreate.mockResolvedValueOnce({ id: 'rzp_new_order' });
-      
-      mocks.mockEq
-        .mockReturnValueOnce(chain)
-        .mockResolvedValueOnce({ error: null });
+      mocks.mockEq.mockReturnValue(chain);
 
       const result = await generateRazorpayOrder('order-1');
       expect(result.success).toBe(true);
@@ -623,7 +632,7 @@ describe('orderActions', () => {
 
       try {
         mocks.mockSingle
-          .mockResolvedValueOnce({ data: { id: 'order-1', payment_status: 'pending' }, error: null })
+          .mockResolvedValueOnce({ data: { id: 'order-1', payment_status: 'pending', total_amount: 400 }, error: null })
           .mockResolvedValueOnce({ data: { id: 'order-1' }, error: null });
 
         const result = await verifyPaymentSignature(mockCallback);
@@ -688,7 +697,7 @@ describe('orderActions', () => {
 
       try {
         mocks.mockSingle
-          .mockResolvedValueOnce({ data: { id: 'order-normal', payment_status: 'pending' }, error: null })
+          .mockResolvedValueOnce({ data: { id: 'order-normal', payment_status: 'pending', total_amount: 400 }, error: null })
           .mockResolvedValueOnce({ data: { id: 'order-normal' }, error: null });
 
         const result = await verifyPaymentSignature(mockCallback);
@@ -703,13 +712,43 @@ describe('orderActions', () => {
       }
     });
 
+    it('HUNT-012: rejects when provider amount does not match the order total', async () => {
+      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
+      rzpMocks.validatePaymentVerification.mockReturnValue(true);
+      rzpMocks.razorpayPaymentsFetch.mockResolvedValueOnce({
+        id: 'pay_test_abc', status: 'captured', amount: 39000, amount_refunded: 0,
+      });
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400 },
+        error: null,
+      });
+
+      const result = await verifyPaymentSignature(mockCallback);
+      expect(result.success).toBe(false);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('HUNT-012: fails closed when the provider is unreachable', async () => {
+      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
+      rzpMocks.validatePaymentVerification.mockReturnValue(true);
+      rzpMocks.razorpayPaymentsFetch.mockRejectedValueOnce(new Error('provider down'));
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400 },
+        error: null,
+      });
+
+      const result = await verifyPaymentSignature(mockCallback);
+      expect(result.success).toBe(false);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
     it('should return success if DB update finds no pending row (race condition)', async () => {
       const ORIGINAL_E2E = process.env.E2E_MODE;
       process.env.E2E_MODE = 'true';
 
       try {
         mocks.mockSingle
-          .mockResolvedValueOnce({ data: { id: 'order-race', payment_status: 'pending' }, error: null })
+          .mockResolvedValueOnce({ data: { id: 'order-race', payment_status: 'pending', total_amount: 400 }, error: null })
           .mockResolvedValueOnce({ data: null, error: null });
 
         const result = await verifyPaymentSignature(mockCallback);
@@ -727,7 +766,7 @@ describe('orderActions', () => {
       try {
         mocks.mockSingle
           .mockResolvedValueOnce({
-            data: { id: 'order-1', payment_status: 'failed', order_status: 'cancelled', cancelled_by: 'auto' },
+            data: { id: 'order-1', payment_status: 'failed', order_status: 'cancelled', cancelled_by: 'auto', total_amount: 400 },
             error: null,
           })
           .mockResolvedValueOnce({ data: { id: 'order-1' }, error: null });
@@ -749,7 +788,7 @@ describe('orderActions', () => {
 
       try {
         mocks.mockSingle.mockResolvedValueOnce({
-          data: { id: 'order-1', payment_status: 'failed', order_status: 'cancelled', cancelled_by: 'auto' },
+          data: { id: 'order-1', payment_status: 'failed', order_status: 'cancelled', cancelled_by: 'auto', total_amount: 400 },
           error: null,
         });
 
@@ -761,7 +800,8 @@ describe('orderActions', () => {
         const mockReviveUpdate = vi.fn().mockReturnValue({ eq: mockReviveEq });
 
         const mockRefundIn = vi.fn().mockResolvedValue({ error: null });
-        const mockRefundEq = vi.fn().mockReturnValue({ in: mockRefundIn });
+        const mockRefundEq2 = vi.fn().mockReturnValue({ in: mockRefundIn });
+        const mockRefundEq = vi.fn().mockReturnValue({ eq: mockRefundEq2 });
         const mockRefundUpdate = vi.fn().mockReturnValue({ eq: mockRefundEq });
 
         const mockLookupSelect = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ single: mocks.mockSingle }) });
@@ -789,7 +829,7 @@ describe('orderActions', () => {
       try {
         mocks.mockSingle
           .mockResolvedValueOnce({
-            data: { id: 'order-1', payment_status: 'pending', order_status: 'cancelled', cancelled_by: 'owner' },
+            data: { id: 'order-1', payment_status: 'pending', order_status: 'cancelled', cancelled_by: 'owner', total_amount: 400 },
             error: null,
           })
           .mockResolvedValueOnce({ data: null, error: null });
@@ -900,7 +940,7 @@ describe('orderActions', () => {
   describe('Double-Payment / Double-Verification Idempotency', () => {
     it('generateRazorpayOrder returns same RP ID on duplicate calls', async () => {
       mocks.mockSingle.mockResolvedValue({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing' },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing', customer_phone: '1234567890' },
         error: null,
       });
 

@@ -1,0 +1,112 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const mocks = vi.hoisted(() => ({
+  mockFrom: vi.fn(),
+  mockPaymentsFetch: vi.fn(),
+}));
+
+vi.mock('@/lib/supabaseAdmin', () => ({
+  supabaseAdmin: { from: mocks.mockFrom },
+}));
+
+vi.mock('@/lib/razorpay', () => ({
+  razorpay: { payments: { fetch: mocks.mockPaymentsFetch } },
+}));
+
+import { GET } from '@/app/api/cron/reconcile-payments/route';
+
+function req(secret?: string) {
+  const headers = new Map<string, string>();
+  if (secret !== undefined) headers.set('x-cron-secret', secret);
+  return { headers } as unknown as NextRequest;
+}
+
+describe('cron reconcile-payments (HUNT-013)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.CRON_SECRET = 'cron_test_secret';
+  });
+
+  it('rejects without the cron secret', async () => {
+    const res = await GET(req('wrong'));
+    expect(res.status).toBe(401);
+  });
+
+  it('confirms a captured-but-not-paid order and reports the summary', async () => {
+    const order = {
+      id: 'o1',
+      payment_status: 'pending',
+      total_amount: 450,
+      razorpay_order_id: 'rzp_1',
+      razorpay_payment_id: 'pay_1',
+    };
+    const mockGte = vi.fn().mockResolvedValue({ data: [order], error: null });
+    const mockNot = vi.fn().mockReturnValue({ gte: mockGte });
+    const mockSelect = vi.fn().mockReturnValue({ not: mockNot });
+
+    const mockNeq = vi.fn().mockResolvedValue({ error: null, count: 1 });
+    const mockIn = vi.fn().mockReturnValue({ neq: mockNeq });
+    const mockEq = vi.fn().mockReturnValue({ in: mockIn });
+    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq });
+
+    mocks.mockFrom
+      .mockReturnValueOnce({ select: mockSelect })
+      .mockReturnValueOnce({ update: mockUpdate });
+    mocks.mockPaymentsFetch.mockResolvedValue({ id: 'pay_1', status: 'captured', amount: 45000 });
+
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.checked).toBe(1);
+    expect(body.confirmed).toBe(1);
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ payment_status: 'paid' }),
+      { count: 'exact' }
+    );
+  });
+
+  it('flags amount mismatch for review instead of paying', async () => {
+    const order = {
+      id: 'o2',
+      payment_status: 'pending',
+      total_amount: 450,
+      razorpay_order_id: 'rzp_2',
+      razorpay_payment_id: 'pay_2',
+    };
+    const mockGte = vi.fn().mockResolvedValue({ data: [order], error: null });
+    mocks.mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({ not: vi.fn().mockReturnValue({ gte: mockGte }) }),
+    });
+    const mockIn = vi.fn().mockResolvedValue({ error: null });
+    const mockEq = vi.fn().mockReturnValue({ in: mockIn });
+    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq });
+    mocks.mockFrom.mockReturnValueOnce({ update: mockUpdate });
+    mocks.mockPaymentsFetch.mockResolvedValue({ id: 'pay_2', status: 'captured', amount: 40000 });
+
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.flagged).toBe(1);
+    expect(mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' });
+  });
+
+  it('reports untraceable provider orders without crashing', async () => {
+    const order = {
+      id: 'o3',
+      payment_status: 'pending',
+      total_amount: 450,
+      razorpay_order_id: 'rzp_3',
+      razorpay_payment_id: null,
+    };
+    const mockGte = vi.fn().mockResolvedValue({ data: [order], error: null });
+    mocks.mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({ not: vi.fn().mockReturnValue({ gte: mockGte }) }),
+    });
+
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.untraceable).toEqual(['o3']);
+  });
+});

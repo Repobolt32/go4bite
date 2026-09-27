@@ -32,14 +32,14 @@ const VALID_PAYMENT_TRANSITIONS: Record<string, string[]> = {
   requires_refund: ['refund_processing', 'paid'],
   refund_processing: ['refunded', 'paid'],
   refunded: [],
+  failed: ['pending'],
 };
 
 // Phase 0 batch hygiene (batch_todo.md §9.5.2): when an admin cancel / soft-delete
 // hits a batched order pre-dispatch, the survivor keeps trip pricing for a trip
-// that no longer exists unless we restore it. Clears batch_id and restores the
-// full solo earning (dead miles included). batch_index is NOT referenced here —
-// the column lands with the Phase 1 migration and does not exist yet. Voids the
-// batches audit row; a harmless no-op while Phase 0 never writes one.
+// that no longer exists unless we restore it. Clears batch_id and batch_index
+// and restores the full solo earning (dead miles included). Voids the batches
+// audit row; a harmless no-op while Phase 0 never writes one.
 async function cleanupBatchSurvivors(batchId: string, excludedOrderId: string): Promise<void> {
   try {
     const { data: survivors } = await supabaseAdmin
@@ -52,7 +52,10 @@ async function cleanupBatchSurvivors(batchId: string, excludedOrderId: string): 
       for (const row of survivors) {
         const survivor = row as { id: string; distance_km: number | null; order_status: string | null };
         if (survivor.order_status === 'delivered' || survivor.order_status === 'cancelled') continue;
-        const updateData: { batch_id: null; rider_earning?: number } = { batch_id: null };
+        const updateData: { batch_id: null; batch_index: null; rider_earning?: number } = {
+          batch_id: null,
+          batch_index: null,
+        };
         if (typeof survivor.distance_km === 'number') {
           updateData.rider_earning = calculateRiderEarning(survivor.distance_km);
         }
@@ -83,7 +86,7 @@ export async function updateOrderStatus(
 
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('order_status, payment_status, batch_id')
+    .select('order_status, payment_status, payment_method, batch_id')
     .eq('id', orderId)
     .single();
 
@@ -101,39 +104,53 @@ export async function updateOrderStatus(
     return { success: false, error: `Cannot transition from '${currentStatus}' to '${status}'` };
   }
 
+  if (status === 'confirmed') {
+    const paymentMethod = (order as { payment_method?: string | null }).payment_method;
+    const isOnline = paymentMethod !== 'cod';
+    if (isOnline && order.payment_status !== 'paid') {
+      return { success: false, error: 'Cannot confirm online order until payment is paid' };
+    }
+  }
+
   const updateData: {
     order_status: string;
     cancelled_by?: string;
     cancel_reason?: string;
     rider_id?: string | null;
+    delivered_at?: string | null;
   } = { order_status: status };
 
   if (status === 'cancelled') {
     updateData.cancelled_by = 'admin';
     updateData.cancel_reason = reason || 'Cancelled by admin';
+    // HUNT-001: a cancelled order must never retain a delivery timestamp.
+    updateData.delivered_at = null;
   }
 
-  const { data: updatedRows, error } = await supabaseAdmin
+  // BUG-014 race: guard the write with the status we validated against so a
+  // concurrent rider/admin transition cannot slip through check-then-act.
+  const { data: updated, error } = await supabaseAdmin
     .from('orders')
     .update(updateData)
     .eq('id', orderId)
     .eq('order_status', currentStatus)
-    .select('id');
+    .select('id, payment_status')
+    .single();
 
-  if (error) {
+  if (error && error.code !== 'PGRST116') {
     logger.error('Failed to update order status:', error);
     return { success: false, error: error.message };
   }
 
-  if (!updatedRows || updatedRows.length === 0) {
-    return { success: false, error: 'Order status was changed by another user. Please refresh and try again.' };
+  if (!updated) {
+    return { success: false, error: 'Order status changed concurrently — please refresh.' };
   }
 
   if (status === 'cancelled' && (order as { batch_id?: string | null }).batch_id) {
     await cleanupBatchSurvivors((order as { batch_id: string }).batch_id, orderId);
   }
 
-  if (status === 'cancelled' && order.payment_status === 'paid') {
+  if (status === 'cancelled' && updated.payment_status === 'paid') {
     const refundRes = await initiateRefund(orderId);
     if (!refundRes.success) {
       logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
@@ -160,7 +177,7 @@ export async function updatePaymentStatus(orderId: string, status: string) {
 
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('payment_status')
+    .select('payment_status, payment_method')
     .eq('id', orderId)
     .single();
 
@@ -178,14 +195,29 @@ export async function updatePaymentStatus(orderId: string, status: string) {
     return { success: false, error: `Cannot transition payment from '${currentStatus}' to '${status}'` };
   }
 
-  const { error } = await supabaseAdmin
+  if (currentStatus === 'pending' && status === 'paid') {
+    const paymentMethod = (order as { payment_method?: string | null }).payment_method;
+    const isOnline = paymentMethod !== 'cod';
+    if (isOnline) {
+      return { success: false, error: 'Use verified provider webhook/capture flow to mark online payment as paid' };
+    }
+  }
+
+  const { data: updated, error } = await supabaseAdmin
     .from('orders')
     .update({ payment_status: status })
-    .eq('id', orderId);
+    .eq('id', orderId)
+    .eq('payment_status', currentStatus)
+    .select('id')
+    .single();
 
-  if (error) {
+  if (error && error.code !== 'PGRST116') {
     logger.error('Failed to update payment status:', error);
     return { success: false, error: error.message };
+  }
+
+  if (!updated) {
+    return { success: false, error: 'Payment status changed concurrently — please refresh.' };
   }
 
   revalidatePath('/admin/orders');
@@ -257,7 +289,7 @@ export async function updateItemPrice(id: string, price: number) {
 
   if (!isValidMenuItemId(id)) return { success: false, error: 'Invalid menu item ID' };
 
-  if (typeof price !== 'number' || isNaN(price) || price <= 0) {
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) {
     return { success: false, error: 'Price must be a valid number greater than zero.' };
   }
 
@@ -287,7 +319,7 @@ export async function addMenuItem(item: {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
-  if (typeof item.price !== 'number' || isNaN(item.price) || item.price <= 0) {
+  if (typeof item.price !== 'number' || !Number.isFinite(item.price) || item.price <= 0) {
     return { success: false, error: 'Price must be a valid number greater than zero.' };
   }
 
@@ -322,7 +354,7 @@ export async function updateMenuItem(id: string, updates: {
 
   if (!isValidMenuItemId(id)) return { success: false, error: 'Invalid menu item ID' };
 
-  if (updates.price !== undefined && (typeof updates.price !== 'number' || isNaN(updates.price) || updates.price <= 0)) {
+  if (updates.price !== undefined && (typeof updates.price !== 'number' || !Number.isFinite(updates.price) || updates.price <= 0)) {
     return { success: false, error: 'Price must be a valid number greater than zero.' };
   }
 

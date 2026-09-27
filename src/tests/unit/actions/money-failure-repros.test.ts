@@ -139,6 +139,7 @@ beforeEach(() => {
   sigVerify.validate.mockReturnValue(true);
   razorpayPkg.validateWebhookSignature.mockReturnValue(true);
   razorpayPkg.fetch.mockReset();
+  razorpayPkg.fetch.mockResolvedValue({ id: 'pay_mock', status: 'captured', amount: 45000, amount_refunded: 0 });
   razorpayPkg.refund.mockReset();
   process.env.RAZORPAY_KEY_SECRET = 'test_secret';
   process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test';
@@ -151,6 +152,7 @@ describe('3.5 refund flag must persist razorpay_payment_id', () => {
       payment_status: 'failed',
       order_status: 'cancelled',
       cancelled_by: 'auto',
+      total_amount: 450,
     });
     // Revive refused (row already refunded/processed) -> must fall back to flag.
     const reviveCaptured: Record<string, unknown>[] = [];
@@ -179,6 +181,7 @@ describe('3.5 refund flag must persist razorpay_payment_id', () => {
       payment_status: 'failed',
       order_status: 'cancelled',
       cancelled_by: 'auto',
+      total_amount: 450,
     });
     const reviveCaptured: Record<string, unknown>[] = [];
     const revive = updateCapturing(reviveCaptured, { data: null, error: null });
@@ -212,6 +215,7 @@ describe('5.2 auto-cancel racing payment completion', () => {
       payment_status: 'pending',
       order_status: 'created',
       cancelled_by: null,
+      total_amount: 450,
     });
     const paidCaptured: Record<string, unknown>[] = [];
     const paid = updateCapturing(paidCaptured, { data: null, error: null });
@@ -221,6 +225,7 @@ describe('5.2 auto-cancel racing payment completion', () => {
       payment_status: 'pending',
       order_status: 'cancelled',
       cancelled_by: 'auto',
+      total_amount: 450,
     });
     const flagCaptured: Record<string, unknown>[] = [];
     const flag = updateCapturing(flagCaptured, { error: null });
@@ -249,6 +254,7 @@ describe('5.2 auto-cancel racing payment completion', () => {
       payment_status: 'failed',
       order_status: 'cancelled',
       cancelled_by: 'auto',
+      total_amount: 450,
     });
     const reviveCaptured: Record<string, unknown>[] = [];
     const revive = updateCapturing(reviveCaptured, { data: { id: 'order-1' }, error: null });
@@ -281,7 +287,7 @@ describe('4.2 owner cancels a paid order', () => {
       batch_id: null,
     });
     const updateCaptured: Record<string, unknown>[] = [];
-    const upd = updateCapturing(updateCaptured, { data: [{ id: VALID_UUID }], error: null });
+    const upd = updateCapturing(updateCaptured, { data: { id: VALID_UUID, payment_status: 'pending' }, error: null });
     db.from.mockReturnValueOnce({ select: lookup.select }).mockReturnValueOnce({ update: upd.update });
 
     const updateWithReason = updateOrderStatus as unknown as (

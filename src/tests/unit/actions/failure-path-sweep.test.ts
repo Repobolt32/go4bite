@@ -175,6 +175,8 @@ beforeEach(() => {
   eqCalls.length = 0;
   db.from.mockReset();
   db.rpc.mockReset();
+  razorpayPkg.fetch.mockReset();
+  razorpayPkg.fetch.mockResolvedValue({ id: 'pay_mock', status: 'captured', amount: 45000, amount_refunded: 0 });
   db.from.mockImplementation((table: string) => tableChain(table));
   db.rpc.mockImplementation((_fn: string, args: { p_order: Row }) => {
     rpcNextId += 1;
@@ -336,6 +338,7 @@ describe('5.1 auto-cancel timer vs slow customer', () => {
       payment_status: 'pending',
       order_status: 'cancelled',
       cancelled_by: 'auto',
+      total_amount: 450,
     };
     let flagPayload: Row | null = null;
     // revive refused (owner processed) -> flag path: first update returns null, flag update captures.
@@ -363,7 +366,9 @@ describe('5.1 auto-cancel timer vs slow customer', () => {
           flagPayload = payload;
           return {
             eq: vi.fn().mockReturnValue({
-              in: vi.fn().mockResolvedValue({ error: null }),
+              eq: vi.fn().mockReturnValue({
+                in: vi.fn().mockResolvedValue({ error: null }),
+              }),
             }),
           };
         });

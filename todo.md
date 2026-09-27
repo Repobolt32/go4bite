@@ -68,27 +68,37 @@ Owner taps Settle only after handing cash. Rider sees persistent banner + confir
 
 ---
 
-# TODO — Order Quota + Plans (issue log; NOTHING implemented yet)
+# TODO — Order Quota + Plans (pricing FINAL; NOTHING implemented yet)
 
-Date: 2026-09-27. Added per owner instruction — this repo (single-resto template) currently has **no order limit and no plan tiers**. Pricing/plan work happens HERE, not in goodrest-claude (that repo stays single-resto).
+Date: 2026-09-27. **Pricing finalized same day — supersedes earlier Founding/Scale/₹1.50 draft.** This repo (single-resto template) currently has **no order limit and no plan tiers**. Plan/quota work happens HERE, not in goodrest-claude (that repo stays single-resto). Full pricing + landing-page copy + quiz logic: `E:\desktop\landing-page-restoloop\todo.md`.
 
-## Decided pricing (owner-signed, 2026-09-27)
+## Final pricing (owner-signed, 2026-09-27)
 
-Sales script = **3 numbers only**: 7 days free (with live menu setup) → ₹999/month → cancel anytime. Never quote ₹5k/₹6k on a cold call; upgrades happen organically via overage.
+Sales script = **3 numbers only**: 7 days free (with live menu setup) → ₹999/month → cancel anytime. Never quote ₹6,999 on a cold call — hear their order count first; upgrades happen organically via credits.
 
 | Plan | Price/mo | Included orders | Overage | Who |
 |---|---|---|---|---|
-| Founding (first 10, grandfathered forever) | ₹999 (+ ₹999 setup, waived if menu ≤24h) | 300 | ₹1.50/order | cold-call close, 10/day Rapido guy |
-| Starter (after founding) | ₹1,499 | 500 | ₹1.50/order | standard |
-| Scale (add when first whale hesitates) | ₹5,999 | 5,000 | ₹1.50/order | 5,000-order resto |
+| Starter | ₹999 | 250 | ₹2.50/order | new & small restaurants |
+| Growth ⭐ Most Popular | ₹2,999 | 1,000 | ₹2.50/order | busy, growing restaurants |
+| Pro | ₹6,999 | Unlimited (fair use 10,000/mo) | — | high-volume restaurants |
+| Enterprise | Let's Talk | Custom | Custom | multi-outlet chains |
 
-Economics backing it (verified): maps cost ₹0.50/order (DRIVE, list rate, no free tier), fixed platform ≈ ₹3,925/mo static (Vercel Pro + Supabase Pro + domain). Every tier ≥2× cost at every volume; marginal order ₹1.50 in vs ₹0.50 out.
+Internal upgrade thresholds (never on landing page): Starter→Growth ~1,000 orders/mo, Growth→Pro ~2,600 orders/mo — past these the next plan is cheaper than credits (₹1.50 overage failed this test; ₹2.50 fixes it).
+
+Economics backing it (verified): maps cost ₹0.50/order (DRIVE, list rate, no free tier), fixed platform ≈ ₹3,925/mo static (Vercel Pro + Supabase Pro + domain). Every tier ≥2× cost at plan volume; credit margin = ₹2.50 in vs ₹0.50 out = +₹2.00/order.
+
+## Credit system — ₹2.50/order (full spec: landing-page-restoloop/credit-system.md)
+- Never block/throttle orders at quota — credit is a billing event only
+- Billed in arrears: next month's manual UPI statement = extra orders × ₹2.50; no prepaid packs, no slabs, no caps on Starter/Growth
+- Mid-month upgrade → credits stop accruing from that point
+- Pro >10,000 orders/mo → Let's Talk handoff (fair-use line; never auto-block)
+- Customer copy: "Extra orders at just ₹2.50 each — you are never blocked, ever." Never: "overage", "credit purchase", "you must upgrade"
 
 ## Hard constraints (from owner + prior decisions)
 - [ ] **Never block orders at quota** — overage is a billing event, never a checkout failure (orders must always go through)
 - [ ] **Manual UPI collection only** — no Razorpay subscription/webhooks for SaaS fee (decided: customer money → resto's own Razorpay; SaaS fee is separate manual UPI)
 - [ ] License gate (`src/lib/license.ts`) currently checks expiry only — plan enforcement layers in WITHOUT breaking existing licenses (no `LicenseLock.tsx` regressions)
-- [ ] Do NOT build yet (do-not-build-yet list): self-serve checkout, auto-proration, plan downgrade flows — add when demand shows
+- [ ] Do NOT build yet (do-not-build-yet list): self-serve checkout, auto-proration, plan downgrade flows, prepaid credit packs — add when demand shows
 
 ## Issues / tasks
 
@@ -100,11 +110,11 @@ Economics backing it (verified): maps cost ₹0.50/order (DRIVE, list rate, no f
 ### 2. Plan field — where quota lives
 - [ ] Add plan to license payload (`license.ts`): `plan_id`, `included_orders`, `overage_rate`, `price_locked` (founding grandfather flag)
 - [ ] Keep backward compat: existing licenses without plan = treat as unlimited/legacy (do not lock out current client)
-- [ ] Plan catalog as static config (no DB table needed for 3 plans; single-resto template)
+- [ ] Plan catalog as static config (no DB table needed for 4 entries: Starter/Growth/Pro/Enterprise; single-resto template)
 
 ### 3. Owner UI — visible meter (transparency = the whole point)
-- [ ] Dashboard banner: "X / 300 orders this month" — plain, no upsell nag
-- [ ] Overage state: "312 orders — 12 over plan (₹18)" — informational only
+- [ ] Dashboard banner: "X / 250 orders this month" — plain, no upsell nag (per plan: 250 / 1,000 / unlimited)
+- [ ] Overage state: "312 orders — 62 over plan (₹155)" — informational only
 - [ ] Settings/plan page: current plan, included orders, price, grandfather note if `price_locked`
 - [ ] Owner can see billing month progress (day + orders) — builds trust for manual UPI renewal
 
@@ -114,7 +124,7 @@ Economics backing it (verified): maps cost ₹0.50/order (DRIVE, list rate, no f
 - [ ] Plan change = swap license payload on central Supabase row (manual, owner-side — no self-serve flow)
 
 ### 5. Billing statement (for manual UPI)
-- [ ] Generate month summary: base plan price + overage orders × ₹1.50 = total due
+- [ ] Generate month summary: base plan price + extra orders × ₹2.50 = total due
 - [ ] Admin/owner copy — keep it a simple read view, no PDF/invoicing engine (do-not-build-yet)
 
 ### 6. Tests + verify

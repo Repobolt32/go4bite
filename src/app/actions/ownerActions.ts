@@ -1081,7 +1081,14 @@ const REQUIRES_REFUND_GRACE_MINUTES = 30;
 export async function recoverStuckRefunds(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number }> {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
+  return runRefundRecovery();
+}
 
+/**
+ * HUNT-015a: session-free core so a secret-guarded cron route
+ * (`/api/cron/recover-refunds`) can sweep production without an admin cookie.
+ */
+export async function runRefundRecovery(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number }> {
   const { data: stuckOrders, error: fetchError } = await supabaseAdmin
     .from('orders')
     .select('id, razorpay_payment_id, total_amount')
@@ -1122,12 +1129,11 @@ export async function recoverStuckRefunds(): Promise<{ success: boolean; error?:
           .eq('id', order.id);
         reverted++;
       }
-    } catch {
-      await supabaseAdmin
-        .from('orders')
-        .update({ payment_status: 'paid' })
-        .eq('id', order.id);
-      reverted++;
+    } catch (err) {
+      // HUNT-014: provider unreachable is NOT proof of no-refund. Keep
+      // refund_processing so the next sweep retries — never revert to paid,
+      // which would silently drop a refund that may already exist.
+      logger.error(`[recoverStuckRefunds] Provider fetch failed for order ${order.id} — keeping refund_processing:`, err);
     }
   }
 
@@ -1408,4 +1414,3 @@ export async function getRiderInfoById(riderId: string): Promise<{ name: string;
   if (error || !data) return null;
   return { name: data.name || '', phone: data.phone || '', is_online: data.is_online ?? null };
 }
-
