@@ -21,6 +21,8 @@ describe('cron recover-refunds (HUNT-015a)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.CRON_SECRET = 'cron_test_secret';
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_unit';
+    process.env.RAZORPAY_KEY_SECRET = 'test_secret';
   });
 
   it('rejects without the cron secret', async () => {
@@ -45,9 +47,35 @@ describe('cron recover-refunds (HUNT-015a)', () => {
     expect(body.autoRefunded).toBe(1);
   });
 
-  it('returns 500 when the sweep fails', async () => {
+  it('returns 500 when the sweep fails with an unexpected error', async () => {
     mocks.runRefundRecovery.mockResolvedValue({ success: false, error: 'boom' });
     const res = await GET(req('cron_test_secret'));
     expect(res.status).toBe(500);
+  });
+
+  it('returns 200 with skipped: razorpay-not-configured when RAZORPAY_KEY_ID is missing', async () => {
+    delete process.env.RAZORPAY_KEY_ID;
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ ok: true, skipped: 'razorpay-not-configured' });
+    expect(mocks.runRefundRecovery).not.toHaveBeenCalled();
+  });
+
+  it('returns 200 with skipped: razorpay-not-configured when RAZORPAY_KEY_SECRET is missing', async () => {
+    delete process.env.RAZORPAY_KEY_SECRET;
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ ok: true, skipped: 'razorpay-not-configured' });
+    expect(mocks.runRefundRecovery).not.toHaveBeenCalled();
+  });
+
+  it('returns 200 with skipped: razorpay-not-configured when runRefundRecovery returns Payment provider is not configured', async () => {
+    mocks.runRefundRecovery.mockResolvedValue({ success: false, error: 'Payment provider is not configured' });
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ ok: true, skipped: 'razorpay-not-configured' });
   });
 });

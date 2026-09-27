@@ -9,6 +9,21 @@ function authorized(req: NextRequest): boolean {
   return req.headers.get('x-cron-secret') === expected;
 }
 
+type RazorpayClient = typeof import('@/lib/razorpay')['razorpay'];
+
+async function loadRazorpay(): Promise<RazorpayClient | null> {
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    return null;
+  }
+  try {
+    const mod = await import('@/lib/razorpay');
+    return mod.razorpay;
+  } catch (err) {
+    logger.error('[cron/reconcile-payments] Razorpay is not configured:', err);
+    return null;
+  }
+}
+
 /**
  * HUNT-013: orphan/divergence reconciliation. Compares recently-touched orders
  * carrying a provider order id against provider truth and repairs:
@@ -19,8 +34,13 @@ export async function GET(req: NextRequest) {
   if (!authorized(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  const razorpay = await loadRazorpay();
+  if (!razorpay) {
+    return NextResponse.json({ ok: true, skipped: 'razorpay-not-configured' });
+  }
+
   try {
-    const { razorpay } = await import('@/lib/razorpay');
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data: orders, error } = await supabaseAdmin
       .from('orders')

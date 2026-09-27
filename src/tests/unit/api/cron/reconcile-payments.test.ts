@@ -26,6 +26,8 @@ describe('cron reconcile-payments (HUNT-013)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.CRON_SECRET = 'cron_test_secret';
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_unit';
+    process.env.RAZORPAY_KEY_SECRET = 'test_secret';
   });
 
   it('rejects without the cron secret', async () => {
@@ -108,5 +110,23 @@ describe('cron reconcile-payments (HUNT-013)', () => {
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.untraceable).toEqual(['o3']);
+  });
+
+  it('returns 200 with skipped: razorpay-not-configured when RAZORPAY_KEY_ID is missing', async () => {
+    delete process.env.RAZORPAY_KEY_ID;
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ ok: true, skipped: 'razorpay-not-configured' });
+    expect(mocks.mockFrom).not.toHaveBeenCalled();
+  });
+
+  it('returns 200 with skipped: razorpay-not-configured when RAZORPAY_KEY_SECRET is missing', async () => {
+    delete process.env.RAZORPAY_KEY_SECRET;
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ ok: true, skipped: 'razorpay-not-configured' });
+    expect(mocks.mockFrom).not.toHaveBeenCalled();
   });
 });
