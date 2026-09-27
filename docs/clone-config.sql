@@ -17,7 +17,10 @@ UPDATE public.app_settings
 SET delivery_enabled = true, max_delivery_radius = <RADIUS_KM>, updated_at = now()
 WHERE id = 'global';
 
--- 3. License row for this clone (restaurant_id must match NEXT_PUBLIC_RESTO_ID).
+-- 3. Local restaurant row for this clone (restaurant_id must match NEXT_PUBLIC_RESTO_ID).
+-- IMPORTANT: src/lib/license.ts reads from the CENTRAL license database (NEXT_PUBLIC_LICENSE_URL).
+-- This insert establishes the local clone record for foreign-key consistency and local reference.
+-- You MUST ALSO register this restaurant on the CENTRAL license DB (see docs/DEPLOY-CHECKLIST.md).
 INSERT INTO public.restaurants (id, name, restaurant_id, active, plan_expiry)
 VALUES (gen_random_uuid(), '<RESTO_NAME>', '<RESTO_ID>', true, '<PLAN_EXPIRY_YYYY-MM-DD>')
 ON CONFLICT DO NOTHING;
@@ -27,6 +30,12 @@ UPDATE public.restaurant_settings
 SET online_status = true, prep_time_minutes = 20, auto_reject_minutes = 5
 WHERE id = 1;
 
--- 5. Verify.
+-- 5. Initial Menu Seed (Fresh Clones).
+-- If running local dev / CLI, 'supabase db reset' automatically executes supabase/seed.sql.
+-- For a hosted clone DB, paste and run supabase/seed.sql in the Supabase SQL editor
+-- to populate starter generic categories and items without brand-specific data.
+
+-- 6. Verify.
 SELECT id, resto_lat, resto_lng FROM public.app_settings WHERE id = '1';
 SELECT restaurant_id, name, active, plan_expiry FROM public.restaurants WHERE restaurant_id = '<RESTO_ID>';
+
