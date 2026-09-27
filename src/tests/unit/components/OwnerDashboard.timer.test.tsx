@@ -38,6 +38,10 @@ vi.mock('@/app/actions/ownerActions', () => ({
   getOrdersForOwner: mocks.mockGetOrdersForOwner,
 }));
 
+vi.mock('@/app/actions/usageActions', () => ({
+  getMonthlyUsage: vi.fn().mockResolvedValue({ success: false }),
+}));
+
 import OwnerDashboardClient from '@/components/owner/OwnerDashboardClient';
 import type { OrderRow } from '@/types/orders';
 

@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import OrderCard from './OrderCard';
 import OnlineToggle from './OnlineToggle';
 import RiderPayoutsPanel from './RiderPayoutsPanel';
+import PlanUsageBanner from './PlanUsageBanner';
 
 export default function OwnerDashboardClient({
   initialOrders,
@@ -214,6 +215,9 @@ export default function OwnerDashboardClient({
         </div>
         <OnlineToggle online={online} loading={toggleLoading} onChange={handleToggleOnline} />
       </div>
+
+      {/* Plan usage meter — advisory; renders nothing if usage is unavailable */}
+      <PlanUsageBanner />
 
       {/* Confirmed Orders (Bell Ringing) */}
       {confirmedOrders.length > 0 && (
