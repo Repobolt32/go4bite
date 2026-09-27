@@ -410,7 +410,7 @@ export default function RiderManagementClient({ initialRiders }: RiderManagement
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. +919876543210"
+                      placeholder="e.g. 9876543210"
                       className="w-full bg-slate-50 border border-slate-100 rounded-2xl p-4 text-slate-900 placeholder:text-slate-300 focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none text-sm font-semibold"
                       value={addForm.phone}
                       onChange={(e) => setAddForm({ ...addForm, phone: e.target.value })}

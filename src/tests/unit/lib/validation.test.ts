@@ -167,7 +167,7 @@ describe('HUNT-H01: isValidPhone', () => {
     expect(isValidPhone('12345')).toBe(false);
     expect(isValidPhone('98765432101')).toBe(false);
     expect(isValidPhone('abcdefghij')).toBe(false);
-    expect(isValidPhone('+919876543210')).toBe(false);
+    expect(isValidPhone('+919999988888')).toBe(false);
     expect(isValidPhone('')).toBe(false);
     expect(isValidPhone(null as unknown as string)).toBe(false);
   });
