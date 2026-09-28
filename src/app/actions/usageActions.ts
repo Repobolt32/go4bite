@@ -58,6 +58,11 @@ export async function getMonthlyUsage(): Promise<{
     }
 
     const plan = resolvePlan(info.planId);
+    if (!plan && info.includedOrders === null) {
+      logger.warn(
+        '[usage] License row has no plan columns (legacy) — running unlimited. Run the plan-columns backfill for this clone (S16).'
+      );
+    }
     const includedOrders = info.includedOrders ?? plan?.includedOrders ?? null;
     const { overageOrders, chargeINR } = computeOverage(count, includedOrders, info.overageRateINR);
     const { day, daysInMonth } = getIstDayOfMonth();
@@ -68,7 +73,7 @@ export async function getMonthlyUsage(): Promise<{
         ordersUsed: count,
         planId: info.planId,
         planName: plan?.name ?? 'Legacy',
-        priceINR: plan?.priceINR ?? null,
+        priceINR: info.priceINR ?? plan?.priceINR ?? null,
         includedOrders,
         unlimited: includedOrders === null,
         overageOrders,

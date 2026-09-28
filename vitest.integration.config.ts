@@ -13,6 +13,7 @@ export default defineConfig({
     include: ['src/tests/integration/**/*'],
     exclude: [
       ...configDefaults.exclude,
+      '**/*-helpers.ts',
       '**/src/tests/e2e/**',
       '**/src/tests/unit/**',
       'tests/**',

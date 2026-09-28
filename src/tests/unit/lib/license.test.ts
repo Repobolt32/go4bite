@@ -112,8 +112,25 @@ describe('license', () => {
       includedOrders: 250,
       overageRateINR: 2.5,
       priceLocked: true,
+      priceINR: null,
       planExpiry: '2027-03-31',
     });
+  });
+
+  it('getLicensePlanInfo surfaces the stored locked price (S12)', async () => {
+    mockRow({
+      plan_expiry: '2027-03-31',
+      active: true,
+      plan_id: 'starter',
+      included_orders: 250,
+      overage_rate: 2.5,
+      price_locked: true,
+      locked_price_inr: 1499,
+    });
+    const { getLicensePlanInfo } = await import('@/lib/license');
+    const info = await getLicensePlanInfo();
+    expect(info?.priceLocked).toBe(true);
+    expect(info?.priceINR).toBe(1499);
   });
 
   it('getLicensePlanInfo treats legacy rows (no plan fields) as unlimited', async () => {
@@ -221,6 +238,22 @@ describe('license', () => {
       const output = errSpy.mock.calls.flat().join(' ');
       expect(output).toContain('[license][ALERT]');
       expect(output).toContain('fail_open');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('resetLicenseCache re-arms transition alerts (test hook)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { checkLicense, resetLicenseCache } = await import('@/lib/license');
+      mockRow(null);
+      await checkLicense();
+      await checkLicense();
+      expect(errSpy.mock.calls.filter((c) => c.join(' ').includes('[license][ALERT]'))).toHaveLength(1);
+      resetLicenseCache();
+      await checkLicense();
+      expect(errSpy.mock.calls.filter((c) => c.join(' ').includes('[license][ALERT]'))).toHaveLength(2);
     } finally {
       errSpy.mockRestore();
     }

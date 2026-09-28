@@ -39,7 +39,9 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts",
     ".next-keyless/types/**/*.ts",
-    ".next-keyless/dev/types/**/*.ts"
+    ".next-keyless/dev/types/**/*.ts",
+    ".next-drill/types/**/*.ts",
+    ".next-drill/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

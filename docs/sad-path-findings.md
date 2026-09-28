@@ -109,3 +109,83 @@ inside the probe process only; `.env` untouched.
 Verified after probes: `test-drill-resto` = `active=true`, `plan_expiry=2026-09-29`,
 `plan_id=starter`, `included_orders=1`, `overage_rate=2.5`, `price_locked=false`
 (read back with service role after C2; probes' `afterAll` re-seeded active+tomorrow).
+
+---
+
+# Phase 2–4 execution report
+
+## 8. Phase 2 — fixes landed (commit `96766c7`)
+
+Every fix shipped TDD: the new test was watched fail first, then pass.
+
+| ID | Fix | Files | Covering tests |
+|----|-----|-------|----------------|
+| B1 | `getLicenseState()` never caches `locked`; a renewal is effective immediately without a cache reset | `src/lib/license.ts` | unit: locked-cache bypass, active-still-cached; integration S3 |
+| B2 | Login refuses only `locked`; grace owners get in (customers can already order during grace) | `src/app/actions/authActions.ts` | unit: allows login during grace, still blocks when locked; integration S2; Playwright grace spec |
+| S13 | Expiry parsed as IST end-of-day: new `parsePlanExpiryMs()` → `...T23:59:59+05:30`, matching `plans.ts` | `src/lib/license.ts` | unit IST parse; integration S13 ISO assert |
+| A1/B3 | `alertLicenseTransition()` emits one structured `[license][ALERT] ...` line per transition into `locked`/`fail_open`; healthy state re-arms, relapse re-alerts. Seam for a webhook; no external service yet | `src/lib/license.ts` (called from `fetchLicenseRow`) | unit: alert on locked / fail_open, dedup, relapse, reset re-arms; integration S4, S5 |
+| S12 | `LicensePlanInfo.priceINR` honors `row.locked_price_inr` when the central column exists, else code constants. **Central DB still lacks the column → owner action item (§5)** | `src/lib/license.ts`, `src/app/actions/usageActions.ts` | unit stored-price/fallback; integration S12 |
+| S16 | Legacy clone (no plan columns) logs `[usage] ... running unlimited ... backfill` | `src/app/actions/usageActions.ts` | unit warn spy; integration S16 |
+
+Note: §4 named the helper `alertLicenseEvent()`; the shipped export is
+`alertLicenseTransition()` (same behavior).
+
+## 9. Phase 3 — regression suites
+
+**Integration** — `npm run test:license` (new script in `package.json`;
+`vitest.integration.config.ts` excludes `**/*-helpers.ts` so fixtures aren't
+collected as suites): **4 files / 31 tests green** — drill 3, usage-credit 5,
+`license.happy-path.test.ts` H1–H6, `license.sad-path.test.ts` S1–S17, shared
+fixtures in `license-helpers.ts`. All suites exercise the real license layer
+against the real central DB, with state flips on `test-drill-resto` only.
+
+**Playwright** — **3 specs / 4 tests green** against a dedicated dev server on
+`:3002` seeded with `test-drill-resto` (`playwright.config.ts` third webServer,
+`NEXT_DIST_DIR=.next-drill` — the real row is never touched):
+
+- `src/tests/e2e/login-during-grace.spec.ts` — seeded grace expiry, real owner
+  login reaches the dashboard.
+- `src/tests/e2e/checkout-blocked-order.spec.ts` — `locked` renders `LicenseLock`
+  ("temporarily unavailable / ordering service is paused") on `/` and `/checkout`.
+  A live active→locked flip cannot be E2E'd: active is cached for 6 h, so the
+  specs seed `locked` directly.
+- `src/tests/e2e/admin-plan-page.spec.ts` — plan card (Starter, ₹999 / month,
+  1 orders included), usage card, statement card (Plan — ₹999, × ₹2.50).
+
+Command: `npx playwright test src/tests/e2e/login-during-grace.spec.ts
+src/tests/e2e/checkout-blocked-order.spec.ts src/tests/e2e/admin-plan-page.spec.ts`
+
+## 10. Phase 4 — clone provisioning check
+
+`scripts/check-clone-license.mjs` (same shape as `verify-clone-names.mjs`;
+loads `.env.local` then `.env`) **fails** (exit 1) when: the central row is
+missing (B3), `active !== true`, `plan_expiry` is NULL/unparseable (S6/S7
+free-forever loophole), or `plan_id` is missing (S16). It **warns** on a past
+expiry and NULL `included_orders`, and prints the full row.
+
+Verified both paths live:
+
+- `node scripts/check-clone-license.mjs` on the real clone → exit 0
+  (`active=true plan_expiry=2026-10-15 plan_id=starter included_orders=250`).
+- `NEXT_PUBLIC_RESTO_ID=no-such-resto-id node scripts/check-clone-license.mjs`
+  → exit 1 with the B3 message.
+
+## 11. Final verification (2026-09-28, `fix/known-bugs-round-2`)
+
+- [x] `npm run test` — 106 files, 1295 passed / 12 skipped
+- [x] `npm run test:license` — 4 files / 31 passed
+- [x] `npm run lint` — exit 0, 0 errors / 23 warnings (baseline)
+      (`.next-drill/**` added to `globalIgnores`; without it the build output
+      added ~12k problems)
+- [x] `npm run build` — passes
+- [x] Playwright license specs — 4 passed
+- [x] `node scripts/check-clone-license.mjs` — exit 0 on the real clone
+- [x] Drill row restored — `test-drill-resto`: active=true, expiry=2026-09-29,
+      starter, 1, 2.5, price_locked=false
+- [x] Real row untouched — `go4bite`: active=true, expiry=2026-10-15, starter,
+      250, 2.5, price_locked=false
+
+**Still open (owner action, not code-fixable here):** central DB needs a
+stored-price column (`locked_price_inr`) for S12 to honor locked prices;
+plan-columns backfill for clones without them (S16); overage collection remains
+display-only; `LICENSE_FAIL_MODE=closed` remains a documented footgun (S14).

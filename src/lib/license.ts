@@ -27,6 +27,7 @@ interface LicenseRow {
   included_orders?: number | null;
   overage_rate?: number | null;
   price_locked?: boolean | null;
+  locked_price_inr?: number | null;
 }
 
 /**
@@ -131,6 +132,7 @@ export async function getLicenseState(): Promise<LicenseState> {
 /** Test/reset hook. */
 export function resetLicenseCache(): void {
   cache = null;
+  lastAlertedState = null;
 }
 
 const DEFAULT_OVERAGE_RATE = 2.5;
@@ -141,6 +143,12 @@ export interface LicensePlanInfo {
   includedOrders: number | null;
   overageRateINR: number;
   priceLocked: boolean;
+  /**
+   * Stored locked price from the central row (`locked_price_inr`), when the
+   * clone has run the column migration. null = not stored → callers fall
+   * back to code plan constants (best effort). See S12.
+   */
+  priceINR: number | null;
   planExpiry: string | null;
 }
 
@@ -158,6 +166,7 @@ export async function getLicensePlanInfo(): Promise<LicensePlanInfo | null> {
     includedOrders: typeof row?.included_orders === 'number' ? row.included_orders : null,
     overageRateINR: typeof row?.overage_rate === 'number' ? row.overage_rate : DEFAULT_OVERAGE_RATE,
     priceLocked: row?.price_locked === true,
+    priceINR: typeof row?.locked_price_inr === 'number' ? row.locked_price_inr : null,
     planExpiry: row?.plan_expiry ?? null,
   };
 }

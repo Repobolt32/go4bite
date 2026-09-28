@@ -92,6 +92,42 @@ describe('getMonthlyUsage', () => {
     expect(res.data).toMatchObject({ ordersUsed: 312, overageOrders: 62, overageChargeINR: 155 });
   });
 
+  it('statement honors the stored locked price when present (S12)', async () => {
+    mocks.getLicensePlanInfo.mockResolvedValue({
+      ...starterInfo,
+      priceLocked: true,
+      priceINR: 1499,
+    });
+    const res = await getMonthlyUsage();
+    expect(res.success).toBe(true);
+    expect(res.data?.priceINR).toBe(1499);
+    expect(res.data?.priceLocked).toBe(true);
+  });
+
+  it('statement falls back to the code plan price when locked with no stored price (S12)', async () => {
+    mocks.getLicensePlanInfo.mockResolvedValue({
+      ...starterInfo,
+      priceLocked: true,
+      priceINR: null,
+    });
+    const res = await getMonthlyUsage();
+    expect(res.data?.priceINR).toBe(999);
+  });
+
+  it('warns when the license row has no plan columns (S16 legacy)', async () => {
+    mocks.getLicensePlanInfo.mockResolvedValue({
+      state: 'active',
+      planId: null,
+      includedOrders: null,
+      overageRateINR: 2.5,
+      priceLocked: false,
+      priceINR: null,
+      planExpiry: null,
+    });
+    await getMonthlyUsage();
+    expect(mocks.loggerWarn).toHaveBeenCalledWith(expect.stringContaining('legacy'));
+  });
+
   it('legacy license (no plan fields) = unlimited', async () => {
     mocks.getLicensePlanInfo.mockResolvedValue({
       state: 'active',
