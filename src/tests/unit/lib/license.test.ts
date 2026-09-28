@@ -141,4 +141,88 @@ describe('license', () => {
     expect(info?.planId).toBeNull();
     expect(info?.priceLocked).toBe(false);
   });
+
+  it('parses plan_expiry as IST end-of-day, not server-local midnight (S13)', async () => {
+    const { parsePlanExpiryMs } = await import('@/lib/license');
+    expect(new Date(parsePlanExpiryMs('2026-09-28')).toISOString()).toBe('2026-09-28T18:29:59.000Z');
+  });
+
+  it('getLicenseState does not serve a stale locked state after renewal (B1)', async () => {
+    mockRow({ plan_expiry: '2026-01-01', active: true });
+    const { getLicenseState } = await import('@/lib/license');
+    expect(await getLicenseState()).toBe('locked');
+
+    mockRow({ plan_expiry: '2999-01-01', active: true });
+    expect(await getLicenseState()).toBe('active');
+  });
+
+  it('getLicenseState still caches active states (no fetch storm)', async () => {
+    mockRow({ plan_expiry: '2999-01-01', active: true });
+    const { getLicenseState } = await import('@/lib/license');
+    await getLicenseState();
+    await getLicenseState();
+    await getLicenseState();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs an alert when the license transitions into locked (B3)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockRow(null);
+      const { checkLicense } = await import('@/lib/license');
+      await checkLicense();
+      const output = errSpy.mock.calls.flat().join(' ');
+      expect(output).toContain('[license][ALERT]');
+      expect(output).toContain('locked');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('alerts once on the transition, not on every check while still locked', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockRow({ plan_expiry: '2026-01-01', active: true });
+      const { getLicenseState } = await import('@/lib/license');
+      await getLicenseState();
+      const firstCount = errSpy.mock.calls.filter((c) => c.join(' ').includes('[license][ALERT]')).length;
+      await getLicenseState();
+      const secondCount = errSpy.mock.calls.filter((c) => c.join(' ').includes('[license][ALERT]')).length;
+      expect(firstCount).toBe(1);
+      expect(secondCount).toBe(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('alerts again after recovering and then relapsing', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { checkLicense } = await import('@/lib/license');
+      mockRow({ plan_expiry: '2026-01-01', active: true });
+      await checkLicense();
+      mockRow({ plan_expiry: '2999-01-01', active: true });
+      await checkLicense();
+      mockRow({ plan_expiry: '2026-01-01', active: true });
+      await checkLicense();
+      const alerts = errSpy.mock.calls.filter((c) => c.join(' ').includes('[license][ALERT]'));
+      expect(alerts).toHaveLength(2);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('logs an alert when the license service is unreachable (A1 fail-open)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fetchMock.mockRejectedValue(new Error('network down'));
+      const { checkLicense } = await import('@/lib/license');
+      await checkLicense();
+      const output = errSpy.mock.calls.flat().join(' ');
+      expect(output).toContain('[license][ALERT]');
+      expect(output).toContain('fail_open');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });

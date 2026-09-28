@@ -29,16 +29,48 @@ interface LicenseRow {
   price_locked?: boolean | null;
 }
 
+/**
+ * Plan dates are calendar days in IST (the business timezone), like
+ * `plans.ts` does for quotas. Parsing server-local midnight made the
+ * expiry drift by the host's UTC offset (S13).
+ */
+export function parsePlanExpiryMs(planDate: string): number {
+  return new Date(`${planDate}T23:59:59+05:30`).getTime();
+}
+
 function evaluateState(row: LicenseRow | null): LicenseState {
   if (!row) return 'locked';
   if (!row.active) return 'locked';
-  const expiry = new Date(`${row.plan_expiry}T23:59:59`);
-  if (Number.isNaN(expiry.getTime())) return 'fail_open';
+  const expiryMs = parsePlanExpiryMs(row.plan_expiry);
+  if (Number.isNaN(expiryMs)) return 'fail_open';
   const now = Date.now();
-  const graceEnd = expiry.getTime() + GRACE_DAYS * 24 * 60 * 60 * 1000;
-  if (expiry.getTime() >= now) return 'active';
+  const graceEnd = expiryMs + GRACE_DAYS * 24 * 60 * 60 * 1000;
+  if (expiryMs >= now) return 'active';
   if (graceEnd >= now) return 'grace';
   return 'locked';
+}
+
+let lastAlertedState: LicenseState | null = null;
+
+/**
+ * Seam for ops alerting: fires once per transition into locked/fail_open,
+ * resets after a healthy state so a relapse alerts again. No external
+ * service yet — structured logger.error is the integration point.
+ */
+export function alertLicenseTransition(state: LicenseState): void {
+  if (state !== 'locked' && state !== 'fail_open') {
+    lastAlertedState = null;
+    return;
+  }
+  if (lastAlertedState === state) return;
+  lastAlertedState = state;
+  const detail =
+    state === 'locked'
+      ? 'restaurant row missing/deactivated or plan expired past grace — orders are being refused'
+      : 'central license service unreachable — failing open';
+  logger.error(
+    `[license][ALERT] License state ${state}: ${detail}. Check the central restaurants row (restaurant_id, active, plan_expiry).`
+  );
 }
 
 async function fetchLicenseRow(): Promise<{ row: LicenseRow | null; state: LicenseState }> {
@@ -58,13 +90,17 @@ async function fetchLicenseRow(): Promise<{ row: LicenseRow | null; state: Licen
     });
     if (!res.ok) {
       logger.error(`[license] Central license service returned ${res.status} — failing open`);
+      alertLicenseTransition('fail_open');
       return { row: null, state: 'fail_open' };
     }
     const rows = (await res.json()) as LicenseRow[];
     const row = rows[0] ?? null;
-    return { row, state: evaluateState(row) };
+    const state = evaluateState(row);
+    alertLicenseTransition(state);
+    return { row, state };
   } catch (err) {
     logger.error('[license] Failed to reach central license service — failing open', err);
+    alertLicenseTransition('fail_open');
     return { row: null, state: 'fail_open' };
   }
 }
@@ -87,7 +123,8 @@ export async function checkLicense(): Promise<{ state: LicenseState; message?: s
 export async function getLicenseState(): Promise<LicenseState> {
   if (cache && cache.expiresAt > Date.now()) return cache.state;
   const state = await fetchLicenseState();
-  cache = { state, expiresAt: Date.now() + CACHE_TTL_MS };
+  // Never cache a lock: renewal must take effect on the next check (B1).
+  if (state !== 'locked') cache = { state, expiresAt: Date.now() + CACHE_TTL_MS };
   return state;
 }
 

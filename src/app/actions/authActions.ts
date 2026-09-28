@@ -56,7 +56,9 @@ export async function login(password: string) {
     }
 
     const license = await checkLicense();
-    if (license.state === 'locked' || license.state === 'grace') {
+    // Grace means expired-but-recoverable: the owner must still be able to
+    // log in to renew. Only a hard lock keeps the admin out (B2).
+    if (license.state === 'locked') {
       logger.error('[login] Refusing login: restaurant license is locked');
       return { success: false, error: license.message ?? 'Plan expired or deactivated. Contact support to renew.' };
     }

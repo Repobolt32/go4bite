@@ -127,10 +127,21 @@ describe('authActions', () => {
     expect(wrongPassResult.error).toBe('Invalid password');
   });
 
-  it('blocks login during grace period', async () => {
+  it('allows login during grace period so the owner can renew (B2)', async () => {
     mockHeadersGet.mockReturnValue('127.0.0.1');
     vi.mocked(checkLicense).mockResolvedValue({
       state: 'grace',
+    } as Awaited<ReturnType<typeof checkLicense>>);
+    const result = await login(ACTUAL_PASSWORD);
+    expect(result.success).toBe(true);
+    expect(mockSet).toHaveBeenCalledOnce();
+  });
+
+  it('still blocks login when the license is locked', async () => {
+    mockHeadersGet.mockReturnValue('127.0.0.1');
+    vi.mocked(checkLicense).mockResolvedValue({
+      state: 'locked',
+      message: 'Plan expired or deactivated. Contact support to renew.',
     } as Awaited<ReturnType<typeof checkLicense>>);
     const result = await login(ACTUAL_PASSWORD);
     expect(result.success).toBe(false);
