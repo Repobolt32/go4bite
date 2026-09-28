@@ -294,9 +294,13 @@ describe('license sad path (live central DB)', () => {
     const res = await getMonthlyUsage();
     expect(res.success).toBe(true);
     expect(res.data!.ordersUsed).toBe(counts.all);
-    if (counts.cancelled > 0) {
-      expect(res.data!.ordersUsed).toBeGreaterThan(counts.all - counts.cancelled);
-    }
+    // Decision #1 is about the query shape, not today's data: the only filter
+    // is `deleted_at IS NULL`; any status filter would exclude cancelled
+    // orders from the quota. Asserted here so the guard is non-vacuous even
+    // when the drill month has zero cancelled orders.
+    expect(mocks.mockIs).toHaveBeenCalledWith('deleted_at', null);
+    const statusFilters = mocks.mockEq.mock.calls.filter((c) => String(c[0]).includes('order_status'));
+    expect(statusFilters).toEqual([]);
   });
 
   it('S11: mid-month downgrade → row included_orders wins, overage uses it (decision #9)', async () => {

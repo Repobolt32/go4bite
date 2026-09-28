@@ -84,13 +84,17 @@ async function main() {
   }
 
   if (!row.plan_id) {
-    fail('plan_id is missing (S16 legacy clone): usage statement runs unlimited and price/plan quotas are code defaults. Backfill plan columns (see docs/clone-config.sql).');
+    fail('plan_id is missing (S16 legacy clone): usage statement runs unlimited and price/plan quotas are code defaults. Run docs/central-license-plan-fields.sql on the central project.');
   } else {
     ok(`plan_id="${row.plan_id}".`);
   }
 
   if (row.included_orders == null) {
-    warn('included_orders is NULL — legacy/unlimited until the plan-columns backfill is applied.');
+    warn('included_orders is NULL — legacy/unlimited until docs/central-license-plan-fields.sql is applied.');
+  }
+
+  if (row.price_locked === true && row.locked_price_inr == null) {
+    warn('price_locked=true but locked_price_inr is NULL (S12) — the statement falls back to the code plan price. Add the column via docs/central-license-plan-fields.sql.');
   }
 
   return report();

@@ -34,7 +34,7 @@
 ### License
 - [ ] Restaurant row exists in the central license DB with `plan_expiry` + `active`
 - [ ] Run the lock/unlock drill (docs/superpowers/drills/) and record the report link
-- [ ] (Optional) Set `LICENSE_FAIL_MODE=closed` in production if orders must fail-closed when central license DB is unreachable (default is fail-open with 6h cached state)
+- [ ] Know the failure mode: the license layer fails **open** when the central DB is unreachable (`getLicenseState` never throws), so a central outage never blocks orders. `LICENSE_FAIL_MODE=closed` is currently a no-op (S14) — do not rely on it. A fail-open verdict is re-checked after 60s; active/grace cache for 6h (`LICENSE_CACHE_TTL_MS` overrides the TTL).
 
 ### Tracker columns (operator sheet â€” one row per restaurant)
 - [ ] page link | owner dashboard link | expiry date | payment status | owner phone | online-payments pending (Y/N)

@@ -3,7 +3,14 @@ import { logger } from '@/lib/logger';
 export type LicenseState = 'unconfigured' | 'active' | 'grace' | 'locked' | 'fail_open';
 
 const GRACE_DAYS = 3;
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const DEFAULT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+/** A fail-open verdict is an outage guess, not a fact: re-check it soon. */
+const FAIL_OPEN_CACHE_TTL_MS = 60 * 1000;
+
+function cacheTtlMs(): number {
+  const override = Number(process.env.LICENSE_CACHE_TTL_MS);
+  return Number.isFinite(override) && override > 0 ? override : DEFAULT_CACHE_TTL_MS;
+}
 
 interface CacheEntry {
   state: LicenseState;
@@ -120,12 +127,18 @@ export async function checkLicense(): Promise<{ state: LicenseState; message?: s
   return { state, message: messages[state] };
 }
 
-/** Cached check — used by customer-facing pages. 6h TTL. */
+/**
+ * Cached check — used by customer-facing pages. 6h TTL for friendly states,
+ * a minute for fail_open (an outage verdict must not outlive the outage),
+ * and never for locked: renewal must take effect on the next check (B1).
+ */
 export async function getLicenseState(): Promise<LicenseState> {
   if (cache && cache.expiresAt > Date.now()) return cache.state;
   const state = await fetchLicenseState();
-  // Never cache a lock: renewal must take effect on the next check (B1).
-  if (state !== 'locked') cache = { state, expiresAt: Date.now() + CACHE_TTL_MS };
+  if (state !== 'locked') {
+    const ttl = state === 'fail_open' ? Math.min(cacheTtlMs(), FAIL_OPEN_CACHE_TTL_MS) : cacheTtlMs();
+    cache = { state, expiresAt: Date.now() + ttl };
+  }
   return state;
 }
 

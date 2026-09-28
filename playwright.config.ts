@@ -118,6 +118,9 @@ export default defineConfig({
         JWT_SECRET: process.env.JWT_SECRET || '',
         NEXT_PUBLIC_RESTO_ID: 'test-drill-resto',
         NEXT_DIST_DIR: '.next-drill',
+        // Deterministic license state per page load: specs seed the row and
+        // must not race a 6h cached `active` from an earlier spec.
+        LICENSE_CACHE_TTL_MS: '1',
       },
       stdout: 'pipe',
       stderr: 'pipe',

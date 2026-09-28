@@ -17,6 +17,7 @@ describe('license', () => {
   afterEach(() => {
     process.env = { ...ORIGINAL };
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   function mockRow(row: Record<string, unknown> | null) {
@@ -86,6 +87,40 @@ describe('license', () => {
     await getLicenseState();
     await getLicenseState();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('getLicenseState re-checks fail_open after 60s, not after 6h (final review)', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('network down'));
+    const nowSpy = vi.spyOn(Date, 'now');
+    let now = 1_000_000_000;
+    nowSpy.mockImplementation(() => now);
+    const { getLicenseState } = await import('@/lib/license');
+
+    expect(await getLicenseState()).toBe('fail_open');
+    mockRow({ plan_expiry: '2999-01-01', active: true });
+    now += 61_000;
+
+    expect(await getLicenseState()).toBe('active');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    nowSpy.mockRestore();
+  });
+
+  it('getLicenseState honors a LICENSE_CACHE_TTL_MS override (E2E determinism)', async () => {
+    process.env.LICENSE_CACHE_TTL_MS = '1000';
+    mockRow({ plan_expiry: '2999-01-01', active: true });
+    const nowSpy = vi.spyOn(Date, 'now');
+    let now = 2_000_000_000;
+    nowSpy.mockImplementation(() => now);
+    const { getLicenseState } = await import('@/lib/license');
+
+    await getLicenseState();
+    await getLicenseState();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    now += 1_500;
+    await getLicenseState();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    nowSpy.mockRestore();
   });
 
   it('fetches license row with select=* (forward-compatible)', async () => {

@@ -189,3 +189,48 @@ Verified both paths live:
 stored-price column (`locked_price_inr`) for S12 to honor locked prices;
 plan-columns backfill for clones without them (S16); overage collection remains
 display-only; `LICENSE_FAIL_MODE=closed` remains a documented footgun (S14).
+
+## 12. Final review fix pass (independent reviewer, `af7ec08..51ff808`)
+
+No Critical findings. Of six Important findings, four were fixed here, one was
+ruled out by a binding handoff decision, one was a doc correction:
+
+1. **`fail_open` was cached 6 h** — recovery from an outage could leave a
+   lapsed plan fail-open for hours. `getLicenseState` now caches `fail_open`
+   for 60 s (RED→GREEN: `getLicenseState re-checks fail_open after 60s`).
+   `locked` remains uncached on purpose: the handoff requires renewal to take
+   effect on the next check and S3 asserts it; the cost is one central fetch
+   per blocked order attempt (locked pages render no ordering UI).
+2. **E2E cache race** — new `LICENSE_CACHE_TTL_MS` override (default 6 h);
+   the `:3002` license E2E server sets it to 1 ms so specs cannot race a
+   cached `active` (RED→GREEN: `getLicenseState honors a LICENSE_CACHE_TTL_MS
+   override`).
+3. **S10 was vacuous** — it compared `getMonthlyUsage` against a count
+   injected into its own mock. It now asserts the production query shape:
+   `deleted_at IS NULL` only, no `order_status` filter. Sensitivity proven by
+   temporarily injecting `.eq('order_status','delivered')` → S10 failed
+   (`expected [['order_status','delivered']] to deeply equal []`), reverted,
+   green.
+4. **S12 provisioning** — `locked_price_inr` added (idempotent `ADD COLUMN IF
+   NOT EXISTS`) to `docs/central-license-plan-fields.sql`, and
+   `check-clone-license.mjs` now warns when `price_locked=true` has no stored
+   price. The central DB itself still lacks the column → owner action.
+5. **Misleading deploy doc** — `DEPLOY-CHECKLIST.md` claimed
+   `LICENSE_FAIL_MODE=closed` protects production; it is a no-op (S14). The
+   checklist now states fail-open is the real behavior and documents the 60 s
+   re-check / TTL override.
+
+**Rulings from review (code stands):**
+
+- `[license][ALERT]` dedup is per-process memory: multi-instance deploys alert
+  once **per instance** per transition — duplicates, never misses. A shared
+  dedup needs the webhook seam; deferred.
+- `LicenseRow.plan_expiry` is typed non-null although the DB allows NULL: the
+  NULL path already evaluates to `fail_open` and S6 asserts it; stricter
+  typing deferred (minor).
+- Alert-spy style differs between unit (`console.error`) and integration
+  (`logger.error`) tests; cosmetic, both observe the same line.
+
+**Deferred minors:** `validCodInput` hardcodes drill coordinates;
+`check-clone-license.mjs` silent env fallback could mask misconfiguration;
+the legacy-plan warning uses `logger.warn`, a no-op under `NODE_ENV=test`.
