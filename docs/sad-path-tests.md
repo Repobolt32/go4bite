@@ -11,10 +11,10 @@ Approach: pathwise business testing (happy-path / sad-path), not unit-test-first
 **Current state (as of 2026-09-28):**
 - ✅ Done: happy path + credit core logic proven live (8/8 tests), `/admin/plan` verified in browser
 - ⬜ Not done: Phase 0 decisions (4 business rules), Phase 1 probes (C2/B1/B2/A1/B3), Phase 2 fixes, Phase 3 test suites, Phase 4 alerts
-- ⚠️ This doc is **not committed to git** yet (untracked)
+- ✅ Committed & pushed to `fix/known-bugs-round-2` (commit `c143e7f`)
 
 **First actions next session, in order:**
-1. `git status` — commit this doc if still untracked
+1. `git pull` (this doc + live tests are already pushed)
 2. Start dev server: `npm run dev` (env already filled: `NEXT_PUBLIC_RESTO_ID`, `ADMIN_PASSWORD`, `JWT_SECRET`)
 3. Confirm live tests still green:
    `npx vitest run --config vitest.integration.config.ts src/tests/integration/license/`
