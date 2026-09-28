@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { resetLicenseCache } from '@/lib/license';
+import { getIstBillingMonthStart } from '@/lib/plans';
 import type { OrderInput } from '@/app/actions/orderActions';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -73,7 +74,11 @@ function tomorrow(): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function seedCentralRow(row: { plan_expiry: string; active: boolean }): Promise<void> {
+async function seedCentralRow(row: {
+  plan_expiry: string;
+  active: boolean;
+  included_orders?: number;
+}): Promise<void> {
   const urlBase = process.env.NEXT_PUBLIC_LICENSE_URL;
   const serviceKey = process.env.CENTRAL_SUPABASE_SERVICE_ROLE_KEY;
   if (!urlBase || !serviceKey) throw new Error('Missing CENTRAL_SUPABASE_SERVICE_ROLE_KEY or NEXT_PUBLIC_LICENSE_URL for seed');
@@ -92,6 +97,20 @@ async function seedCentralRow(row: { plan_expiry: string; active: boolean }): Pr
     const txt = await res.text();
     throw new Error(`seedCentralRow PATCH failed ${res.status} ${txt}`);
   }
+}
+
+async function countOrdersThisMonth(): Promise<number> {
+  const urlBase = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY;
+  if (!urlBase || !serviceKey) throw new Error('Missing Supabase env for order count');
+  const since = getIstBillingMonthStart();
+  const res = await fetch(
+    `${urlBase}/rest/v1/orders?select=id&created_at=gte.${encodeURIComponent(since)}&deleted_at=is.null&limit=1`,
+    { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, Prefer: 'count=exact' } }
+  );
+  if (!res.ok) throw new Error(`order count failed ${res.status}`);
+  const total = (res.headers.get('content-range') ?? '').split('/')[1];
+  return total ? parseInt(total, 10) : 0;
 }
 
 const validCodInput: OrderInput = {
@@ -205,5 +224,23 @@ describe('locked createOrder gate (live license drill)', () => {
     const result = await createOrder(validCodInput);
     expect(result.success).toBe(true);
     expect(result.data?.id).toBe('order-1');
+  });
+
+  it('accepts COD createOrder while the restaurant is over its monthly quota', async () => {
+    const monthOrders = await countOrdersThisMonth();
+    expect(monthOrders).toBeGreaterThan(0);
+
+    // included_orders = 0 while real orders exist → over quota. Quota is
+    // billing-only (credit-system.md Rule 1) so the order must still succeed.
+    await seedCentralRow({ active: true, plan_expiry: tomorrow(), included_orders: 0 });
+    resetLicenseCache();
+    try {
+      const result = await createOrder(validCodInput);
+      expect(result.success).toBe(true);
+      expect(result.data?.id).toBe('order-1');
+    } finally {
+      await seedCentralRow({ active: true, plan_expiry: tomorrow(), included_orders: 1 });
+      resetLicenseCache();
+    }
   });
 });
