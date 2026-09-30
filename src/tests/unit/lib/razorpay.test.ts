@@ -1,4 +1,46 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+vi.mock('@/lib/razorpayCredentials', () => {
+  class PaymentTenantError extends Error {
+    constructor(m: string) {
+      super(m);
+      this.name = 'PaymentTenantError';
+    }
+  }
+  return {
+    PaymentTenantError,
+    getDeploymentTenantId: vi.fn(async () => 'tenant-1'),
+    resolveRazorpayCredentials: vi.fn(async (t: string | null) => {
+      if (!t) throw new PaymentTenantError('Payment tenant not configured');
+      return { keyId: 'rzp_test_unit', keySecret: 'test_secret', webhookSecret: '' };
+    }),
+  };
+});
+
+describe('getRazorpayClient (tenant factory)', () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it('returns the same SDK instance for the same tenant', async () => {
+    const { getRazorpayClient } = await import('@/lib/razorpay');
+    const a = await getRazorpayClient('tenant-1');
+    const b = await getRazorpayClient('tenant-1');
+    expect(a).toBe(b);
+  });
+
+  it('returns distinct SDK instances for distinct tenants', async () => {
+    const { getRazorpayClient } = await import('@/lib/razorpay');
+    const a = await getRazorpayClient('tenant-1');
+    const b = await getRazorpayClient('tenant-2');
+    expect(a).not.toBe(b);
+  });
+
+  it('rejects when the resolver rejects (null tenant)', async () => {
+    const { getRazorpayClient } = await import('@/lib/razorpay');
+    await expect(getRazorpayClient(null)).rejects.toThrow(/Payment tenant not configured/);
+  });
+});
 
 describe('razorpay', () => {
   const ORIGINAL_KEY_ID = process.env.RAZORPAY_KEY_ID;
