@@ -497,6 +497,7 @@ export type Database = {
           prep_deadline: string | null
           razorpay_order_id: string | null
           razorpay_payment_id: string | null
+          restaurant_id: string | null
           rider_accepted_at: string | null
           rider_earning: number | null
           rider_id: string | null
@@ -548,6 +549,7 @@ export type Database = {
           prep_deadline?: string | null
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          restaurant_id?: string | null
           rider_accepted_at?: string | null
           rider_earning?: number | null
           rider_id?: string | null
@@ -599,6 +601,7 @@ export type Database = {
           prep_deadline?: string | null
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          restaurant_id?: string | null
           rider_accepted_at?: string | null
           rider_earning?: number | null
           rider_id?: string | null
@@ -617,6 +620,13 @@ export type Database = {
           auto_completed_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "orders_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "orders_rider_id_fkey"
             columns: ["rider_id"]

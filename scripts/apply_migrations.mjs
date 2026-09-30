@@ -61,7 +61,8 @@ async function main() {
   'supabase/migrations/20260923000000_batch_delay_gate.sql',
   'supabase/migrations/20260923000001_drop_stale_join_batch_overloads.sql',
   'supabase/migrations/20260926000000_lock_client_privileges.sql',
-  'supabase/migrations/20260929000000_rapido_sweep_scoping.sql'
+  'supabase/migrations/20260929000000_rapido_sweep_scoping.sql',
+  'supabase/migrations/20260930000000_orders_restaurant_id.sql'
 ];
 
   for (const relPath of files) {

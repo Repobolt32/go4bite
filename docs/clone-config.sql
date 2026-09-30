@@ -25,6 +25,15 @@ INSERT INTO public.restaurants (id, name, restaurant_id, active, plan_expiry)
 VALUES (gen_random_uuid(), '<RESTO_NAME>', '<RESTO_ID>', true, '<PLAN_EXPIRY_YYYY-MM-DD>')
 ON CONFLICT DO NOTHING;
 
+-- 3b. Backfill orders.restaurant_id for this clone (tenant-scoped payments).
+-- Migrations guard the backfill to single-restaurant databases; for clones,
+-- stamp every existing order with this restaurant explicitly.
+UPDATE public.orders o
+SET restaurant_id = r.id
+FROM public.restaurants r
+WHERE r.restaurant_id = '<RESTO_ID>'
+  AND o.restaurant_id IS NULL;
+
 -- 4. Owner dashboard defaults for this clone.
 UPDATE public.restaurant_settings
 SET online_status = true, prep_time_minutes = 20, auto_reject_minutes = 5
