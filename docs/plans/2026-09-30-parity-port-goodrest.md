@@ -75,7 +75,11 @@ dual-drift `database.types.ts`.
       - Post-S absent pre-merge ✓ (0 hits in go4bite root): `isDelayBatchable`, `tripRouteCache` /
         `TRIP_CACHE_TTL_MS` / `fetchTripRouteCached` (F1), `handlePriceConsent` / `price-confirm` (F3);
         same greps hit goodrest tip (6/1/1 files) and 0 files at S — markers are genuinely post-S.
-- [ ] **S2** `docs/plans/parity-conflict-table.md` written, all rows resolved or scheduled
+- [x] **S2** `docs/plans/parity-conflict-table.md` written, all rows resolved or scheduled
+      **(session 1, 2026-09-30)** — 63 dual-touched in-scope rows, each with verdict+stage+status;
+      27 content conflicts scheduled to S3/S4a/S4b/S4c, 36 auto-rows resolved; 9 out-of-scope
+      conflicts (docs/.env/.gitignore/scripts/.opencode/.planning) → keep-OURS policy recorded.
+      merge-tree evidence: 36 conflicted paths total (27 in-scope), all ⊆ dual set.
 - [ ] **S3** migrations bucketed; missing deltas copied or proven folded into baseline (grep evidence);
       `00000000000000_baseline.sql` untouched; new names in test-runner allowlist; fresh apply clean
 - [ ] **S4a** actions + API routes resolved — evidence: ____ (commit)
