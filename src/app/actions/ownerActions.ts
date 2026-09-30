@@ -1442,11 +1442,6 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
   }
 
   for (const order of stuckOrders ?? []) {
-    const razorpay = await loadRazorpay(order.restaurant_id ?? null);
-    if (!razorpay) {
-      logger.error(`[recoverStuckRefunds] skipping order ${order.id}: tenant unresolvable`);
-      continue;
-    }
     if (!order.razorpay_payment_id) {
       const revertedRes = await supabaseAdmin
         .from('orders')
@@ -1454,6 +1449,11 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
         .eq('id', order.id);
       if (isVerifiedWrite(revertedRes)) reverted++;
       else failed++;
+      continue;
+    }
+    const razorpay = await loadRazorpay(order.restaurant_id ?? null);
+    if (!razorpay) {
+      logger.error(`[recoverStuckRefunds] skipping order ${order.id}: tenant unresolvable`);
       continue;
     }
 
@@ -1500,12 +1500,12 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
   }
   if (staleFlagged && staleFlagged.length > 0) {
     for (const order of staleFlagged) {
+      if (!order.razorpay_payment_id) continue;
       const razorpay = await loadRazorpay(order.restaurant_id ?? null);
       if (!razorpay) {
         logger.error(`[recoverStuckRefunds] skipping stale order ${order.id}: tenant unresolvable`);
         continue;
       }
-      if (!order.razorpay_payment_id) continue;
 
       // Atomic claim: first writer flips requires_refund -> refund_processing
       // and owns the refund; losers see 0 rows and skip (no double-refund).
