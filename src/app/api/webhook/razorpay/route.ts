@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { rateLimit } from "@/lib/rateLimit";
 import { getClientIp } from "@/lib/clientIp";
 import { logger } from "@/lib/logger";
+import { getDeploymentTenantId, resolveRazorpayCredentials } from "@/lib/razorpayCredentials";
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,11 +19,18 @@ export async function POST(req: NextRequest) {
 
     const body = await req.text();
     const signature = req.headers.get("x-razorpay-signature");
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
-
+    let webhookSecret: string;
+    try {
+      webhookSecret = (
+        await resolveRazorpayCredentials(await getDeploymentTenantId())
+      ).webhookSecret;
+    } catch (err) {
+      logger.error('[Webhook] tenant/credential resolution failed:', err);
+      return NextResponse.json({ error: 'Webhook configuration unavailable' }, { status: 500 });
+    }
     if (!webhookSecret) {
-      logger.error("[Webhook] RAZORPAY_WEBHOOK_SECRET is not configured");
-      return NextResponse.json({ error: "Webhook secret not configured" }, { status: 500 });
+      logger.error('[Webhook] RAZORPAY_WEBHOOK_SECRET is not configured');
+      return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 500 });
     }
 
     if (!signature) {
@@ -115,7 +123,7 @@ export async function POST(req: NextRequest) {
 async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment_id: string): Promise<number> {
   const { data: order, error } = await supabaseAdmin
     .from("orders")
-    .select("id, payment_status, order_status, cancelled_by, total_amount")
+    .select("id, payment_status, order_status, cancelled_by, total_amount, restaurant_id")
     .eq("razorpay_order_id", razorpay_order_id)
     .single();
 
@@ -140,7 +148,8 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
   // (Idempotent early-returns above run first: no provider call for orders
   // already settled.)
   try {
-    const { razorpay: rzpClient } = await import("@/lib/razorpay");
+    const { getRazorpayClient } = await import("@/lib/razorpay");
+    const rzpClient = await getRazorpayClient(order.restaurant_id ?? null);
     const { verifyProviderCapture } = await import("@/lib/paymentVerify");
     const capture = await verifyProviderCapture(
       rzpClient,

@@ -14,12 +14,30 @@ vi.mock('razorpay', () => ({
   },
 }));
 
-vi.mock('@/lib/razorpay', () => ({
-  razorpay: {
-    payments: {
-      fetch: mocks.mockPaymentsFetch,
-    },
+const credMocks = vi.hoisted(() => ({
+  getDeploymentTenantId: vi.fn(async (): Promise<string | null> => 'tenant-1'),
+  resolveRazorpayCredentials: vi.fn(async () => ({
+    keyId: 'rzp_test_x',
+    keySecret: 'secret',
+    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? '',
+  })),
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  PaymentTenantError: class PaymentTenantError extends Error {
+    constructor(m: string) {
+      super(m);
+      this.name = 'PaymentTenantError';
+    }
   },
+  getDeploymentTenantId: credMocks.getDeploymentTenantId,
+  resolveRazorpayCredentials: credMocks.resolveRazorpayCredentials,
+}));
+
+vi.mock('@/lib/razorpay', () => ({
+  getRazorpayClient: vi.fn(async () => ({
+    payments: { fetch: mocks.mockPaymentsFetch },
+  })),
 }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
@@ -35,6 +53,7 @@ vi.mock('@/lib/rateLimit', () => ({
 import { POST } from '@/app/api/webhook/razorpay/route';
 import { NextRequest } from 'next/server';
 import { rateLimit } from '@/lib/rateLimit';
+import { getRazorpayClient } from '@/lib/razorpay'; // module is vi.mock'd above
 
 describe('razorpay webhook', () => {
   beforeEach(() => {
@@ -98,6 +117,7 @@ describe('razorpay webhook', () => {
 
     const res = await POST(createRequest({ event: 'payment.captured' }, 'bad-sig'));
     expect(res.status).toBe(400);
+    expect(mocks.mockFrom).not.toHaveBeenCalled();
   });
 
   it('should return 429 when rate limit exceeded', async () => {
@@ -112,7 +132,7 @@ describe('razorpay webhook', () => {
 
   it('should handle payment.captured event', async () => {
     mocks.mockValidateWebhookSignature.mockReturnValue(true);
-    setupSelectAndUpdateMocks({ id: 'order-1', payment_status: 'pending', total_amount: 450 });
+    setupSelectAndUpdateMocks({ id: 'order-1', payment_status: 'pending', total_amount: 450, restaurant_id: 'tenant-1' } as unknown as { id: string; payment_status: string });
 
     const payload = {
       event: 'payment.captured',
@@ -128,6 +148,7 @@ describe('razorpay webhook', () => {
 
     expect(res.status).toBe(200);
     expect(body.received).toBe(true);
+    expect(vi.mocked(getRazorpayClient)).toHaveBeenCalledWith('tenant-1');
   });
 
   it('should update payment_status and order_status on capture', async () => {
