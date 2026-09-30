@@ -1,8 +1,17 @@
 -- 20260920000002_idempotency_hours_min_order_settlement.sql
 -- T-006: orders.idempotency_key for server deduplication
--- T-008: settle_rider_week atomic function with advisory transaction lock
 -- T-011: restaurant_settings.min_order_amount
 -- T-012: restaurant_settings.open_time, close_time
+--
+-- Parity-port reconciliation (2026-09-30): this migration runs AFTER
+-- 20260919000008_create_order_total_guard.sql (HUNT-004 server-side total)
+-- and 20260919000009_settle_rider_week.sql (HUNT-008 atomic settle) on a
+-- fresh replay, so:
+--   * create_order_with_items here now INCLUDES the HUNT-004 server-side
+--     total recompute (union: idempotency + total guard), and
+--   * the T-008 settle_rider_week redefinition was REMOVED — 0009 owns it.
+-- Without these, a fresh apply would silently revert the total guard and
+-- fail with "cannot change return type" on settle_rider_week.
 
 -- 1. T-006: Add idempotency_key column to orders
 ALTER TABLE public.orders
@@ -30,6 +39,10 @@ AS $$
 DECLARE
   v_order_id UUID;
   v_idempotency_key TEXT;
+  v_line_sum NUMERIC;
+  v_delivery_fee NUMERIC;
+  v_discount NUMERIC;
+  v_expected NUMERIC;
 BEGIN
   v_idempotency_key := p_order->>'idempotency_key';
 
@@ -44,6 +57,23 @@ BEGIN
     END IF;
   END IF;
 
+  -- HUNT-004: server-side line total from the authoritative item payload
+  -- (union with 20260919000008 — client-supplied total_amount is ignored).
+  SELECT COALESCE(
+    SUM((item->>'price_at_order')::numeric * COALESCE((item->>'quantity')::int, 1)),
+    0
+  )
+  INTO v_line_sum
+  FROM jsonb_array_elements(p_items) AS item;
+
+  v_delivery_fee := COALESCE((p_order->>'delivery_fee')::numeric, 0);
+  v_discount := COALESCE((p_order->>'discount_amount')::numeric, 0);
+  v_expected := v_line_sum + v_delivery_fee - v_discount;
+
+  IF v_expected < 0 THEN
+    RAISE EXCEPTION 'create_order_with_items: computed total_amount is negative (%)', v_expected;
+  END IF;
+
   BEGIN
     INSERT INTO public.orders (
       customer_name, customer_phone, delivery_address, items,
@@ -54,7 +84,7 @@ BEGIN
     SELECT
       p_order->>'customer_name', p_order->>'customer_phone',
       p_order->>'delivery_address', (p_order->'items')::jsonb,
-      (p_order->>'total_amount')::numeric, p_order->>'payment_method',
+      v_expected, p_order->>'payment_method',
       p_order->>'payment_status', p_order->>'order_status',
       (p_order->>'lat')::float, (p_order->>'lng')::float,
       CASE 
@@ -107,63 +137,12 @@ BEGIN
 END;
 $$;
 
--- 4. T-008: Atomic settle_rider_week under pg_advisory_xact_lock
-CREATE OR REPLACE FUNCTION public.settle_rider_week(
-  p_rider_id UUID,
-  p_week_start DATE,
-  p_week_end DATE,
-  p_total_deliveries INT,
-  p_total_earnings NUMERIC,
-  p_total_bonus NUMERIC,
-  p_total_amount NUMERIC,
-  p_notes TEXT
-) RETURNS JSONB
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  v_prev_amount NUMERIC := 0;
-  v_diff NUMERIC := 0;
-  v_res JSONB;
-BEGIN
-  -- Advisory transaction lock prevents concurrent settlements for the same rider
-  PERFORM pg_advisory_xact_lock(hashtext(p_rider_id::text));
+-- BUG-019 posture: keep the search_path pin even though it is in the header.
+ALTER FUNCTION public.create_order_with_items(jsonb, jsonb)
+  SET search_path = public;
 
-  SELECT total_amount INTO v_prev_amount
-  FROM public.rider_settlements
-  WHERE rider_id = p_rider_id AND week_start = p_week_start;
-
-  IF NOT FOUND THEN
-    v_prev_amount := 0;
-  END IF;
-
-  v_diff := p_total_amount - COALESCE(v_prev_amount, 0);
-
-  INSERT INTO public.rider_settlements (
-    rider_id, week_start, week_end, total_deliveries, total_earnings, total_bonus, total_amount, notes, settled_at
-  ) VALUES (
-    p_rider_id, p_week_start, p_week_end, p_total_deliveries, p_total_earnings, p_total_bonus, p_total_amount, p_notes, now()
-  ) ON CONFLICT (rider_id, week_start) DO UPDATE SET
-    week_end = EXCLUDED.week_end,
-    total_deliveries = EXCLUDED.total_deliveries,
-    total_earnings = EXCLUDED.total_earnings,
-    total_bonus = EXCLUDED.total_bonus,
-    total_amount = EXCLUDED.total_amount,
-    notes = COALESCE(EXCLUDED.notes, public.rider_settlements.notes),
-    settled_at = now();
-
-  IF v_diff <> 0 THEN
-    UPDATE public.riders
-    SET total_settled = COALESCE(total_settled, 0) + v_diff,
-        updated_at = now()
-    WHERE id = p_rider_id;
-  END IF;
-
-  SELECT to_jsonb(r) INTO v_res
-  FROM public.rider_settlements r
-  WHERE rider_id = p_rider_id AND week_start = p_week_start;
-
-  RETURN v_res;
-END;
-$$;
+-- Grants posture: service_role only (matches 20260913000000 intent).
+REVOKE ALL ON FUNCTION public.create_order_with_items(jsonb, jsonb)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_order_with_items(jsonb, jsonb)
+  TO service_role;

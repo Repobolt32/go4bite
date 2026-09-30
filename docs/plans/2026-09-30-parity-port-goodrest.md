@@ -80,8 +80,16 @@ dual-drift `database.types.ts`.
       27 content conflicts scheduled to S3/S4a/S4b/S4c, 36 auto-rows resolved; 9 out-of-scope
       conflicts (docs/.env/.gitignore/scripts/.opencode/.planning) → keep-OURS policy recorded.
       merge-tree evidence: 36 conflicted paths total (27 in-scope), all ⊆ dual set.
-- [ ] **S3** migrations bucketed; missing deltas copied or proven folded into baseline (grep evidence);
+- [x] **S3** migrations bucketed; missing deltas copied or proven folded into baseline (grep evidence);
       `00000000000000_baseline.sql` untouched; new names in test-runner allowlist; fresh apply clean
+      **(session 1, 2026-09-30)** — table: `docs/plans/parity-migrations-table.md` (77 unique names:
+      33 identical / 10 differs side-classified / 24 missing → 2 renamed-folded byte-identical + 22 copied /
+      10 go4bite-only kept). Final set 75 files. Resolutions: `20260919000000` add/add → theirs wins;
+      go4bite-only `20260920000002` edited to union HUNT-004 total guard into create_order_with_items and
+      drop its stale settle_rider_week redefinition (fresh-apply had failed: "cannot change return type").
+      `scripts/apply_migrations.mjs` ported w/ all 20 ported names in allowlist + idempotent 0002 appended;
+      coords made env-driven. Fresh-apply: `FRESH-APPLY CLEAN: 75 files applied` (supabase/postgres:17.6,
+      ON_ERROR_STOP=1, LC_ALL=C order); baseline diff vs HEAD empty; migrations unit tests 55/55 green.
 - [ ] **S4a** actions + API routes resolved — evidence: ____ (commit)
 - [ ] **S4b** components + libs + types resolved — evidence: ____ (commit)
 - [ ] **S4c** tests + fixtures neutralized — evidence: ____ (commit)

@@ -1,16 +1,25 @@
--- BUG-019: join_batch / join_batch_held_pair crash on every fresh clone.
+-- BUG-033: join_batch / join_batch_held_pair are broken on the live database.
 --
--- Both RPCs (latest bodies: 20260917050000) read restaurant coordinates with
---   FROM public.app_settings WHERE id = 1
--- but app_settings.id is TEXT ('1', 'global', ...). Postgres cannot compare
--- text = integer, so every call dies with:
---   ERROR 42883: operator does not exist: text = integer
--- The insert seeds that do VALUES (1, ...) are fine (assignment cast); only
--- the WHERE comparisons break.
+-- Root cause 1 (reported): the live function bodies read restaurant coordinates
+-- via `FROM public.app_settings WHERE id = 1`, but app_settings.id is TEXT, which
+-- raises PG 42883  operator does not exist: text = integer  on every call.
 --
--- Fix: compare via id::text = '1', which works whether the column is TEXT
--- (current schema) or integer (older drift). Bodies are otherwise identical
--- to 20260917050000 (canonical ordered FOR UPDATE locks, geometry guards).
+-- Root cause 2 (found during live verification): the bodies update
+-- orders.batch_id BEFORE inserting the parent `batches` row. Since
+-- 20260917010000_wave_g_db_integrity.sql added the immediate (not deferrable)
+-- foreign key orders_batch_id_fkey (ON DELETE RESTRICT), that ordering fails with
+-- PG 23503  orders_batch_id_fkey  even after root cause 1 is fixed. The 42883
+-- error masked this second defect. Parent rows must be inserted first.
+--
+-- This migration is a full CREATE OR REPLACE of both bodies. It keeps the
+-- HUNT-M04 canonical-order FOR UPDATE locks from 20260917050000, inserts the
+-- batch row before updating orders, and swaps the buggy lookup for a
+-- deterministic, type-safe one:
+--   * no text = integer comparison (compares id::text),
+--   * prefers the '1' row (holds coordinates on the live DB),
+--   * falls back to 'global' (seeded on fresh installs by 20260914000000),
+--   * skips rows whose coordinates are NULL, and orders deterministically.
+-- No app_settings backfill is required.
 
 CREATE OR REPLACE FUNCTION public.join_batch(
   p_batch_id UUID,
@@ -80,9 +89,13 @@ BEGIN
     RAISE EXCEPTION 'join_batch: missing stop coordinates';
   END IF;
 
-  -- Haversine resto -> stop for both legs
+  -- BUG-033: deterministic, type-safe coordinate lookup (was `WHERE id = 1`).
   SELECT resto_lat, resto_lng INTO v_resto_lat, v_resto_lng
-  FROM public.app_settings WHERE id::text = '1';
+  FROM public.app_settings
+  WHERE id::text IN ('1', 'global')
+    AND resto_lat IS NOT NULL AND resto_lng IS NOT NULL
+  ORDER BY (id::text = '1') DESC
+  LIMIT 1;
   IF NOT FOUND OR v_resto_lat IS NULL OR v_resto_lng IS NULL THEN
     RAISE EXCEPTION 'join_batch: restaurant coordinates not configured in app_settings';
   END IF;
@@ -134,6 +147,13 @@ BEGIN
     RAISE EXCEPTION 'join_batch: rider already at batch cap';
   END IF;
 
+  -- BUG-033: insert the parent batch row BEFORE setting orders.batch_id — the
+  -- immediate FK orders_batch_id_fkey rejects the update otherwise.
+  INSERT INTO public.batches
+    (id, rider_id, order_ids, stop_order, trip_distance_km, trip_dead_miles, created_by)
+  VALUES
+    (p_batch_id, p_rider_id, ARRAY[p_order_a_id, p_order_b_id], p_stop_order, p_trip_km, p_trip_dead_miles, p_created_by);
+
   -- Update order A
   UPDATE public.orders
   SET batch_id = p_batch_id,
@@ -163,11 +183,6 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'join_batch: order B (%) not eligible', p_order_b_id;
   END IF;
-
-  INSERT INTO public.batches
-    (id, rider_id, order_ids, stop_order, trip_distance_km, trip_dead_miles, created_by)
-  VALUES
-    (p_batch_id, p_rider_id, ARRAY[p_order_a_id, p_order_b_id], p_stop_order, p_trip_km, p_trip_dead_miles, p_created_by);
 END;
 $$;
 
@@ -209,8 +224,13 @@ DECLARE
   v_longest_leg DOUBLE PRECISION;
   v_active_count INTEGER;
 BEGIN
+  -- BUG-033: deterministic, type-safe coordinate lookup (was `WHERE id = 1`).
   SELECT resto_lat, resto_lng INTO v_resto_lat, v_resto_lng
-  FROM public.app_settings WHERE id::text = '1';
+  FROM public.app_settings
+  WHERE id::text IN ('1', 'global')
+    AND resto_lat IS NOT NULL AND resto_lng IS NOT NULL
+  ORDER BY (id::text = '1') DESC
+  LIMIT 1;
   IF NOT FOUND OR v_resto_lat IS NULL OR v_resto_lng IS NULL THEN
     RAISE EXCEPTION 'join_batch_held_pair: restaurant coordinates not configured in app_settings';
   END IF;
@@ -290,6 +310,13 @@ BEGIN
     RAISE EXCEPTION 'join_batch_held_pair: rider must hold exactly 2 active orders (found %)', v_active_count;
   END IF;
 
+  -- BUG-033: insert the parent batch row BEFORE setting orders.batch_id — the
+  -- immediate FK orders_batch_id_fkey rejects the update otherwise.
+  INSERT INTO public.batches
+    (id, rider_id, order_ids, stop_order, trip_distance_km, trip_dead_miles, created_by)
+  VALUES
+    (p_batch_id, p_rider_id, ARRAY[p_order_a_id, p_order_b_id], p_stop_order, p_trip_km, p_trip_dead_miles, p_created_by);
+
   UPDATE public.orders
   SET batch_id = p_batch_id,
       batch_index = 1,
@@ -317,26 +344,5 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'join_batch_held_pair: order B (%) not eligible', p_order_b_id;
   END IF;
-
-  INSERT INTO public.batches
-    (id, rider_id, order_ids, stop_order, trip_distance_km, trip_dead_miles, created_by)
-  VALUES
-    (p_batch_id, p_rider_id, ARRAY[p_order_a_id, p_order_b_id], p_stop_order, p_trip_km, p_trip_dead_miles, p_created_by);
-END;
-$$;
-
--- Re-assert the 20260913 lockdown (CREATE OR REPLACE preserves ACLs, but keep
--- the guard explicit; default EXECUTE-to-PUBLIC can only be revoked via PUBLIC).
-DO $$
-DECLARE
-  r RECORD;
-BEGIN
-  FOR r IN
-    SELECT oid FROM pg_proc
-    WHERE pronamespace = 'public'::regnamespace
-      AND proname IN ('join_batch', 'join_batch_held_pair')
-  LOOP
-    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.oid::regprocedure);
-  END LOOP;
 END;
 $$;
