@@ -708,6 +708,7 @@ export type Database = {
           longitude: number | null
           name: string
           phone: string | null
+          restaurant_id: string | null
           updated_at: string
         }
         Insert: {
@@ -719,6 +720,7 @@ export type Database = {
           longitude?: number | null
           name: string
           phone?: string | null
+          restaurant_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -730,6 +732,7 @@ export type Database = {
           longitude?: number | null
           name?: string
           phone?: string | null
+          restaurant_id?: string | null
           updated_at?: string
         }
         Relationships: []
