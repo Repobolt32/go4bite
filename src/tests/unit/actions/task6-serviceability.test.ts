@@ -61,7 +61,7 @@ vi.mock('@/lib/razorpayCredentials', () => ({
 }));
 
 vi.mock('@/lib/razorpay', () => ({
-  razorpay: { orders: { create: vi.fn() } },
+  getRazorpayClient: vi.fn(async () => ({ orders: { create: vi.fn() } })),
 }));
 
 vi.mock('razorpay/dist/utils/razorpay-utils', () => ({
