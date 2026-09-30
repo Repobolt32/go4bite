@@ -1,7 +1,8 @@
 # Parity Port: goodrest → go4bite (template clone)
 
-**Status:** IN PROGRESS — S0 ✅ S1 ✅. This file is the living checklist AND the session handoff
-document. Work happens only inside stages S1–S6 below; tick `[x]` + write evidence after each.
+**Status:** IN PROGRESS — S0–S5 ✅ (session 2, 2026-09-30), S6 push pending. This file is the living
+checklist AND the session handoff document. Work happens only inside stages S1–S6 below; tick
+`[x]` + write evidence after each.
 
 - goodrest fetched into go4bite-new as `refs/goodrest/*` (remote `goodrest` = local mirror
   `/home/ubuntu/Goodrest`, plus GitHub `Repobolt32/Goodrest`); source-of-truth tip = `8fd2621`
@@ -90,10 +91,35 @@ dual-drift `database.types.ts`.
       `scripts/apply_migrations.mjs` ported w/ all 20 ported names in allowlist + idempotent 0002 appended;
       coords made env-driven. Fresh-apply: `FRESH-APPLY CLEAN: 75 files applied` (supabase/postgres:17.6,
       ON_ERROR_STOP=1, LC_ALL=C order); baseline diff vs HEAD empty; migrations unit tests 55/55 green.
-- [ ] **S4a** actions + API routes resolved — evidence: ____ (commit)
-- [ ] **S4b** components + libs + types resolved — evidence: ____ (commit)
-- [ ] **S4c** tests + fixtures neutralized — evidence: ____ (commit)
-- [ ] **S5** V4–V8 green in one run — evidence: ____ (paste summary lines)
+- [x] **S4a** actions + API routes resolved — evidence: `2bcf850` (session 2, 2026-09-30) —
+      3-way merge of `src/app/actions` + `src/app/api` vs base S: distance rate limits (t,t),
+      F23 survivor-propagate, settlement F5+T-018 union, riderActions split →
+      `riderActions.server.ts` (ours' vehicle_number/log-trim carried), F18 normalizedItems
+      snapshot, F19 isVerifiedWrite, reconcile/recover unions (ours Razorpay skip guards +
+      theirs flagFailures/F21), webhook F20 requires_refund. eslint scoped clean.
+- [x] **S4b** components + libs + types resolved — evidence: `7a46af0` (session 2, 2026-09-30) —
+      CheckoutForm (theirs F3 price-consent + GAP-4 cache, ours T-018/env tooltip), OrderTracker
+      union (A1 de-brand + F14), TerminalView F11 batch gating, rider/dashboard T-018+union,
+      useMenu/useCart/useBackgroundLocation unions, RapidoDispatch restaurant.name (V8),
+      customerCache restored, database.types union (idempotency_key/rapido_booked_at/
+      auto_completed_at); OwnerDashboardClient auto-merge kept PlanUsageBanner wiring (V9).
+- [x] **S4c** tests + fixtures neutralized — evidence: `4115b43` + carry-over `918e4b9`
+      (session 2, 2026-09-30) — 100 files (S4c) + 14 files (deps/hardening/migrations/scripts);
+      all 9 conflicted test rows resolved (5 = tip-identical, 2 = union w/ A2 skip-guard tests,
+      anon/batch-posthoc neutralized); fixtures de-branded (resto_customer_v1, Test City,
+      join-trick PII — V8 0 hits); orderActions duplicate nameMap fixed (was SyntaxError at
+      7a46af0); copy-standalone.js HUNT-016 hardening ported (electron-env-exclusion test).
+- [x] **S5** V4–V8 green in one run — evidence (session 2, 2026-09-30, all post-final-fix,
+      same tree as HEAD `918e4b9`):
+      - V4 `npm run lint` → 0 errors, 0 warnings
+      - V5 `npm run test` → `Test Files 153 passed | 2 skipped (155)` /
+        `Tests 1678 passed | 13 skipped (1691)`, 0 failed (baseline ≥1282/12 ✓;
+        template-drift.test.ts in pass set)
+      - V6 `npm run build` → exit 0 (Next 16.3.7, 18/18 pages, `/admin/plan` in routes)
+      - V7 `npm run verify:clone` → template defaults OK
+      - V8 `grep -riE "gaya|919876543210|98765 43210|goodrest" src electron config
+        supabase/migrations` → 0 hits (rg absent; grep used)
+      - V9/V10 re-verified present (plans/usage/license files, all F-markers)
 - [ ] **S6** grouped commits pushed to `go4bite-new` — evidence: ____ (push result)
 
 ## Verification criteria (checkable)
