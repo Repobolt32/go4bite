@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Truck, MapPin, Zap } from 'lucide-react';
+import { CheckCircle2, Truck, MapPin, Zap, Bike } from 'lucide-react';
 import type { OrderRecord } from '@/types/orders';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import PrepTimer from './PrepTimer';
 import RiderPanel from './RiderPanel';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
+import RapidoDispatch from './RapidoDispatch';
+
 
 interface OrderCardProps {
   order: OrderRecord;
@@ -15,6 +17,9 @@ interface OrderCardProps {
   onAccept: (id: string) => void;
   onFoodReady: (id: string) => void;
   onDispatch: (id: string) => void;
+  onMarkDelivered?: (orderId: string) => void;
+  onBookRapido?: (orderId: string) => void;
+  onUnbookRapido?: (orderId: string) => void;
   recommendation?: BatchRecommendationResult | null;
   anchorFriendlyId?: string;
   onCombine?: (orderAId: string, orderBId: string) => void;
@@ -36,12 +41,57 @@ const statusBadge = (status: string | null) => {
   return `px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${colors[status || 'confirmed'] || colors.confirmed}`;
 };
 
+function OFDElapsedTimer({ startedAt, isRapido, overdueAfter = 60, remindPhone, orderId }: { startedAt: string | null; isRapido: boolean; overdueAfter?: number; remindPhone?: string | null; orderId?: string }) {
+  const [elapsedMin, setElapsedMin] = useState(0);
+
+  useEffect(() => {
+    if (!startedAt) return;
+    const update = () => {
+      const started = new Date(startedAt).getTime();
+      if (Number.isFinite(started)) {
+        setElapsedMin(Math.floor((Date.now() - started) / 60000));
+      }
+    };
+    update();
+    const interval = setInterval(update, 30000);
+    return () => clearInterval(interval);
+  }, [startedAt]);
+
+  const isOverdue = elapsedMin >= overdueAfter;
+
+  return (
+    <div className={`p-3 rounded-2xl border ${isOverdue ? 'border-red-200 bg-red-50' : 'border-orange-200 bg-orange-50'}`}>
+      <p
+        className={`text-[11px] font-black flex items-center justify-between ${
+          isOverdue ? 'text-red-700' : 'text-orange-700'
+        }`}
+      >
+        <span>{isRapido ? '🛵 Out with Rapido' : '📦 Out (manual dispatch)'}</span>
+        <span>{elapsedMin}m elapsed {isOverdue && `⚠️ Overdue (>${overdueAfter}m)`}</span>
+      </p>
+      {isOverdue && remindPhone && (
+        <a
+          href={`https://wa.me/91${remindPhone}?text=${encodeURIComponent(`Reminder: order ${orderId} has been out for delivery ${elapsedMin} min. Please update the status.`)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-2 font-semibold underline"
+        >
+          Remind rider
+        </a>
+      )}
+    </div>
+  );
+}
+
 export default function OrderCard({
   order,
   updating,
   onAccept,
   onFoodReady,
   onDispatch,
+  onMarkDelivered,
+  onBookRapido,
+  onUnbookRapido,
   recommendation,
   anchorFriendlyId,
   onCombine,
@@ -56,6 +106,7 @@ export default function OrderCard({
   const [riderOnline, setRiderOnline] = useState<boolean | null>(null);
   const riderOffline = riderOnline === false;
   const isBatchedTrip = !!order.batch_id;
+  const isRapidoBooked = !!order.rapido_booked_at;
   // The server refuses batched-trip dispatch for offline riders (E4), so the
   // button is disabled up-front. Solo dispatch has no online check server-side,
   // so it stays enabled — the chip still warns.
@@ -93,6 +144,11 @@ export default function OrderCard({
             <span className={statusBadge(order.order_status)}>
               {order.order_status?.replace(/_/g, ' ')}
             </span>
+            {isRapidoBooked && (
+              <span className="px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border border-orange-300 bg-orange-100 text-orange-700 flex items-center gap-1">
+                <Bike size={11} className="shrink-0" /> Rapido
+              </span>
+            )}
             {order.prep_deadline && order.order_status === 'preparing' && (
               <PrepTimer prepDeadline={order.prep_deadline} />
             )}
@@ -103,8 +159,8 @@ export default function OrderCard({
 
         {/* Items */}
         <div className="flex flex-wrap gap-1">
-          {order.items.map((item, i) => (
-            <span key={i} className="text-[9px] bg-slate-50 px-2 py-0.5 rounded-md text-slate-600 font-bold">
+          {order.items.map((item) => (
+            <span key={item.id ?? `${item.name}-${item.quantity}`} className="text-[9px] bg-slate-50 px-2 py-0.5 rounded-md text-slate-600 font-bold">
               {item.quantity}x {item.name}
             </span>
           ))}
@@ -114,6 +170,11 @@ export default function OrderCard({
         <div className="flex items-center gap-2 text-[10px] text-slate-400">
           <MapPin size={12} />
           <span className="line-clamp-1">{order.delivery_address}</span>
+          {order.rider_earning != null && order.rider_earning > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-black uppercase tracking-widest whitespace-nowrap">
+              Rider earns ₹{order.rider_earning}
+            </span>
+          )}
           {order.total_amount && (
             <span className="font-black text-slate-800 ml-auto">INR {order.total_amount}</span>
           )}
@@ -137,6 +198,67 @@ export default function OrderCard({
                 : 'Rider offline'}
             </p>
           </div>
+        )}
+
+        {/* Rapido fallback — collapsed icon on EVERY card, display-only (zero DB writes) */}
+        <div className="flex justify-end">
+          <RapidoDispatch
+            orderId={order.id}
+            friendlyId={order.friendly_id}
+            customerName={order.customer_name}
+            customerPhone={order.customer_phone}
+            deliveryAddress={order.delivery_address}
+            lat={order.lat ?? null}
+            lng={order.lng ?? null}
+            totalAmount={order.total_amount}
+          />
+        </div>
+
+        {/* Rapido booking controls */}
+        {!isRapidoBooked &&
+          !order.rider_id &&
+          ['preparing', 'ready'].includes(order.order_status ?? '') &&
+          onBookRapido && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={updating}
+                onClick={() => onBookRapido(order.id)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-700 text-[9px] font-black uppercase tracking-widest transition-colors disabled:opacity-50"
+              >
+                <Bike size={12} className="shrink-0" />
+                Book Rapido
+              </button>
+            </div>
+          )}
+
+        {isRapidoBooked && order.order_status !== 'out_for_delivery' && (
+          <div className="flex items-center justify-between p-2.5 rounded-xl border border-orange-200 bg-orange-50/70">
+            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-100 text-orange-700 text-[9px] font-black uppercase tracking-widest border border-orange-300">
+              <Bike size={12} className="shrink-0" />
+              Booked for Rapido
+            </span>
+            {onUnbookRapido && (
+              <button
+                type="button"
+                disabled={updating}
+                onClick={() => onUnbookRapido(order.id)}
+                className="text-[10px] font-black text-orange-600 hover:text-orange-800 underline underline-offset-2 disabled:opacity-50"
+              >
+                Unbook
+              </button>
+            )}
+          </div>
+        )}
+
+        {order.order_status === 'out_for_delivery' && (
+          <OFDElapsedTimer
+            startedAt={order.rider_started_at ?? order.updated_at}
+            isRapido={isRapidoBooked}
+            overdueAfter={order.rider_id ? 90 : 60}
+            remindPhone={order.rider_id ? order.rider_phone : null}
+            orderId={order.id}
+          />
         )}
 
         {/* Inline dispatch failure (replaces alert() — visible on a busy screen) */}
@@ -189,7 +311,7 @@ export default function OrderCard({
               {`Solo ₹${mergeAlert.soloA}+₹${mergeAlert.soloB} → Trip ₹${mergeAlert.tripEarning}`}
             </p>
             <p className="text-[10px] font-bold text-emerald-700">
-              {`same direction (${mergeAlert.angularDiffDeg}°) · window closes when rider taps Start Riding`}
+              {`window closes when rider taps Start Riding`}
             </p>
             <div className="flex gap-2">
               <button
@@ -235,14 +357,34 @@ export default function OrderCard({
               <CheckCircle2 size={14} /> Food Ready
             </button>
           )}
-          {order.order_status === 'ready' && order.rider_id && (
+          {order.order_status === 'ready' && (
             <button
               onClick={() => onDispatch(order.id)}
-              disabled={riderOffline && isBatchedTrip}
-              title={riderOffline && isBatchedTrip ? 'Rider offline — trip won\u2019t dispatch' : undefined}
+              disabled={!!order.rider_id && riderOffline && isBatchedTrip}
+              title={
+                order.rider_id && riderOffline && isBatchedTrip
+                  ? 'Rider offline — trip won\u2019t dispatch'
+                  : order.rider_id
+                    ? undefined
+                    : 'No rider assigned — moves to Out for Delivery without a rider'
+              }
               className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
             >
-              <Truck size={14} /> Dispatch Rider
+              <Truck size={14} /> Out for Delivery
+            </button>
+          )}
+          {order.order_status === 'out_for_delivery' && (
+            <button
+              onClick={() => onMarkDelivered?.(order.id)}
+              disabled={!!order.rider_id || updating}
+              title={
+                order.rider_id
+                  ? 'Rider completes delivery'
+                  : undefined
+              }
+              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-green-500"
+            >
+              <CheckCircle2 size={14} /> Delivered
             </button>
           )}
         </div>

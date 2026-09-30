@@ -1,7 +1,12 @@
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import OrderBroadcast from './OrderBroadcast';
-import { acceptOrder, getUnassignedOrders } from '@/app/actions/riderActions';
+import { acceptOrder, getOffersForRider, rejectOffer } from '@/app/actions/riderActions';
+
+const mockPush = vi.fn();
+vi.mock('@/components/ui/ToastProvider', () => ({
+  useToast: () => ({ push: mockPush }),
+}));
 
 vi.mock('framer-motion', () => ({
   motion: {
@@ -27,6 +32,7 @@ vi.stubGlobal(
 );
 
 if (typeof navigator !== 'undefined') {
+  // @ts-expect-error - vibrate not in lib.dom types for test env
   navigator.vibrate = vi.fn();
 }
 
@@ -60,6 +66,8 @@ vi.mock('@/lib/supabase', () => {
 
 vi.mock('@/app/actions/riderActions', () => ({
   acceptOrder: vi.fn(() => Promise.resolve({ success: true })),
+  getOffersForRider: vi.fn(() => Promise.resolve({ success: true, data: [] })),
+  rejectOffer: vi.fn(() => Promise.resolve({ success: true })),
   getUnassignedOrders: vi.fn(() => Promise.resolve([])),
 }));
 
@@ -88,14 +96,20 @@ describe('OrderBroadcast', () => {
     insertCallback = undefined;
     updateCallback = undefined;
     vi.clearAllMocks();
+    mockPush.mockClear();
+    vi.mocked(getOffersForRider).mockResolvedValue({ success: true, data: [] });
+    vi.mocked(rejectOffer).mockResolvedValue({ success: true });
+    vi.mocked(acceptOrder).mockResolvedValue({ success: true } as unknown as never);
   });
 
-  it('should render nothing when there is no new order', () => {
-    render(<OrderBroadcast isOnline={true} hasActiveOrder={false} sessionToken="token-123" />);
-    expect(screen.queryByText(/New Order/i)).toBeNull();
+  it('should render nothing when there is no new order', async () => {
+    await act(async () => {
+      render(<OrderBroadcast isOnline={true} hasActiveOrder={false} sessionToken="token-123" riderId="rider-1" />);
+    });
+    expect(screen.queryByText(/New Delivery/i)).toBeNull();
   });
 
-  // BUG-021 wave H: realtime .channel removed — polling via getUnassignedOrders is source of truth; INSERT/UPDATE over realtime no longer supported
+  // BUG-021 wave H: realtime .channel removed — polling via getOffersForRider is source of truth; INSERT/UPDATE over realtime no longer supported
   it.skip('should render broadcast when INSERT event fires with unassigned ready order', async () => {
     render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
 
@@ -118,7 +132,7 @@ describe('OrderBroadcast', () => {
 
     await act(async () => {
       updateCallback!({
-        new: { ...mockOrder, rider_id: 'other-rider', order_status: 'accepted' },
+        new: { ...mockOrder, rider_id: 'other-rider', order_status: 'confirmed' },
       });
     });
     expect(screen.queryByText(/New Delivery/i)).toBeNull();
@@ -156,28 +170,29 @@ describe('OrderBroadcast', () => {
     expect(screen.queryByText(/New Delivery/i)).toBeNull();
   });
 
-  it('fetches unassigned orders on mount and shows the first one', async () => {
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 3.2, rider_earning: 532, customer_name: 'Test User', delivery_address: '123 St' } as unknown as never,
-    ]);
+  it('fetches offers on mount and shows the first one', async () => {
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 3.2, rider_earning: 532, customer_name: 'Test User', delivery_address: '123 St' } as unknown as never],
+    });
 
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
     });
 
-    expect(getUnassignedOrders).toHaveBeenCalledTimes(1);
-    expect(getUnassignedOrders).toHaveBeenCalledWith('token-123');
+    expect(getOffersForRider).toHaveBeenCalledTimes(1);
+    expect(getOffersForRider).toHaveBeenCalledWith('token-123');
     expect(screen.getByText(/New Delivery/i)).toBeInTheDocument();
     expect(screen.getByText(/3.*km/i)).toBeInTheDocument();
     expect(screen.getByText(/532/i)).toBeInTheDocument();
   });
 
-  it('does not fetch unassigned orders when rider has active order', async () => {
+  it('does not fetch offers when rider has active order (audio gate)', async () => {
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={true} />);
     });
 
-    expect(getUnassignedOrders).not.toHaveBeenCalled();
+    expect(getOffersForRider).not.toHaveBeenCalled();
     expect(screen.queryByText(/New Delivery/i)).not.toBeInTheDocument();
   });
 
@@ -207,32 +222,34 @@ describe('OrderBroadcast', () => {
     expect(supabase.removeChannel).toHaveBeenCalledTimes(1);
   });
 
-  it('fetches unassigned orders when hasActiveOrder changes from true to false', async () => {
-    vi.mocked(getUnassignedOrders).mockResolvedValue([]);
+  it('fetches offers when hasActiveOrder changes from true to false', async () => {
+    vi.mocked(getOffersForRider).mockResolvedValue({ success: true, data: [] });
 
     const { rerender } = await act(async () => {
       return render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={true} />);
     });
 
-    expect(getUnassignedOrders).not.toHaveBeenCalled();
+    expect(getOffersForRider).not.toHaveBeenCalled();
 
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-queued', order_status: 'preparing', rider_id: null, distance_km: 1.5, rider_earning: 515, customer_name: 'Queued Customer', delivery_address: '456 Ave' } as unknown as never,
-    ]);
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-queued', order_status: 'preparing', rider_id: null, distance_km: 1.5, rider_earning: 515, customer_name: 'Queued Customer', delivery_address: '456 Ave' } as unknown as never],
+    });
 
     await act(async () => {
       rerender(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
     });
 
-    expect(getUnassignedOrders).toHaveBeenCalledTimes(1);
+    expect(getOffersForRider).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/New Delivery/i)).toBeInTheDocument();
     expect(screen.getByText(/Queued Customer/i)).toBeInTheDocument();
   });
 
   it('does not show duplicate if realtime delivers same order already fetched', async () => {
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 2, rider_earning: 520, customer_name: 'User A', delivery_address: '100 St' } as unknown as never,
-    ]);
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 2, rider_earning: 520, customer_name: 'User A', delivery_address: '100 St' } as unknown as never],
+    });
 
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
@@ -248,13 +265,24 @@ describe('OrderBroadcast', () => {
   });
 
   it('handles fetch error gracefully without crashing', async () => {
-    vi.mocked(getUnassignedOrders).mockRejectedValue(new Error('Network error'));
+    vi.mocked(getOffersForRider).mockRejectedValue(new Error('Network error'));
 
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
     });
 
-    expect(getUnassignedOrders).toHaveBeenCalledTimes(1);
+    expect(getOffersForRider).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/New Delivery/i)).not.toBeInTheDocument();
+  });
+
+  it('handles getOffersForRider success:false without crashing', async () => {
+    vi.mocked(getOffersForRider).mockResolvedValue({ success: false, error: 'Invalid session' });
+
+    await act(async () => {
+      render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
+    });
+
+    expect(getOffersForRider).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/New Delivery/i)).not.toBeInTheDocument();
   });
 
@@ -280,10 +308,11 @@ describe('OrderBroadcast', () => {
     expect(screen.queryByText(/Delivery ₹/)).not.toBeInTheDocument();
   });
 
-  it('should show earning with breakdown when fetched unassigned order has distance_km', async () => {
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-bd', order_status: 'ready', rider_id: null, distance_km: 2.5, rider_earning: 41, customer_name: 'BD User', delivery_address: '500 St' } as unknown as never,
-    ]);
+  it('should show earning with breakdown when fetched offer has distance_km', async () => {
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-bd', order_status: 'ready', rider_id: null, distance_km: 2.5, rider_earning: 41, customer_name: 'BD User', delivery_address: '500 St' } as unknown as never],
+    });
 
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
@@ -294,9 +323,10 @@ describe('OrderBroadcast', () => {
   });
 
   it('should fallback to total when breakdown cannot compute (distance null)', async () => {
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-nod', order_status: 'preparing', rider_id: null, distance_km: null, rider_earning: 500, customer_name: 'NoDist', delivery_address: '999 St' } as unknown as never,
-    ]);
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-nod', order_status: 'preparing', rider_id: null, distance_km: null, rider_earning: 500, customer_name: 'NoDist', delivery_address: '999 St' } as unknown as never],
+    });
 
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
@@ -308,7 +338,9 @@ describe('OrderBroadcast', () => {
   });
 
   it('should ignore insert broadcast if rider is offline', async () => {
-    render(<OrderBroadcast isOnline={false} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
+    await act(async () => {
+      render(<OrderBroadcast isOnline={false} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
+    });
 
     await act(async () => {
       if (insertCallback) {
@@ -334,22 +366,30 @@ describe('OrderBroadcast', () => {
     expect(screen.queryByText(/New Delivery/i)).toBeNull();
   });
 
-  it('should check for unassigned orders on 30s interval tick', async () => {
+  it('should check for offers on 30s interval tick', async () => {
     vi.useFakeTimers();
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-interval', order_status: 'ready', rider_id: null, distance_km: 2, rider_earning: 520, customer_name: 'Interval User', delivery_address: '100 St' } as unknown as never,
-    ]);
+    vi.mocked(getOffersForRider).mockResolvedValue({ success: true, data: [] });
 
-    render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
+    await act(async () => {
+      render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
+    });
 
-    // Clear initial call mocks
-    vi.mocked(getUnassignedOrders).mockClear();
+    // After mount, mock a new offer for interval
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-interval', order_status: 'ready', rider_id: null, distance_km: 2, rider_earning: 520, customer_name: 'Interval User', delivery_address: '100 St' } as unknown as never],
+    });
+    vi.mocked(getOffersForRider).mockClear();
 
     await act(async () => {
       vi.advanceTimersByTime(30000);
     });
+    // Need to flush pending promises after timer
+    await act(async () => {
+      await Promise.resolve();
+    });
 
-    expect(getUnassignedOrders).toHaveBeenCalledTimes(1);
+    expect(getOffersForRider).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Interval User/i)).toBeInTheDocument();
 
     vi.useRealTimers();
@@ -377,42 +417,85 @@ describe('OrderBroadcast', () => {
     vi.useRealTimers();
   });
 
-  // BUG-021 wave H replacements — polling path (getUnassignedOrders) drives broadcast; retained Accept/Reject/vibration/offline coverage without realtime
+  // BUG-021 wave H replacements — polling path (getOffersForRider) drives broadcast; retained Accept/Reject/vibration/offline coverage without realtime
   it('should call acceptOrder and dismiss modal via polling-fetched order when Accept is clicked', async () => {
     const onAccept = vi.fn();
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never,
-    ]);
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never],
+    });
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} onAccept={onAccept} />);
     });
     expect(screen.getByText(/New Delivery/i)).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByText(/Accept/i));
+      fireEvent.click(screen.getByTestId('broadcast-accept-btn'));
     });
-    expect(acceptOrder).toHaveBeenCalledWith('token-123', 'order-1', 'rider-1');
+    await waitFor(() => expect(acceptOrder).toHaveBeenCalledWith('token-123', 'order-1', 'rider-1'));
     expect(onAccept).toHaveBeenCalled();
     expect(screen.queryByText(/New Delivery/i)).toBeNull();
   });
 
-  it('should dismiss broadcast via polling-fetched order when Reject is clicked', async () => {
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never,
-    ]);
+  it('should keep card and show error toast when accept fails (no silent clear)', async () => {
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never],
+    });
+    vi.mocked(acceptOrder).mockResolvedValue({ success: false, error: 'Order already taken or no longer available' } as unknown as never);
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
     });
     expect(screen.getByText(/New Delivery/i)).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByText(/Reject/i));
+      fireEvent.click(screen.getByTestId('broadcast-accept-btn'));
     });
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('Order already taken or no longer available', 'error'));
+    // Card must remain visible
+    expect(screen.getByText(/New Delivery/i)).toBeInTheDocument();
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+  });
+
+  it('should dismiss broadcast via polling-fetched order when Reject succeeds', async () => {
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never],
+    });
+    vi.mocked(rejectOffer).mockResolvedValue({ success: true });
+    await act(async () => {
+      render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
+    });
+    expect(screen.getByText(/New Delivery/i)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('broadcast-reject-btn'));
+    });
+    await waitFor(() => expect(rejectOffer).toHaveBeenCalledWith('token-123', 'order-1'));
     expect(screen.queryByText(/New Delivery/i)).toBeNull();
   });
 
+  it('should keep card and show error toast when reject fails', async () => {
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never],
+    });
+    vi.mocked(rejectOffer).mockResolvedValue({ success: false, error: 'Network error' });
+    await act(async () => {
+      render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
+    });
+    expect(screen.getByText(/New Delivery/i)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('broadcast-reject-btn'));
+    });
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('Could not dismiss offer: Network error', 'error'));
+    expect(rejectOffer).toHaveBeenCalledWith('token-123', 'order-1');
+    // Card must remain visible
+    expect(screen.getByText(/New Delivery/i)).toBeInTheDocument();
+  });
+
   it('should clear polling-fetched broadcast and stop audio when toggled offline', async () => {
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never,
-    ]);
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never],
+    });
     let rerender: ReturnType<typeof render>['rerender'];
     await act(async () => {
       ({ rerender } = render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />));
@@ -427,9 +510,10 @@ describe('OrderBroadcast', () => {
   it('should trigger loop vibration while polling-fetched broadcast order is active', async () => {
     vi.useFakeTimers();
     const vibrateSpy = vi.spyOn(navigator, 'vibrate');
-    vi.mocked(getUnassignedOrders).mockResolvedValue([
-      { id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never,
-    ]);
+    vi.mocked(getOffersForRider).mockResolvedValue({
+      success: true,
+      data: [{ id: 'order-1', order_status: 'ready', rider_id: null, distance_km: 5.2, rider_earning: 552, customer_name: 'Alice', delivery_address: '123 Main St' } as unknown as never],
+    });
     await act(async () => {
       render(<OrderBroadcast isOnline={true} riderId="rider-1" sessionToken="token-123" hasActiveOrder={false} />);
     });
@@ -439,6 +523,22 @@ describe('OrderBroadcast', () => {
       vi.advanceTimersByTime(1500);
     });
     expect(vibrateSpy).toHaveBeenCalledWith([500, 200, 500, 200]);
+    vi.useRealTimers();
+  });
+
+  it('F25: skips the 30s poll while the page is hidden', async () => {
+    vi.useFakeTimers();
+    const hiddenSpy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+    await act(async () => {
+      render(<OrderBroadcast isOnline={true} hasActiveOrder={false} sessionToken="token-123" riderId="rider-1" />);
+    });
+
+    const initialCalls = vi.mocked(getOffersForRider).mock.calls.length;
+    await act(async () => { vi.advanceTimersByTime(90000); });
+
+    expect(vi.mocked(getOffersForRider).mock.calls.length).toBe(initialCalls);
+    hiddenSpy.mockRestore();
     vi.useRealTimers();
   });
 });

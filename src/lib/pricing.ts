@@ -31,7 +31,7 @@ export function calculateDeliveryFee(distanceKm: number): number {
   if (distanceKm <= 2) return DELIVERY_FEE_SLABS.UPTO_2KM;
   if (distanceKm <= 3) return DELIVERY_FEE_SLABS.UPTO_3KM;
   if (distanceKm <= 5) return DELIVERY_FEE_SLABS.UPTO_5KM;
-  return AFTER_5KM_BASE + Math.ceil(distanceKm - 5) * AFTER_5KM_PER_KM;
+  return AFTER_5KM_BASE + Math.ceil(distanceKm) * AFTER_5KM_PER_KM;
 }
 
 export function calculateRiderEarning(distanceKm: number): number {

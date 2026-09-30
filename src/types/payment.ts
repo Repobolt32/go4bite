@@ -72,14 +72,15 @@ export interface RazorpayOptions {
   };
 }
 
-// Internal DB order status lifecycle
+// Internal DB order status lifecycle — must match supabase/migrations/* orders_order_status_check
 export type OrderStatus =
   | 'created'
+  | 'confirmed'
   | 'preparing'
   | 'ready'
   | 'out_for_delivery'
   | 'delivered'
-  | 'failed';
+  | 'cancelled';
 
 // Internal DB payment status (maps to Razorpay payment states + refund lifecycle)
 export type PaymentStatus =

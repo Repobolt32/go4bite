@@ -17,6 +17,7 @@ import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import type { OrderRecord } from '@/types/orders';
 import { updateRefundStatus } from '@/app/actions/orderActions';
 import { useToast } from '@/components/ui/ToastProvider';
+import { formatDateTime } from '@/lib/weekRange';
 
 interface CancelledOrdersClientProps {
   initialOrders: OrderRecord[];
@@ -35,10 +36,12 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
 
   // Filter orders based on refund_status column (defaulting null, undefined, or 'none' to 'pending' if order is cancelled)
   const pendingOrders = orders.filter(
-    (o) => !o.refund_status || o.refund_status === 'pending' || o.refund_status === 'none'
+    (o) =>
+      !o.refund_status || o.refund_status === 'pending' || o.refund_status === 'none' ||
+      o.payment_status === 'requires_refund' || o.payment_status === 'refund_processing'
   );
   const refundedOrders = orders.filter(
-    (o) => o.refund_status === 'refunded'
+    (o) => o.refund_status === 'refunded' || o.payment_status === 'refunded'
   );
 
   const activeOrdersList = activeTab === 'pending' ? pendingOrders : refundedOrders;
@@ -51,9 +54,13 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
     const result = await updateRefundStatus(orderId, nextStatus);
     
     if (result.success && result.data) {
+      const patch: Partial<typeof orders[number]> = { refund_status: result.data?.refund_status ?? null };
+      if ((result.data as { payment_status?: string }).payment_status !== undefined) {
+        patch.payment_status = (result.data as { payment_status?: string }).payment_status as string;
+      }
       setOrders((prev) => 
         prev.map((o) => 
-          o.id === orderId ? { ...o, refund_status: result.data!.refund_status } : o
+          o.id === orderId ? { ...o, ...patch } : o
         )
       );
     } else {
@@ -160,15 +167,7 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
             className="grid grid-cols-1 xl:grid-cols-2 gap-6"
           >
             {activeOrdersList.map((order) => {
-              const formattedDate = order.created_at
-                ? new Date(order.created_at).toLocaleString('en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: true,
-                  })
-                : '';
+              const formattedDate = formatDateTime(order.created_at);
 
               const isOnlinePay = order.payment_method === 'online';
               const isPaid = order.payment_status === 'paid';
@@ -245,9 +244,9 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
                         <ShoppingBag size={11} /> Order Items ({order.items.length})
                       </span>
                       <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
-                        {order.items.map((item, index) => (
+                        {order.items.map((item) => (
                           <div
-                            key={index}
+                            key={item.id ?? `${item.name}-${item.quantity}`}
                             className="inline-flex items-center gap-1.5 text-[10px] bg-slate-50 border border-slate-100 px-2.5 py-1 rounded-xl text-slate-700 font-bold"
                           >
                             <span className="text-primary font-black">{item.quantity}x</span>

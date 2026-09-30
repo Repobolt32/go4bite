@@ -1,10 +1,16 @@
 "use client";
 
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
 import { CheckCircle2, Utensils } from 'lucide-react';
 
-export default function SuccessPage() {
+function SuccessContent() {
+  const searchParams = useSearchParams();
+  const orderId = searchParams.get('order_id');
+  const trackHref = orderId ? `/track/order/${encodeURIComponent(orderId)}` : '/track';
+
   return (
     <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center">
       <motion.div
@@ -27,7 +33,7 @@ export default function SuccessPage() {
         </p>
 
         <div className="space-y-4">
-          <Link href="/track">
+          <Link href={trackHref}>
             <motion.button
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
@@ -66,5 +72,19 @@ export default function SuccessPage() {
         <Utensils size={120} />
       </motion.div>
     </div>
+  );
+}
+
+export default function SuccessPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-white flex items-center justify-center">
+          <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <SuccessContent />
+    </Suspense>
   );
 }

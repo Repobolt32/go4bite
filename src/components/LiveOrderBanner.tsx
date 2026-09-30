@@ -7,12 +7,15 @@ import { ShoppingBag, ArrowRight } from 'lucide-react';
 import { getOrdersByPhone } from '@/app/actions/trackActions';
 import type { OrderSummary } from '@/types/orders';
 import { logger } from '@/lib/logger';
+import { readCustomerCache } from '@/lib/customerCache';
 
 export default function LiveOrderBanner() {
     const [activeOrder, setActiveOrder] = useState<OrderSummary | null>(null);
 
     useEffect(() => {
-        const phone = localStorage.getItem('customer_phone');
+        // readCustomerCache returns the current cache phone and falls back to
+        // (and migrates) the legacy customer_phone key internally.
+        const phone = readCustomerCache()?.phone;
         if (!phone) return;
 
         let cancelled = false;

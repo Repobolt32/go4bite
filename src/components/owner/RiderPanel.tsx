@@ -12,7 +12,7 @@ interface RiderPanelProps {
   onPresence?: (isOnline: boolean | null) => void;
 }
 
-export default function RiderPanel({ orderId, orderStatus, riderId: initialRiderId, riderPhone: initialRiderPhone, onPresence }: RiderPanelProps) {
+export default function RiderPanel({ orderStatus, riderId: initialRiderId, riderPhone: initialRiderPhone, onPresence }: RiderPanelProps) {
   const [riderId, setRiderId] = useState<string | null>(initialRiderId);
   const [riderPhone, setRiderPhone] = useState<string | null>(initialRiderPhone);
   const [riderName, setRiderName] = useState<string | null>(null);

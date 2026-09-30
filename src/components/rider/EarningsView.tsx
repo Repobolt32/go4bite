@@ -67,7 +67,7 @@ export default function EarningsView({
         setSettlement(status.data);
       }
     });
-  }, [riderId]);
+  }, [riderId, sessionToken]);
 
   return (
     <div className="space-y-6">

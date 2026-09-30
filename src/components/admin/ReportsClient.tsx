@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import type { DailyReport } from '@/app/actions/reportActions';
 import { getDailyReport } from '@/app/actions/reportActions';
+import { formatReportDate } from '@/lib/weekRange';
 
 interface ReportsClientProps {
   initialData?: DailyReport;
@@ -29,8 +30,7 @@ function formatCurrency(amount: number): string {
 }
 
 function formatDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  return formatReportDate(dateStr);
 }
 
 function SkeletonCard() {

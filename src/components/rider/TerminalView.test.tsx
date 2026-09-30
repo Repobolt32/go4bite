@@ -753,10 +753,10 @@ describe('TerminalView', () => {
     expect(screen.getByText('Combined by restaurant · 1 trip total ₹97')).toBeInTheDocument();
   });
 
-  it('should render per-stop Navigate and Delivered actions in trip mode', () => {
+  it('should render single combined Navigate and per-stop Delivered actions in trip mode', () => {
     renderTerminal([batchStopA, batchStopB]);
 
-    expect(screen.getAllByText('Navigate')).toHaveLength(2);
+    expect(screen.getAllByText('Navigate')).toHaveLength(1);
     expect(screen.getAllByText('Delivered')).toHaveLength(2);
     expect(screen.getByText('Alice')).toBeInTheDocument();
     expect(screen.getByText('Bob')).toBeInTheDocument();
@@ -780,20 +780,33 @@ describe('TerminalView', () => {
       />
     );
 
-    fireEvent.click(screen.getAllByText('Delivered')[1]);
+    // F11: batch stop 2 is disabled while stop 1 is undelivered — tap stop 1 (enabled) to verify modal opens
+    expect(screen.getAllByText('Delivered')[1]).toBeDisabled();
+    fireEvent.click(screen.getAllByText('Delivered')[0]);
     fireEvent.click(screen.getByText('Yes, Delivered'));
 
     expect(onDelivered).toHaveBeenCalledOnce();
   });
 
-  it('should render two independent cards when batch_id is null', () => {
+  it('should render unbatched pair card when batch_id is null for 2 orders', () => {
     renderTerminal([
       { ...mockActiveOrder, id: 'order-X', batch_id: null, batch_index: null },
       { ...mockActiveOrder, id: 'order-Y', batch_id: null, batch_index: null },
     ]);
 
     expect(screen.queryByText('Batch Trip · 2 stops')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Active Delivery')).toHaveLength(2);
+    expect(screen.getByTestId('unbatched-pair-card')).toBeInTheDocument();
+  });
+
+  it('should render independent cards when 3 orders have batch_id null', () => {
+    renderTerminal([
+      { ...mockActiveOrder, id: 'order-X', batch_id: null, batch_index: null },
+      { ...mockActiveOrder, id: 'order-Y', batch_id: null, batch_index: null },
+      { ...mockActiveOrder, id: 'order-Z', batch_id: null, batch_index: null },
+    ]);
+
+    expect(screen.queryByText('Batch Trip · 2 stops')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Active Delivery')).toHaveLength(3);
   });
 
   it('should render two independent cards when batch_ids differ', () => {

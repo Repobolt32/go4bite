@@ -6,6 +6,8 @@ import type { OrderSummary } from '@/types/orders';
 import Header from '@/components/Header';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
+import { formatFriendlyId } from '@/lib/formatFriendlyId';
+import { formatDateOnly } from '@/lib/weekRange';
 import { ChevronRight, Clock, Package, Utensils } from 'lucide-react';
 
 export default function OrderListPage({ params }: { params: Promise<{ phone: string }> }) {
@@ -68,7 +70,7 @@ export default function OrderListPage({ params }: { params: Promise<{ phone: str
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                            <span className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">{order.friendly_id}</span>
+                            <span className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">{formatFriendlyId(order.friendly_id, order.id)}</span>
                             <span className={`px-3 sm:px-4 py-1.5 rounded-full text-[10px] sm:text-xs font-bold uppercase tracking-widest border ${getStatusColor(order.order_status || 'created')}`}>
                               {(order.order_status || 'created').replace(/_/g, ' ')}
                             </span>
@@ -77,7 +79,7 @@ export default function OrderListPage({ params }: { params: Promise<{ phone: str
                           <div className="flex items-center gap-4 text-sm font-medium text-gray-400">
                             <span className="flex items-center gap-1.5">
                               <Clock size={14} />
-                              {new Date(order.created_at || '').toLocaleDateString()}
+                              {formatDateOnly(order.created_at)}
                             </span>
                             <span className="flex items-center gap-1.5">
                               <Utensils size={14} />

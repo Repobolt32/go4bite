@@ -84,6 +84,7 @@ export function useBackgroundLocation(
     }
 
     let isSubscribed = true;
+    let cancelled = false;
     let webWatcherId: number | null = null;
     let nativeStarted = false;
     let locationListener: ((data: LocationFix) => void) | null = null;
@@ -97,18 +98,32 @@ export function useBackgroundLocation(
       }
 
       webWatcherId = navigator.geolocation.watchPosition(
-        (position) => {
+        async (position) => {
           if (!isSubscribed) return;
           const { latitude, longitude } = position.coords;
           setLastLat(latitude);
           setLastLng(longitude);
-          setGeoError(null);
-          consecutiveErrorsRef.current = 0;
           const now = Date.now();
           if (now - lastUpdateRef.current >= 5000) {
             lastUpdateRef.current = now;
-            updateLocation(sessionToken || '', riderId, latitude, longitude);
+            // F12: the server resolves {success:false} on auth/throttle/DB
+            // failure — inspect it instead of fire-and-forget.
+            const res = await updateLocation(sessionToken || '', riderId, latitude, longitude);
+            // F12 (review): unmounted while the write was in flight — do not
+            // surface a stale result against a dead subscription.
+            if (!isSubscribed) return;
+            if (!res.success) {
+              consecutiveErrorsRef.current += 1;
+              // Server rejections are specific (auth/throttle) — surface
+              // immediately; the >=3 gate stays for flaky browser errors.
+              const errorMsg = res.error || 'Location update rejected by server.';
+              setGeoError(errorMsg);
+              if (onLocationError) onLocationError(errorMsg);
+              return;
+            }
           }
+          setGeoError(null);
+          consecutiveErrorsRef.current = 0;
         },
         (err) => {
           if (!isSubscribed) return;
@@ -135,13 +150,23 @@ export function useBackgroundLocation(
       // Get a fresh fix immediately before restarting the watch
       if (sessionToken && riderId) {
         navigator.geolocation.getCurrentPosition(
-          (pos) => {
+          async (pos) => {
             if (!isSubscribed) return;
             const { latitude, longitude } = pos.coords;
             setLastLat(latitude);
             setLastLng(longitude);
             lastUpdateRef.current = Date.now();
-            updateLocation(sessionToken, riderId, latitude, longitude);
+            const res = await updateLocation(sessionToken, riderId, latitude, longitude);
+            if (!isSubscribed) return;
+            if (!res.success) {
+              consecutiveErrorsRef.current += 1;
+              const errorMsg = res.error || 'Location update rejected by server.';
+              setGeoError(errorMsg);
+              if (onLocationError) onLocationError(errorMsg);
+              return;
+            }
+            setGeoError(null);
+            consecutiveErrorsRef.current = 0;
           },
           () => { /* ignore one-shot error, watchPosition will recover */ },
           { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
@@ -168,6 +193,11 @@ export function useBackgroundLocation(
             consecutiveErrorsRef.current = 0;
           };
           await LocationSync.addListener('locationUpdate', locationListener);
+          if (!isSubscribed || cancelled) {
+            LocationSync.removeListener('locationUpdate', locationListener).catch(() => {});
+            locationListener = null;
+            return;
+          }
 
           const rawOrigin = typeof window !== 'undefined' ? window.location.origin : '';
           const isCapacitorLocal =
@@ -188,6 +218,10 @@ export function useBackgroundLocation(
             intervalMillis: 8000,
             distanceFilterMeters: 10,
           });
+          if (!isSubscribed || cancelled) {
+            LocationSync.stopTracking().catch(() => {});
+            return;
+          }
           nativeStarted = true;
 
         } catch (err) {
@@ -212,6 +246,7 @@ export function useBackgroundLocation(
 
     return () => {
       isSubscribed = false;
+      cancelled = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       if (locationListener) {
         LocationSync.removeListener('locationUpdate', locationListener).catch((err) => {

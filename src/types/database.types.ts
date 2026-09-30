@@ -511,6 +511,8 @@ export type Database = {
           refund_status: string | null
           deleted_at: string | null
           idempotency_key: string | null
+          rapido_booked_at: string | null
+          auto_completed_at: string | null
         }
         Insert: {
           accepted_at?: string | null
@@ -560,6 +562,8 @@ export type Database = {
           refund_status?: string | null
           deleted_at?: string | null
           idempotency_key?: string | null
+          rapido_booked_at?: string | null
+          auto_completed_at?: string | null
         }
         Update: {
           accepted_at?: string | null
@@ -609,6 +613,8 @@ export type Database = {
           refund_status?: string | null
           deleted_at?: string | null
           idempotency_key?: string | null
+          rapido_booked_at?: string | null
+          auto_completed_at?: string | null
         }
         Relationships: [
           {

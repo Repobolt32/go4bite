@@ -1,30 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import {
-  angularDiffDeg,
-  bearingDeg,
-  estimateOwnerSaving,
-  getBatchRecommendation,
-  haversineKm,
-  isBatchable,
-  meetsDetourGuard,
-  suggestStops,
-  BATCH_MAX_ANGULAR_DIFF_DEG,
-  BATCH_MAX_DETOUR_RATIO,
   BATCH_MAX_SIZE,
-  BATCH_NEAR_STORE_KM,
-  BATCH_RIDER_PROXIMITY_KM,
+  estimateOwnerSaving,
+  findLostBatchPairs,
+  haversineKm,
+  isDelayBatchable,
+  prepRemainingMinutes,
+  PROMISE_BUFFER_MIN,
+  suggestStops,
   type BatchableOrder,
-  type BatchableRider,
   type LatLng,
 } from '@/lib/batch';
 
 const RESTO: LatLng = { lat: 24.79, lng: 79.35 };
 const NORTH_FAR: LatLng = { lat: 24.81, lng: 79.35 };
 const NORTH_NEAR: LatLng = { lat: 24.8, lng: 79.35 };
-const EAST_FAR: LatLng = { lat: 24.79, lng: 79.37 };
-const SOUTH_FAR: LatLng = { lat: 24.77, lng: 79.35 };
-const SOUTH_NEAR: LatLng = { lat: 24.788, lng: 79.35 };
-const BEARING_100: LatLng = { lat: 24.78687, lng: 79.36951 };
 
 function makeOrder(overrides: Partial<BatchableOrder> & { id: string }): BatchableOrder {
   return {
@@ -38,390 +28,198 @@ function makeOrder(overrides: Partial<BatchableOrder> & { id: string }): Batchab
   };
 }
 
-function makeAnchor(
+function makeHeld(
   id: string,
-  riderId: string,
-  stop: LatLng,
+  riderId: string | null,
+  stop: LatLng | null,
   status: string | null = 'preparing',
+  batchId: string | null = null,
 ): BatchableOrder {
   return makeOrder({
     id,
     order_status: status,
     rider_id: riderId,
-    lat: stop.lat,
-    lng: stop.lng,
+    batch_id: batchId,
+    lat: stop?.lat ?? null,
+    lng: stop?.lng ?? null,
   });
 }
 
-function makeCandidate(id: string, stop: LatLng): BatchableOrder {
-  return makeOrder({ id, order_status: 'ready', lat: stop.lat, lng: stop.lng });
-}
-
-function makeRider(id: string, location: LatLng | null): BatchableRider {
-  return { id, current_location: location };
-}
-
-const riderAtStore = makeRider('rider-1', { ...RESTO });
-
-describe('batch eligibility engine', () => {
+describe('batch — simplified rule tripKm <= distA + distB', () => {
   describe('haversineKm', () => {
-    it('should return 0 for identical points', () => {
+    it('returns 0 for identical points', () => {
       expect(haversineKm(RESTO, { ...RESTO })).toBe(0);
     });
 
-    it('should measure 1 degree of latitude as ~111.19 km', () => {
-      expect(haversineKm({ lat: 0, lng: 0 }, { lat: 1, lng: 0 })).toBeCloseTo(
-        111.19,
-        1,
-      );
+    it('measures 1 degree of latitude as ~111.19 km', () => {
+      expect(haversineKm({ lat: 0, lng: 0 }, { lat: 1, lng: 0 })).toBeCloseTo(111.19, 1);
     });
   });
 
-  describe('bearingDeg', () => {
-    it('should return cardinal bearings from the restaurant', () => {
-      expect(bearingDeg(RESTO, NORTH_FAR)).toBeCloseTo(0, 0);
-      expect(bearingDeg(RESTO, EAST_FAR)).toBeCloseTo(90, 0);
-      expect(bearingDeg(RESTO, SOUTH_FAR)).toBeCloseTo(180, 0);
+  describe('isDelayBatchable', () => {
+    it('allows batched ETA within both buffer and promise', () => {
+      // 15 <= solo(10)+10 AND 15 <= promise(30)
+      expect(isDelayBatchable(15, 10, 30)).toBe(true);
+    });
+
+    it('blocks when delay exceeds the 10-min buffer over solo ETA', () => {
+      expect(isDelayBatchable(21, 10, 999)).toBe(false);
+    });
+
+    it('blocks when batched ETA misses the promise', () => {
+      expect(isDelayBatchable(10, 5, 9)).toBe(false);
+    });
+
+    it('allows exact boundary equality on both conditions', () => {
+      expect(isDelayBatchable(20, 10, 20)).toBe(true);
+    });
+
+    it('fails closed on non-finite inputs', () => {
+      expect(isDelayBatchable(NaN, 10, 30)).toBe(false);
+      expect(isDelayBatchable(10, Infinity, 30)).toBe(false);
+      expect(isDelayBatchable(10, 10, NaN)).toBe(false);
+    });
+
+    it('fails closed on negative inputs', () => {
+      expect(isDelayBatchable(-1, 10, 30)).toBe(false);
+      expect(isDelayBatchable(10, -1, 30)).toBe(false);
     });
   });
 
-  describe('angularDiffDeg', () => {
-    it('should return the smaller arc between two bearings', () => {
-      expect(angularDiffDeg(10, 10)).toBe(0);
-      expect(angularDiffDeg(0, 90)).toBe(90);
-      expect(angularDiffDeg(0, 180)).toBe(180);
-      expect(angularDiffDeg(350, 10)).toBe(20);
-      expect(angularDiffDeg(10, 350)).toBe(20);
-      expect(angularDiffDeg(0, 270)).toBe(90);
+  describe('prepRemainingMinutes', () => {
+    const NOW = new Date('2026-09-23T00:04:00.000Z');
+
+    it('returns 0 for ready orders regardless of deadline', () => {
+      expect(prepRemainingMinutes('2099-01-01T00:00:00.000Z', 'ready', NOW)).toBe(0);
+    });
+
+    it('returns remaining minutes for a preparing order', () => {
+      // deadline 00:10 minus now 00:04 = 6 min
+      expect(prepRemainingMinutes('2026-09-23T00:10:00.000Z', 'preparing', NOW)).toBeCloseTo(6, 6);
+    });
+
+    it('clamps expired deadlines to 0', () => {
+      expect(prepRemainingMinutes('2026-09-23T00:00:00.000Z', 'preparing', NOW)).toBe(0);
+    });
+
+    it('returns 0 for missing or invalid deadlines', () => {
+      expect(prepRemainingMinutes(null, 'preparing', NOW)).toBe(0);
+      expect(prepRemainingMinutes(undefined, 'preparing', NOW)).toBe(0);
+      expect(prepRemainingMinutes('not-a-date', 'preparing', NOW)).toBe(0);
     });
   });
 
-  describe('isBatchable angular threshold', () => {
-    it('should accept same-direction stops', () => {
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', NORTH_NEAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(true);
-    });
-
-    it('should accept perpendicular stops at exactly 90 degrees', () => {
-      const diff = angularDiffDeg(
-        bearingDeg(RESTO, NORTH_FAR),
-        bearingDeg(RESTO, EAST_FAR),
-      );
-      expect(diff).toBeLessThanOrEqual(BATCH_MAX_ANGULAR_DIFF_DEG);
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', EAST_FAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(true);
-    });
-
-    it('should reject opposite-direction stops', () => {
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', SOUTH_FAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
-      expect(result.reason).toContain('direction mismatch');
-    });
-
-    it('should reject stops just past the 90 degree limit', () => {
-      const diff = angularDiffDeg(
-        bearingDeg(RESTO, NORTH_FAR),
-        bearingDeg(RESTO, BEARING_100),
-      );
-      expect(diff).toBeGreaterThan(BATCH_MAX_ANGULAR_DIFF_DEG);
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', BEARING_100),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
+  describe('PROMISE_BUFFER_MIN', () => {
+    it('is 10 minutes', () => {
+      expect(PROMISE_BUFFER_MIN).toBe(10);
     });
   });
 
-  describe('isBatchable near-store bearing skip', () => {
-    it('should skip the bearing check when a stop is within 0.3 km of the resto', () => {
-      expect(haversineKm(RESTO, SOUTH_NEAR)).toBeLessThanOrEqual(
-        BATCH_NEAR_STORE_KM,
-      );
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', SOUTH_NEAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(true);
+  describe('estimateOwnerSaving', () => {
+    it('owner saving uses ceil math and stays >= 0 under the rule', () => {
+      expect(estimateOwnerSaving(2.2, 2.2, 4.3)).toBe(2 * (3 + 3 - 5)); // 2
+      expect(estimateOwnerSaving(3, 4, 7)).toBe(0);
     });
 
-    it('should still reject opposite far stops outside the near-store radius', () => {
-      expect(haversineKm(RESTO, SOUTH_FAR)).toBeGreaterThan(BATCH_NEAR_STORE_KM);
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', SOUTH_FAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
-    });
-  });
-
-  describe('isBatchable rider proximity boundary', () => {
-    it('should accept a rider 0.9 km from the restaurant', () => {
-      const location: LatLng = { lat: 24.7981, lng: 79.35 };
-      expect(haversineKm(location, RESTO)).toBeLessThanOrEqual(
-        BATCH_RIDER_PROXIMITY_KM,
-      );
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', NORTH_NEAR),
-        rider: makeRider('rider-1', location),
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(true);
+    it('clamps negative saving to 0 (trip longer than sum)', () => {
+      // Without the clamp this would be 2*(1+1-5) = -6; must stay >=0
+      expect(estimateOwnerSaving(1, 1, 5)).toBe(0);
     });
 
-    it('should reject a rider 1.2 km from the restaurant', () => {
-      const location: LatLng = { lat: 24.8008, lng: 79.35 };
-      expect(haversineKm(location, RESTO)).toBeGreaterThan(
-        BATCH_RIDER_PROXIMITY_KM,
-      );
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', NORTH_NEAR),
-        rider: makeRider('rider-1', location),
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
-      expect(result.reason).toBe('rider too far from restaurant');
-    });
-
-    it('should reject when rider location is unknown', () => {
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: makeCandidate('b', NORTH_NEAR),
-        rider: makeRider('rider-1', null),
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
-      expect(result.reason).toBe('rider location unknown');
-    });
-  });
-
-  describe('isBatchable order-state rules', () => {
-    it('should accept anchor A in preparing status', () => {
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR, 'preparing'),
-        orderB: makeCandidate('b', NORTH_NEAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(true);
-    });
-
-    it('should accept anchor A in ready status', () => {
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR, 'ready'),
-        orderB: makeCandidate('b', NORTH_NEAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(true);
-    });
-
-    it('should never accept anchor A once out for delivery', () => {
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR, 'out_for_delivery'),
-        orderB: makeCandidate('b', NORTH_NEAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
-      expect(result.reason).toBe('A already out for delivery');
-    });
-
-    it('should reject anchor A held by a different rider', () => {
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-2', NORTH_FAR),
-        orderB: makeCandidate('b', NORTH_NEAR),
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
-      expect(result.reason).toBe('A not held by rider');
-    });
-
-    it('should reject B that is not ready', () => {
-      const notReady = makeOrder({
-        id: 'b',
-        order_status: 'preparing',
-        lat: NORTH_NEAR.lat,
-        lng: NORTH_NEAR.lng,
-      });
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: notReady,
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
-      expect(result.reason).toBe('B not ready');
-    });
-
-    it('should reject B that is already assigned', () => {
-      const assigned = makeCandidate('b', NORTH_NEAR);
-      assigned.rider_id = 'rider-9';
-      const result = isBatchable({
-        orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-        orderB: assigned,
-        rider: riderAtStore,
-        resto: RESTO,
-      });
-      expect(result.eligible).toBe(false);
-      expect(result.reason).toBe('B already assigned');
-    });
-
-    it('should reject already-batched orders', () => {
-      const batchedA = makeAnchor('a', 'rider-1', NORTH_FAR);
-      batchedA.batch_id = 'batch-1';
-      expect(
-        isBatchable({
-          orderA: batchedA,
-          orderB: makeCandidate('b', NORTH_NEAR),
-          rider: riderAtStore,
-          resto: RESTO,
-        }).eligible,
-      ).toBe(false);
-      const batchedB = makeCandidate('b', NORTH_NEAR);
-      batchedB.batch_id = 'batch-1';
-      expect(
-        isBatchable({
-          orderA: makeAnchor('a', 'rider-1', NORTH_FAR),
-          orderB: batchedB,
-          rider: riderAtStore,
-          resto: RESTO,
-        }).eligible,
-      ).toBe(false);
+    it('returns 0 for non-finite inputs', () => {
+      expect(estimateOwnerSaving(NaN, 4, 3)).toBe(0);
+      expect(estimateOwnerSaving(3, 4, Infinity)).toBe(0);
     });
   });
 
   describe('suggestStops', () => {
-    it('should order the nearer-to-resto stop first', () => {
-      const far = makeAnchor('a', 'rider-1', NORTH_FAR);
-      const near = makeCandidate('b', NORTH_NEAR);
+    it('puts the nearer order first', () => {
+      const far = makeHeld('a', 'rider-1', NORTH_FAR, 'preparing');
+      const near = makeHeld('b', 'rider-1', NORTH_NEAR, 'preparing');
+      // resto -> near is shorter, so near (b) should be first regardless of arg order
       expect(suggestStops(far, near, RESTO)).toEqual(['b', 'a']);
       expect(suggestStops(near, far, RESTO)).toEqual(['b', 'a']);
     });
 
-    it('should keep A first on an exact distance tie', () => {
-      const first = makeAnchor('a', 'rider-1', NORTH_FAR);
-      const second = makeCandidate('b', { ...NORTH_FAR });
+    it('keeps orderA first on an exact distance tie', () => {
+      const first = makeHeld('a', 'rider-1', NORTH_FAR, 'preparing');
+      const second = makeHeld('b', 'rider-1', { ...NORTH_FAR }, 'preparing');
       expect(suggestStops(first, second, RESTO)).toEqual(['a', 'b']);
     });
-  });
 
-  describe('getBatchRecommendation', () => {
-    it('should pick the anchor with the smallest angular diff', () => {
-      const orderB = makeCandidate('b', NORTH_NEAR);
-      const bestAnchor = makeAnchor('a-best', 'rider-1', NORTH_FAR);
-      const worseAnchor = makeAnchor('a-worse', 'rider-2', EAST_FAR);
-      const result = getBatchRecommendation({
-        orderB,
-        anchors: [worseAnchor, bestAnchor],
-        riders: [riderAtStore, makeRider('rider-2', { ...RESTO })],
-        resto: RESTO,
-      });
-      expect(result).not.toBeNull();
-      expect(result?.orderBId).toBe('b');
-      expect(result?.riderId).toBe('rider-1');
-      expect(result?.orderAId).toBe('a-best');
-      expect(result?.ownerSaving).toBeGreaterThanOrEqual(0);
-    });
-
-    it('should break angular ties by earliest accept time', () => {
-      const orderB = makeCandidate('b', NORTH_NEAR);
-      const late = makeAnchor('a-late', 'rider-1', NORTH_FAR);
-      late.rider_accepted_at = '2026-09-10T12:10:00Z';
-      const early = makeAnchor('a-early', 'rider-2', { ...NORTH_FAR });
-      early.rider_accepted_at = '2026-09-10T12:00:00Z';
-      const result = getBatchRecommendation({
-        orderB,
-        anchors: [late, early],
-        riders: [riderAtStore, makeRider('rider-2', { ...RESTO })],
-        resto: RESTO,
-      });
-      expect(result?.orderAId).toBe('a-early');
-      expect(result?.riderId).toBe('rider-2');
-    });
-
-    it('should compute ownerSaving from solo legs minus the shared trip', () => {
-      const orderA = makeAnchor('a', 'rider-1', NORTH_FAR);
-      orderA.distance_km = 2.2;
-      const orderB = makeCandidate('b', NORTH_NEAR);
-      orderB.distance_km = 1.1;
-      const result = getBatchRecommendation({
-        orderB,
-        anchors: [orderA],
-        riders: [riderAtStore],
-        resto: RESTO,
-      });
-      expect(result?.ownerSaving).toBe(4);
-    });
-
-    it('should return null when no anchor matches', () => {
-      const orderB = makeCandidate('b', NORTH_NEAR);
-      const result = getBatchRecommendation({
-        orderB,
-        anchors: [makeAnchor('a', 'rider-1', SOUTH_FAR)],
-        riders: [riderAtStore],
-        resto: RESTO,
-      });
-      expect(result).toBeNull();
-    });
-
-    it('should return null for a B that is not a ready unassigned order', () => {
-      const assigned = makeCandidate('b', NORTH_NEAR);
-      assigned.rider_id = 'rider-9';
-      expect(
-        getBatchRecommendation({
-          orderB: assigned,
-          anchors: [makeAnchor('a', 'rider-1', NORTH_FAR)],
-          riders: [riderAtStore],
-          resto: RESTO,
-        }),
-      ).toBeNull();
+    it('falls back to [orderA.id, orderB.id] when a stop has no coordinates', () => {
+      const withCoords = makeHeld('a', 'rider-1', NORTH_FAR, 'preparing');
+      const withoutCoords = makeOrder({ id: 'b', order_status: 'ready', rider_id: 'rider-1' });
+      expect(suggestStops(withCoords, withoutCoords, RESTO)).toEqual(['a', 'b']);
+      expect(suggestStops(withoutCoords, withCoords, RESTO)).toEqual(['b', 'a']);
     });
   });
 
-  describe('ownerSaving guard', () => {
-    it('should never report a negative saving', () => {
-      const orderA = makeAnchor('a', 'rider-1', NORTH_FAR);
-      orderA.distance_km = 2.2;
-      const orderB = makeCandidate('b', SOUTH_FAR);
-      orderB.distance_km = 2.2;
-      expect(estimateOwnerSaving(orderA, orderB, RESTO)).toBe(0);
+  describe('findLostBatchPairs', () => {
+    it('groups solo orders by rider and skips batched', () => {
+      const a1 = makeHeld('a1', 'rider-1', NORTH_FAR, 'preparing', null);
+      const a2 = makeHeld('a2', 'rider-1', NORTH_NEAR, 'ready', null);
+      const batched = makeHeld('a3', 'rider-1', NORTH_FAR, 'ready', 'batch-1');
+      const otherRider = makeHeld('b1', 'rider-2', NORTH_FAR, 'preparing', null);
+      const otherRider2 = makeHeld('b2', 'rider-2', NORTH_NEAR, 'ready', null);
+
+      const pairs = findLostBatchPairs([a1, a2, batched, otherRider, otherRider2]);
+
+      // rider-1: one pair (a1,a2) — batched excluded
+      // rider-2: one pair (b1,b2)
+      expect(pairs).toHaveLength(2);
+      const rider1Pairs = pairs.filter((p) => p.riderId === 'rider-1');
+      const rider2Pairs = pairs.filter((p) => p.riderId === 'rider-2');
+      expect(rider1Pairs).toHaveLength(1);
+      expect(rider1Pairs[0].orderA.id).toBe('a1');
+      expect(rider1Pairs[0].orderB.id).toBe('a2');
+      expect(rider2Pairs).toHaveLength(1);
+      expect(rider2Pairs[0].orderA.id).toBe('b1');
+      expect(rider2Pairs[0].orderB.id).toBe('b2');
+    });
+
+    it('skips orders without rider_id, without lat/lng, or with non-held status', () => {
+      const noRider = makeHeld('x1', null, NORTH_FAR, 'preparing', null);
+      const noCoords = makeOrder({ id: 'x2', order_status: 'ready', rider_id: 'rider-1' });
+      const outForDelivery = makeHeld('x3', 'rider-1', NORTH_FAR, 'out_for_delivery', null);
+      const delivered = makeHeld('x4', 'rider-1', NORTH_FAR, 'delivered', null);
+      const solo1 = makeHeld('a1', 'rider-1', NORTH_FAR, 'preparing', null);
+      // Only solo1 qualifies; no pair can be formed
+      expect(findLostBatchPairs([noRider, noCoords, outForDelivery, delivered, solo1])).toHaveLength(0);
+    });
+
+    it('returns all unique pair combinations per rider (n choose 2)', () => {
+      const o1 = makeHeld('o1', 'rider-1', NORTH_FAR, 'preparing', null);
+      const o2 = makeHeld('o2', 'rider-1', NORTH_NEAR, 'ready', null);
+      const o3 = makeHeld('o3', 'rider-1', { lat: 24.805, lng: 79.35 }, 'ready', null);
+      const pairs = findLostBatchPairs([o1, o2, o3]);
+      expect(pairs).toHaveLength(3); // 3 choose 2
+      const ids = pairs.map((p) => [p.orderA.id, p.orderB.id].sort().join('+')).sort();
+      expect(ids).toEqual(['o1+o2', 'o1+o3', 'o2+o3'].sort());
+    });
+
+    it('does not pair orders across different riders', () => {
+      const a = makeHeld('a1', 'rider-1', NORTH_FAR, 'preparing', null);
+      const b = makeHeld('b1', 'rider-2', NORTH_NEAR, 'preparing', null);
+      expect(findLostBatchPairs([a, b])).toHaveLength(0);
+    });
+
+    it('returns empty array when no rider has at least two qualifying orders', () => {
+      const solo = makeHeld('solo', 'rider-1', NORTH_FAR, 'ready', null);
+      expect(findLostBatchPairs([solo])).toHaveLength(0);
+      expect(findLostBatchPairs([])).toHaveLength(0);
+    });
+
+    it('accepts only preparing and ready statuses (both allowed)', () => {
+      const prep = makeHeld('p1', 'rider-1', NORTH_FAR, 'preparing', null);
+      const ready = makeHeld('r1', 'rider-1', NORTH_NEAR, 'ready', null);
+      expect(findLostBatchPairs([prep, ready])).toHaveLength(1);
     });
   });
 
-  describe('batch size and detour constants', () => {
-    it('should cap MVP batches at 2 stops', () => {
+  describe('BATCH_MAX_SIZE', () => {
+    it('caps MVP batches at 2 stops', () => {
       expect(BATCH_MAX_SIZE).toBe(2);
-    });
-
-    it('should gate 3-stop unlocks behind the detour ratio', () => {
-      expect(meetsDetourGuard(5, 4)).toBe(true);
-      expect(meetsDetourGuard(5.6, 4)).toBe(true);
-      expect(meetsDetourGuard(6, 4)).toBe(false);
-      expect(BATCH_MAX_DETOUR_RATIO).toBe(1.4);
     });
   });
 });

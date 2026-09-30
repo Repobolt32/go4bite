@@ -7,11 +7,13 @@ import { createOrder, generateRazorpayOrder, verifyPaymentSignature } from '@/ap
 import { getActiveOffers } from '@/app/actions/offerActions';
 import { applyOffers, type ActiveOffer, type OfferResult } from '@/lib/offers';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Phone, User, MapPin, CreditCard, Loader2, Navigation, ShoppingBag, Tag, Percent, Truck, RefreshCw } from 'lucide-react';
+import { Phone, User, MapPin, CreditCard, Loader2, Navigation, ShoppingBag, Tag, Percent, Truck, RefreshCw, AlertTriangle } from 'lucide-react';
 import Script from 'next/script';
 import { RazorpayPaymentCallback, RazorpayOptions, RazorpayErrorResponse } from '@/types/payment';
 import { calculateDeliveryFee } from '@/lib/pricing';
 import { restaurant } from '../../config/restaurant';
+import { logger } from '@/lib/logger';
+// BUG-055 fix: store google.maps.MapsEventListener handle and call google.maps.event.removeListener(handle) or clearInstanceListeners on cleanup
 
 const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
 const ONLINE_PAY_ENABLED = Boolean(RAZORPAY_KEY_ID);
@@ -32,6 +34,25 @@ function locationStatusClasses(type: LocationStatusType): string {
   }
 }
 
+import {
+  readCustomerCache,
+  saveCustomerCache,
+  CUSTOMER_CACHE_KEY,
+  LEGACY_PHONE_KEY,
+  isValidCustomerCache,
+  type CustomerCachePayload,
+} from '@/lib/customerCache';
+
+// Versioned customer cache key: 'goodrest_customer_v1'
+export {
+  CUSTOMER_CACHE_KEY,
+  LEGACY_PHONE_KEY,
+  isValidCustomerCache,
+  saveCustomerCache,
+};
+export type { CustomerCachePayload };
+
+
 declare global {
   interface Window {
     Razorpay: new (options: RazorpayOptions) => {
@@ -45,9 +66,11 @@ interface GoogleMapInstance {
   setCenter: (latLng: { lat: number; lng: number }) => void;
 }
 
+type MapsEventListener = { remove: () => void };
+
 interface GoogleMarkerInstance {
   setPosition: (latLng: { lat: number; lng: number }) => void;
-  addListener: (event: string, cb: () => void) => void;
+  addListener: (event: string, cb: () => void) => MapsEventListener;
   getPosition: () => { lat: () => number; lng: () => number } | null;
   setMap: (map: GoogleMapInstance | null) => void;
 }
@@ -118,6 +141,8 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   // with an unchanged cart reuses the already-created order row instead of
   // orphaning it (OpenBug 3.3). Server reuses the Razorpay order per row.
   const pendingOrderRef = useRef<{ orderId: string; cartKey: string } | null>(null);
+  const [priceConfirm, setPriceConfirm] = useState<{ displayed: number; server: number; orderId: string; cod: boolean } | null>(null);
+  const consentRef = useRef<number | null>(null);
   const isTestMode = typeof window !== 'undefined' && (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.startsWith('rzp_test_') || false);
 
   const [formData, setFormData] = useState({
@@ -151,10 +176,9 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<GoogleMapInstance | null>(null);
   const markerInstanceRef = useRef<GoogleMarkerInstance | null>(null);
+  const dragListenerRef = useRef<MapsEventListener | null>(null);
   const [offersLoading, setOffersLoading] = useState(false);
-  const [isRazorpayReady, setIsRazorpayReady] = useState(
-    typeof window !== 'undefined' && typeof window.Razorpay !== 'undefined'
-  );
+  const [isRazorpayReady, setIsRazorpayReady] = useState(false);
 
   const fetchOffers = useCallback(async () => {
     setOffersLoading(true);
@@ -175,9 +199,38 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   useEffect(() => {
     fetchOffers();
     if (typeof window !== 'undefined') {
-      const savedPhone = localStorage.getItem('customer_phone');
-      if (savedPhone) {
-        setFormData(prev => ({ ...prev, phone: savedPhone }));
+      try {
+        const cached = readCustomerCache();
+        if (cached) {
+          setFormData(prev => ({
+            ...prev,
+            name: cached.name,
+            phone: cached.phone,
+            address: cached.address,
+            lat: cached.lat,
+            lng: cached.lng,
+          }));
+
+          if (
+            cached.lat !== null &&
+            cached.lng !== null &&
+            Number.isFinite(cached.lat) &&
+            Number.isFinite(cached.lng) &&
+            cached.lat >= -90 &&
+            cached.lat <= 90 &&
+            cached.lng >= -180 &&
+            cached.lng <= 180
+          ) {
+            setShowMap(true);
+            setLocationStatus({
+              type: 'info',
+              message: 'Using your last delivery location — tap Detect Location to re-check or drag the pin',
+            });
+            setDeliveryFee(0);
+          }
+        }
+      } catch (err) {
+        logger.error('[CheckoutForm] Failed to hydrate customer address cache', err);
       }
     }
   }, [fetchOffers]);
@@ -196,9 +249,24 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       : mapPreview;
     if (!center) return;
 
-    const google = (window as unknown as { google?: { maps: { Map: new (el: HTMLElement, opt: Record<string, unknown>) => GoogleMapInstance; Marker: new (opt: Record<string, unknown>) => GoogleMarkerInstance } } }).google;
+    const google = (window as unknown as { google?: { maps: { Map: new (el: HTMLElement, opt: Record<string, unknown>) => GoogleMapInstance; Marker: new (opt: Record<string, unknown>) => GoogleMarkerInstance; event?: { removeListener: (h: unknown) => void; clearInstanceListeners: (obj: unknown) => void } } } }).google;
     if (!google || !google.maps) {
       console.warn('Google Maps API not loaded yet.');
+      if (dragListenerRef.current) {
+        try {
+          const g = (window as unknown as { google?: { maps?: { event?: { removeListener: (h: unknown) => void } } } }).google;
+          if (g?.maps?.event?.removeListener) g.maps.event.removeListener(dragListenerRef.current);
+          else dragListenerRef.current.remove();
+        } catch {}
+        dragListenerRef.current = null;
+      }
+      if (markerInstanceRef.current) {
+        try { markerInstanceRef.current.setMap(null); } catch {}
+        markerInstanceRef.current = null;
+      }
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current = null;
+      }
       return;
     }
 
@@ -221,15 +289,16 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       });
       markerInstanceRef.current = marker;
 
-      marker.addListener('dragend', async () => {
+      const handle = marker.addListener('dragend', async () => {
         const newPos = marker.getPosition();
         if (newPos) {
           const newLat = newPos.lat();
           const newLng = newPos.lng();
-          console.log(`[GoogleMap] Marker dragged to lat=${newLat}, lng=${newLng}`);
+          logger.log('[GoogleMap] Marker dragged', { lat: newLat, lng: newLng });
 
           setFormData(prev => ({ ...prev, lat: newLat, lng: newLng }));
           setLocationStatus({ type: 'loading', message: 'Calculating delivery fee for adjusted pin…' });
+          setDeliveryFee(0);
 
           try {
             const { getAppSettings } = await import('@/app/actions/settingsActions');
@@ -270,14 +339,28 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
           }
         }
       });
+      dragListenerRef.current = handle;
     } else {
       mapInstanceRef.current?.setCenter(latLng);
       markerInstanceRef.current?.setPosition(latLng);
     }
 
     return () => {
+      if (dragListenerRef.current) {
+        try {
+          const g = (window as unknown as { google?: { maps?: { event?: { removeListener: (h: unknown) => void; clearInstanceListeners: (obj: unknown) => void } } } }).google;
+          if (g?.maps?.event?.removeListener) {
+            g.maps.event.removeListener(dragListenerRef.current);
+          } else if (g?.maps?.event?.clearInstanceListeners && markerInstanceRef.current) {
+            g.maps.event.clearInstanceListeners(markerInstanceRef.current);
+          } else {
+            dragListenerRef.current.remove();
+          }
+        } catch {}
+        dragListenerRef.current = null;
+      }
       if (markerInstanceRef.current) {
-        markerInstanceRef.current.setMap(null);
+        try { markerInstanceRef.current.setMap(null); } catch {}
         markerInstanceRef.current = null;
       }
       if (mapInstanceRef.current) {
@@ -422,6 +505,136 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     }
   };
 
+  const finishCOD = (orderId: string) => {
+    saveCustomerCache(formData);
+    clearCart();
+    router.push(`/checkout/success?order_id=${orderId}`);
+  };
+
+  const handlePriceDismiss = () => { consentRef.current = null; setPriceConfirm(null); };
+  const handlePriceConsent = async () => {
+    if (!priceConfirm) return;
+    consentRef.current = priceConfirm.server;
+    const { orderId, cod } = priceConfirm;
+    setPriceConfirm(null);
+    if (cod) finishCOD(orderId);
+    else await openRazorpayFor(orderId, null);
+  };
+
+  const openRazorpayFor = async (orderId: string, priorFinalDisplayed: number | null): Promise<boolean> => {
+    const rzpData = await generateRazorpayOrder(orderId);
+    if (!rzpData.success || !rzpData.razorpayOrderId) {
+      throw new Error(rzpData.error || 'Failed to initialize payment');
+    }
+    const rzpTotal = rzpData.amount / 100;
+    if (offerResult && priorFinalDisplayed !== null && consentRef.current !== rzpTotal && Math.abs(rzpTotal - priorFinalDisplayed) > 0.005) {
+      setPriceConfirm({ displayed: priorFinalDisplayed, server: rzpTotal, orderId, cod: false });
+      // keep loading guard consistent with early exit; outer handleSubmit will clean up
+      setLoading(false);
+      isSubmittingRef.current = false;
+      return false;
+    }
+    let modalOpenedInner = false;
+    try {
+      const options = {
+        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+        amount: rzpData.amount,
+        currency: rzpData.currency,
+        name: restaurant.name,
+        description: `Order #${orderId.slice(-6)}`,
+        order_id: rzpData.razorpayOrderId,
+        handler: async function (response: RazorpayPaymentCallback) {
+          console.log('[CheckoutForm] Razorpay handler success, starting verification...', response.razorpay_payment_id);
+          setLoading(true);
+          try {
+            const verifyResult = await verifyPaymentSignature(response);
+            if (verifyResult.success) {
+              console.log('[CheckoutForm] SUCCESS: Payment verified, clearing cart and redirecting...');
+              saveCustomerCache(formData);
+              pendingOrderRef.current = null;
+              clearCart();
+              router.push(`/checkout/success?order_id=${orderId}`);
+            } else {
+              const errorMsg = verifyResult.error || 'Payment verification failed';
+              console.error('[CheckoutForm] FAILURE: Verification rejected by server:', errorMsg);
+              setError(errorMsg);
+            }
+          } catch (err) {
+            console.error('[CheckoutForm] CRITICAL ERROR during signature verification:', err);
+            setError('An error occurred while verifying your payment. Please contact support.');
+          } finally {
+            awaitingPopupRef.current = false;
+            setLoading(false);
+            isSubmittingRef.current = false;
+          }
+        },
+        prefill: {
+          name: formData.name,
+          contact: formData.phone,
+        },
+        theme: {
+          color: "#E11D48",
+        },
+        modal: {
+          ondismiss: function () {
+            console.log('[CheckoutForm] Modal dismissed by user');
+            consentRef.current = null;
+            awaitingPopupRef.current = false;
+            setLoading(false);
+            isSubmittingRef.current = false;
+          }
+        },
+        config: isTestMode ? {
+          display: {
+            blocks: {
+              upi: {
+                name: "Pay via UPI Apps (Sandbox Friendly)",
+                instruments: [
+                  {
+                    method: "upi",
+                    protocols: ["vpa"],
+                    apps: ["google_pay", "phonepe", "paytm"]
+                  }
+                ]
+              }
+            },
+            sequence: ["block.upi"],
+            preferences: {
+              show_default_blocks: true
+            }
+          }
+        } : undefined
+      } satisfies RazorpayOptions;
+      if (!options.key) {
+        console.error('[CheckoutForm] NEXT_PUBLIC_RAZORPAY_KEY_ID is MISSING. Payment will likely fail.');
+        throw new Error('Payment system configuration error (Missing Client Key). Please contact support.');
+      }
+      const paymentObject = new window.Razorpay(options);
+      paymentObject.on('payment.failed', (response: RazorpayErrorResponse) => {
+        const errorDesc = response.error.description || 'Payment failed';
+        console.error('[CheckoutForm] Razorpay payment.failed event:', errorDesc);
+        setError(errorDesc);
+        consentRef.current = null;
+        awaitingPopupRef.current = false;
+        setLoading(false);
+        isSubmittingRef.current = false;
+      });
+      paymentObject.open();
+      awaitingPopupRef.current = true;
+      if (interruptedRef.current) {
+        resetToRetryable('Popup opened after an interruption was recorded');
+      }
+      modalOpenedInner = true;
+      return true;
+    } finally {
+      if (!modalOpenedInner) {
+        setLoading(false);
+        isSubmittingRef.current = false;
+      }
+    }
+    return modalOpenedInner;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingRef.current) {
@@ -474,6 +687,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       console.log('[CheckoutForm] STEP 1: Calling createOrder...');
       const cartKey = JSON.stringify({ items, total: totalPrice + deliveryFee, phone: formData.phone });
       let orderId: string;
+      let serverTotalFromCreate: number | null = null;
       if (pendingOrderRef.current && pendingOrderRef.current.cartKey === cartKey) {
         orderId = pendingOrderRef.current.orderId;
         console.log('[CheckoutForm] STEP 1 REUSE: Dismissed-popup order', orderId);
@@ -495,117 +709,19 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
           throw new Error(result.error || 'Failed to place order');
         }
         orderId = result.data.id;
-      }
-
-      if (typeof window !== 'undefined' && formData.phone) {
-        localStorage.setItem('customer_phone', formData.phone);
+        serverTotalFromCreate = Number((result.data as { total_amount: number }).total_amount);
       }
 
       console.log('[CheckoutForm] STEP 1 SUCCESS: Order ID', orderId);
       pendingOrderRef.current = { orderId, cartKey };
-      // STEP 2: ONLINE PAYMENT (RAZORPAY)
-      console.log('[CheckoutForm] STEP 2: Calling generateRazorpayOrder...');
-      const rzpData = await generateRazorpayOrder(orderId);
-
-      if (!rzpData.success || !rzpData.razorpayOrderId) {
-        throw new Error(rzpData.error || 'Failed to initialize payment');
-      }
-
-      const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-        amount: rzpData.amount,
-        currency: rzpData.currency,
-        name: restaurant.name,
-        description: `Order #${orderId.slice(-6)}`,
-        order_id: rzpData.razorpayOrderId,
-        handler: async function (response: RazorpayPaymentCallback) {
-          console.log('[CheckoutForm] Razorpay handler success, starting verification...', response.razorpay_payment_id);
-          setLoading(true); // Ensure loading is true during verification
-          try {
-            // STEP 4: VERIFY SIGNATURE (Primary Hook)
-            const verifyResult = await verifyPaymentSignature(response);
-
-            if (verifyResult.success) {
-              console.log('[CheckoutForm] SUCCESS: Payment verified, clearing cart and redirecting...');
-              pendingOrderRef.current = null;
-              clearCart();
-              router.push(`/checkout/success?order_id=${orderId}`);
-            } else {
-              const errorMsg = verifyResult.error || 'Payment verification failed';
-              console.error('[CheckoutForm] FAILURE: Verification rejected by server:', errorMsg);
-              setError(errorMsg);
-            }
-          } catch (err) {
-            console.error('[CheckoutForm] CRITICAL ERROR during signature verification:', err);
-            setError('An error occurred while verifying your payment. Please contact support.');
-          } finally {
-            awaitingPopupRef.current = false;
-            setLoading(false);
-            isSubmittingRef.current = false;
-          }
-        },
-        prefill: {
-          name: formData.name,
-          contact: formData.phone,
-        },
-        theme: {
-          color: "#E11D48", // Matches our primary red-600
-        },
-        modal: {
-          ondismiss: function () {
-            console.log('[CheckoutForm] Modal dismissed by user');
-            awaitingPopupRef.current = false;
-            setLoading(false);
-            isSubmittingRef.current = false;
-          }
-        },
-        config: isTestMode ? {
-          display: {
-            // Force UPI ID field to show so user can type success@razorpay
-            blocks: {
-              upi: {
-                name: "Pay via UPI Apps (Sandbox Friendly)",
-                instruments: [
-                  {
-                    method: "upi",
-                    // Protocols: ["vpa"] forces the UPI ID input to appear
-                    protocols: ["vpa"],
-                    apps: ["google_pay", "phonepe", "paytm"]
-                  }
-                ]
-              }
-            },
-            sequence: ["block.upi"],
-            preferences: {
-              show_default_blocks: true
-            }
-          }
-        } : undefined
-      } satisfies RazorpayOptions;
-
-      // Diagnostic check: Ensure key is present
-      if (!options.key) {
-        console.error('[CheckoutForm] NEXT_PUBLIC_RAZORPAY_KEY_ID is MISSING. Payment will likely fail.');
-        throw new Error('Payment system configuration error (Missing Client Key). Please contact support.');
-      }
-
-      const paymentObject = new window.Razorpay(options);
-      paymentObject.on('payment.failed', (response: RazorpayErrorResponse) => {
-        const errorDesc = response.error.description || 'Payment failed';
-        console.error('[CheckoutForm] Razorpay payment.failed event:', errorDesc);
-        setError(errorDesc);
-        awaitingPopupRef.current = false;
+      if (serverTotalFromCreate !== null && consentRef.current !== serverTotalFromCreate && Math.abs(serverTotalFromCreate - offerResult.finalTotal) > 0.005) {
+        pendingOrderRef.current = { orderId, cartKey };
+        setPriceConfirm({ displayed: offerResult.finalTotal, server: serverTotalFromCreate, orderId, cod: false });
         setLoading(false);
         isSubmittingRef.current = false;
-      });
-      paymentObject.open();
-      awaitingPopupRef.current = true;
-      if (interruptedRef.current) {
-        // Backgrounded before the popup opened: the window is dead on
-        // arrival — reset now instead of stranding the overlay.
-        resetToRetryable('Popup opened after an interruption was recorded');
+        return;
       }
-      modalOpened = true;
+      modalOpened = await openRazorpayFor(orderId, offerResult.finalTotal);
 
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : 'An unexpected error occurred';
@@ -664,13 +780,14 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         throw new Error(result.error || 'Failed to place COD order');
       }
 
-      if (typeof window !== 'undefined' && formData.phone) {
-        localStorage.setItem('customer_phone', formData.phone);
+      const serverTotal = Number((result.data as { total_amount: number }).total_amount);
+      if (consentRef.current !== serverTotal && Math.abs(serverTotal - offerResult.finalTotal) > 0.005) {
+        setPriceConfirm({ displayed: offerResult.finalTotal, server: serverTotal, orderId: result.data.id, cod: true });
+        return;
       }
 
       console.log('[CheckoutForm] COD SUCCESS: Order ID', result.data.id);
-      clearCart();
-      router.push(`/checkout/success?order_id=${result.data.id}`);
+      finishCOD(result.data.id);
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : 'An unexpected error occurred';
       console.error('[CheckoutForm] handleCOD error:', errorMsg);
@@ -964,6 +1081,18 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         }}
       />
 
+      {priceConfirm && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-xl p-6 max-w-sm mx-4 shadow-2xl">
+            <div className="flex items-center gap-2 text-amber-600 mb-2"><AlertTriangle size={20} /><span className="font-bold">Price updated</span></div>
+            <p className="text-sm text-gray-600 mb-4">Your total changed from ₹{priceConfirm.displayed} to ₹{priceConfirm.server} (menu or delivery fee updated). Continue at the updated price?</p>
+            <div className="flex gap-2 justify-end">
+              <button type="button" data-testid="price-cancel" className="px-4 py-2 rounded-lg text-sm font-semibold text-gray-600" onClick={handlePriceDismiss}>Cancel</button>
+              <button type="button" data-testid="price-confirm" className="px-4 py-2 rounded-lg bg-red-600 text-white font-bold" onClick={handlePriceConsent}>Pay ₹{priceConfirm.server}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Functional Loading Overlay */}
       <AnimatePresence>

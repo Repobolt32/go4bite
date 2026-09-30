@@ -3,9 +3,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bell, Check, X } from 'lucide-react';
-import { acceptOrder, getUnassignedOrders } from '@/app/actions/riderActions';
+import { acceptOrder, getOffersForRider, rejectOffer } from '@/app/actions/riderActions';
 import { calculateEarningBreakdown } from '@/lib/pricing';
 import { logger } from '@/lib/logger';
+import { useToast } from '@/components/ui/ToastProvider';
 
 interface BroadcastOrder {
   id: string;
@@ -34,13 +35,15 @@ export default function OrderBroadcast({
   const [broadcastOrder, setBroadcastOrder] = useState<BroadcastOrder | null>(null);
   const broadcastOrderRef = useRef<BroadcastOrder | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const { push } = useToast();
 
   // Keep ref in sync
   useEffect(() => {
     broadcastOrderRef.current = broadcastOrder;
   }, [broadcastOrder]);
 
-  // Fetch existing unassigned orders on mount, online state change, or active order change
+  // Fetch existing offers on mount, online state change, or active order change
+  // Server decides eligibility; component keeps isOnline/hasActiveOrder only as an audio gate (don't ring while offline)
   useEffect(() => {
     if (!riderId || hasActiveOrder || !isOnline) {
       setBroadcastOrder(null);
@@ -52,14 +55,16 @@ export default function OrderBroadcast({
 
     const fetchExisting = async () => {
       try {
-        const orders = await getUnassignedOrders(sessionToken || '');
-        if (cancelled || !orders || orders.length === 0 || broadcastOrderRef.current) return;
+        const result = await getOffersForRider(sessionToken || '');
+        if (cancelled) return;
+        if (!result.success || !result.data || result.data.length === 0) return;
+        if (broadcastOrderRef.current) return;
 
-        const first = orders[0] as BroadcastOrder;
+        const first = result.data[0] as unknown as BroadcastOrder;
         setBroadcastOrder(first);
         audioRef.current?.play().catch((e) => console.warn('Audio play failed:', e));
       } catch (err) {
-        logger.error('[OrderBroadcast] Failed to fetch unassigned orders:', err);
+        logger.error('[OrderBroadcast] Failed to fetch offers:', err);
       }
     };
 
@@ -68,33 +73,51 @@ export default function OrderBroadcast({
     return () => { cancelled = true; };
   }, [riderId, hasActiveOrder, isOnline, sessionToken]);
 
-  // 30-second interval check to continuously ring for unassigned orders
+  // 30-second interval check to continuously poll for offers
   useEffect(() => {
     if (!riderId || hasActiveOrder || !isOnline) return;
 
     const intervalId = setInterval(async () => {
+      if (document.hidden) return; // F25: hidden page must not reach paid trip routes
       try {
-        const orders = await getUnassignedOrders(sessionToken || '');
-        if (!orders || orders.length === 0) {
-          // No more unassigned orders left in the system
+        const result = await getOffersForRider(sessionToken || '');
+        if (!result.success || !result.data || result.data.length === 0) {
+          // No more offers left in the system for this rider
           setBroadcastOrder(null);
           audioRef.current?.pause();
           return;
         }
 
-        // If not currently showing a broadcast order, show the first unassigned one
+        // If not currently showing a broadcast order, show the first offer
         if (!broadcastOrderRef.current) {
-          const first = orders[0] as BroadcastOrder;
+          const first = result.data[0] as unknown as BroadcastOrder;
           setBroadcastOrder(first);
           audioRef.current?.play().catch((e) => console.warn('Audio play failed:', e));
         }
       } catch (err) {
-        logger.error('[OrderBroadcast] Failed to fetch unassigned orders in interval:', err);
+        logger.error('[OrderBroadcast] Failed to fetch offers in interval:', err);
       }
     }, 30000);
 
+    // F25: catch up immediately when the page becomes visible again.
+    const onVisible = async () => {
+      if (document.hidden) return;
+      try {
+        const result = await getOffersForRider(sessionToken || '');
+        if (result.success && result.data && result.data.length > 0 && !broadcastOrderRef.current) {
+          const first = result.data[0] as unknown as BroadcastOrder;
+          setBroadcastOrder(first);
+          audioRef.current?.play().catch((e) => console.warn('Audio play failed:', e));
+        }
+      } catch (err) {
+        logger.error('[OrderBroadcast] Failed to fetch offers on visible:', err);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     return () => {
       clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [riderId, hasActiveOrder, isOnline, sessionToken]);
 
@@ -164,15 +187,21 @@ export default function OrderBroadcast({
       audioRef.current?.pause();
       onAccept?.();
     } else {
-      alert(result.error || 'Failed to accept order');
-      setBroadcastOrder(null);
-      audioRef.current?.pause();
+      push(result.error || 'Failed to accept order', 'error');
+      // Keep the card visible so rider sees error and can retry; do not clear/pause
     }
   };
 
-  const handleReject = () => {
-    setBroadcastOrder(null);
-    audioRef.current?.pause();
+  const handleReject = async () => {
+    if (!broadcastOrder) return;
+    const result = await rejectOffer(sessionToken || '', broadcastOrder.id);
+    if (result.success) {
+      setBroadcastOrder(null);
+      audioRef.current?.pause();
+    } else {
+      push('Could not dismiss offer: ' + (result.error || 'Unknown error'), 'error');
+      // Keep card visible on failure
+    }
   };
 
   return (

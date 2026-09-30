@@ -26,12 +26,13 @@ import {
 import Link from 'next/link';
 import AdminSearchBar from '@/components/admin/AdminSearchBar';
 import { getTodayCancelledOrders } from '@/app/actions/adminActions';
-import { getConfirmedOrders } from '@/app/actions/ownerActions';
+import { getConfirmedOrders, getAutoCompletedOrders, type AutoCompletedOrder } from '@/app/actions/ownerActions';
 import { Database } from '@/types/database.types';
 import { toOrderRecord, type OrderRecord } from '@/types/orders';
 import BellNotification from '@/components/owner/BellNotification';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { useToast } from '@/components/ui/ToastProvider';
+import { logger } from '@/lib/logger';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getIsElectron = () => typeof window !== 'undefined' && !!(window as any).electronAPI;
@@ -57,10 +58,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const [deliveryEnabled, setDeliveryEnabled] = useState(true);
   const [settingsLoading, setSettingsLoading] = useState(true);
+  const [deliveryToggling, setDeliveryToggling] = useState(false);
 
   // Cancellations & Help Notifications states
   type OrderRow = Database['public']['Tables']['orders']['Row'];
   const [cancelledOrders, setCancelledOrders] = useState<OrderRow[]>([]);
+  const [autoCompleted, setAutoCompleted] = useState<AutoCompletedOrder[]>([]);
+  const notifiedAutoIdsRef = useRef<Set<string>>(new Set());
   const [badgeCount, setBadgeCount] = useState(0);
   const [isBellOpen, setIsBellOpen] = useState(false);
 
@@ -137,7 +141,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         setCancelledOrders(data);
       }
     } catch (err) {
-      console.error('Error fetching today cancelled orders:', err);
+      logger.error('[AdminLayout] Failed to fetch today cancelled orders:', err);
     }
   };
 
@@ -148,17 +152,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         res.data.map(toOrderRecord).forEach(processConfirmedOrder);
       }
     } catch (err) {
-      console.error('Error fetching confirmed orders:', err);
+      logger.error('[AdminLayout] Failed to fetch confirmed orders:', err);
     }
   };
 
   useEffect(() => {
+    const pendingTimers = pendingTimersRef.current;
     fetchSettings();
     fetchTodayCancelledOrders();
     fetchConfirmedOrders();
     return () => {
-      pendingTimersRef.current.forEach((timer) => clearTimeout(timer));
-      pendingTimersRef.current.clear();
+      pendingTimers.forEach((timer) => clearTimeout(timer));
+      pendingTimers.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -179,6 +184,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           }
         } catch {}
       }
+      if (!cancelled) {
+        try {
+          const autoRows = await getAutoCompletedOrders();
+          if (!cancelled) {
+            setAutoCompleted(autoRows);
+          }
+        } catch {}
+      }
     }, 5000);
 
     return () => {
@@ -186,6 +199,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       clearInterval(pollInterval);
     };
   }, []);
+
+  useEffect(() => {
+    for (const o of autoCompleted) {
+      if (notifiedAutoIdsRef.current.has(o.id)) continue;
+      notifiedAutoIdsRef.current.add(o.id);
+      setBadgeCount((c) => c + 1);
+    }
+  }, [autoCompleted]);
 
   // Centralized bell state management — single source of truth for Electron bell
   const hasInitializedRef = useRef(false);
@@ -236,6 +257,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   }, [confirmedOrders, dismissedOrderIds]);
 
+  useEffect(() => {
+    const activeIds = new Set(confirmedOrders.map((o) => o.id));
+    for (const id of Array.from(notifiedOrderIdsRef.current)) {
+      if (!activeIds.has(id)) {
+        notifiedOrderIdsRef.current.delete(id);
+      }
+    }
+    if (notifiedOrderIdsRef.current.size > 100) {
+      const excess = notifiedOrderIdsRef.current.size - 100;
+      const ids = Array.from(notifiedOrderIdsRef.current);
+      for (let i = 0; i < excess; i++) {
+        notifiedOrderIdsRef.current.delete(ids[i]);
+      }
+    }
+  }, [confirmedOrders]);
+
   // Listen for dismiss events from bell popup window
   useEffect(() => {
     if (!getIsElectron()) return;
@@ -270,7 +307,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         return unsubscribe;
       }
     }
-  }, []);
+  }, [push]);
 
   const handleAcceptFromBell = async (orderId: string) => {
     const { acceptOrder } = await import('@/app/actions/ownerActions');
@@ -303,13 +340,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   ];
 
   const handleToggleDelivery = async () => {
-    const { updateAppSettings } = await import('@/app/actions/settingsActions');
-    const nextState = !deliveryEnabled;
-    setDeliveryEnabled(nextState); // Optimistic
-    const result = await updateAppSettings({ delivery_enabled: nextState });
-    if (!result.success) {
-      setDeliveryEnabled(!nextState); // Rollback
-      push('Failed to update delivery status', 'error');
+    if (deliveryToggling) return;
+    setDeliveryToggling(true);
+    try {
+      const { updateAppSettings } = await import('@/app/actions/settingsActions');
+      const nextState = !deliveryEnabled;
+      setDeliveryEnabled(nextState);
+      const result = await updateAppSettings({ delivery_enabled: nextState });
+      if (!result.success) {
+        setDeliveryEnabled(!nextState);
+        push('Failed to update delivery status', 'error');
+      }
+    } finally {
+      setDeliveryToggling(false);
     }
   };
 
@@ -412,7 +455,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <button
                 data-testid="delivery-toggle"
                 onClick={handleToggleDelivery}
-                disabled={settingsLoading}
+                disabled={settingsLoading || deliveryToggling}
                 className={`relative w-12 h-6 rounded-full transition-colors ${deliveryEnabled ? 'bg-green-500' : 'bg-slate-300'}`}
               >
                 <motion.div
@@ -543,6 +586,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                             );
                           })
                         )}
+                        {autoCompleted.map((o) => (
+                          <div key={o.id} className="p-4 hover:bg-slate-50/50 transition-colors flex flex-col gap-3 font-mono">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-black text-slate-900">Auto-completed · order #{o.id.slice(-6)} (stuck &gt;2h)</span>
+                              <span className="text-[9px] font-bold text-slate-400 flex items-center gap-1">
+                                <Clock size={10} /> {o.auto_completed_at ? new Date(o.auto_completed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
                       </div>
 
                       <div className="p-3 border-t border-slate-100 bg-slate-50/50 text-center">

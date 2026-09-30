@@ -32,7 +32,7 @@ export default function DeliveryConfirmationModal({
   const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isOpen || !order) return;
+    if (!isOpen) return;
 
     const previousActiveElement = document.activeElement;
     

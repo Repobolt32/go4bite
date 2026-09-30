@@ -9,7 +9,8 @@ import { logger } from '@/lib/logger';
 export const useMenu = (category: Category | 'All') => {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
-  const [categoryMap, setCategoryMap] = useState<Map<string, string> | null>(null);
+  const [categoryMap, setCategoryMap] = useState<Map<string, string>>(new Map());
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Fetch categories once on mount
@@ -43,6 +44,8 @@ export const useMenu = (category: Category | 'All') => {
           setCategoryMap(new Map());
         }
       }
+
+      setCategoriesLoaded(true);
     };
 
     fetchCategories();
@@ -52,6 +55,7 @@ export const useMenu = (category: Category | 'All') => {
 
   // Fetch menu items when category changes
   useEffect(() => {
+    if (category !== 'All' && !categoriesLoaded && categoryMap.size === 0) return;
     let cancelled = false;
 
     // Wait for the category map so items are fetched exactly once, with names resolved
@@ -103,7 +107,7 @@ export const useMenu = (category: Category | 'All') => {
     fetchMenuItems();
 
     return () => { cancelled = true; };
-  }, [category, categoryMap]);
+  }, [category, categoryMap, categoriesLoaded]);
 
   return { menuItems, categories, loading };
 };

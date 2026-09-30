@@ -10,6 +10,10 @@ export default function PrepTimer({ prepDeadline }: { prepDeadline: string }) {
     const update = () => {
       const now = Date.now();
       const deadline = new Date(prepDeadline).getTime();
+      if (!Number.isFinite(deadline)) {
+        setRemaining('--:--');
+        return;
+      }
       const diff = deadline - now;
 
       if (diff <= 0) {

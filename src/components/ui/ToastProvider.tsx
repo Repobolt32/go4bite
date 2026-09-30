@@ -4,14 +4,17 @@ import { createContext, useCallback, useContext, useRef, useState, type ReactNod
 
 type ToastType = 'success' | 'error';
 
+export type ToastAction = { label: string; onClick: () => void };
+
 type Toast = {
   id: number;
   message: string;
   type: ToastType;
+  action?: ToastAction;
 };
 
 type ToastContextValue = {
-  push: (message: string, type?: ToastType) => void;
+  push: (message: string, type?: ToastType, action?: ToastAction) => void;
 };
 
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
@@ -25,12 +28,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const idRef = useRef(0);
 
-  const push = useCallback((message: string, type: ToastType = 'error') => {
+  const dismiss = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const push = useCallback((message: string, type: ToastType = 'success', action?: ToastAction) => {
     const id = ++idRef.current;
-    setToasts((prev) => [...prev, { id, message, type }]);
+    setToasts((prev) => [...prev, { id, message, type, action }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
+    }, action ? 8000 : 4000);
   }, []);
 
   return (
@@ -43,7 +50,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role="status"
             className={`max-w-xs rounded-lg px-4 py-3 text-sm shadow-lg ${TYPE_STYLES[t.type]}`}
           >
-            {t.message}
+            <span>{t.message}</span>
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => { t.action?.onClick(); dismiss(t.id); }}
+                className="ml-2 font-semibold underline"
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

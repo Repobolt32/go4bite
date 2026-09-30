@@ -2,10 +2,10 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { acceptOrder, markFoodReady, dispatchOrder, toggleOnlineStatus, getOrdersForOwner, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair } from '@/app/actions/ownerActions';
+import { acceptOrder, markFoodReady, dispatchOrder, markDeliveredByOwner, toggleOnlineStatus, getOrdersForOwner, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, bookForRapido, unbookRapido } from '@/app/actions/ownerActions';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import { AnimatePresence } from 'framer-motion';
-import type { OrderRecord, OrderRow } from '@/types/orders';
+import type { OrderRecord } from '@/types/orders';
 import { toOrderRecord } from '@/types/orders';
 import { ChefHat, Truck, Bell } from 'lucide-react';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -32,7 +32,7 @@ export default function OwnerDashboardClient({
   // actions with different banners, pay math, and server paths.
   const [lostBatchAlerts, setLostBatchAlerts] = useState<Map<string, LostBatchAlert>>(new Map());
   const [combinedNames, setCombinedNames] = useState<Map<string, string>>(new Map());
-  const pendingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const pendingOrderIdsRef = useRef<Set<string>>(new Set());
   // Card-level dispatch failures, rendered inline (no alert()).
   const [dispatchErrors, setDispatchErrors] = useState<Map<string, string>>(new Map());
 
@@ -80,10 +80,21 @@ export default function OwnerDashboardClient({
     refreshLostBatchAlerts();
     let cancelled = false;
     const pollInterval = setInterval(async () => {
+      if (document.hidden) return; // F1: backgrounded tab must not spend Google Routes quota
       const res = await getOrdersForOwner(undefined, queryRef.current || undefined);
       if (!cancelled && res.success && res.data) {
         const freshOrders = res.data.map(toOrderRecord);
-        setOrders(freshOrders);
+        if (pendingOrderIdsRef.current.size === 0) {
+          setOrders(freshOrders);
+        } else {
+          setOrders((prev) => {
+            const pending = pendingOrderIdsRef.current;
+            const freshFiltered = freshOrders.filter((o) => !pending.has(o.id));
+            const keep = prev.filter((o) => pending.has(o.id));
+            const keepIds = new Set(keep.map((o) => o.id));
+            return [...freshFiltered.filter((o) => !keepIds.has(o.id)), ...keep];
+          });
+        }
         // A dispatch error is stale once its order leaves ready.
         setDispatchErrors((prev) => {
           if (prev.size === 0) return prev;
@@ -111,83 +122,220 @@ export default function OwnerDashboardClient({
     };
   }, []);
 
+  // F1: when the tab becomes visible again, refresh immediately instead of
+  // waiting up to 5s for the next tick.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.hidden) return;
+      refreshRecommendations();
+      refreshLostBatchAlerts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
   // Polling is the sole sync mechanism (Realtime on views never fires; see BUG-021).
 
   // Listen for dismiss events from bell popup window
   // Accepted order from bell is handled by AdminLayout now.
 
   const handleAccept = async (orderId: string) => {
+    pendingOrderIdsRef.current.add(orderId);
     setUpdating(orderId);
-    const result = await acceptOrder(orderId);
-    if (result.success) {
-      // Optimistically remove accepted order from state
-      setOrders(prev => prev.filter(o => o.id !== orderId));
-    } else {
-      push('Failed to accept: ' + result.error, 'error');
+    try {
+      const result = await acceptOrder(orderId);
+      if (result.success) {
+        setOrders(prev => prev.filter(o => o.id !== orderId));
+      } else {
+        push('Failed to accept: ' + result.error, 'error');
+      }
+    } finally {
+      pendingOrderIdsRef.current.delete(orderId);
+      setUpdating(null);
     }
-    setUpdating(null);
   };
 
   const handleFoodReady = async (orderId: string) => {
+    pendingOrderIdsRef.current.add(orderId);
     setUpdating(orderId);
-    const result = await markFoodReady(orderId);
-    if (!result.success) push('Failed: ' + result.error, 'error');
-    setUpdating(null);
+    try {
+      const result = await markFoodReady(orderId);
+      if (!result.success) push('Failed: ' + result.error, 'error');
+    } finally {
+      pendingOrderIdsRef.current.delete(orderId);
+      setUpdating(null);
+    }
   };
 
   const handleDispatch = async (orderId: string) => {
+    pendingOrderIdsRef.current.add(orderId);
     setUpdating(orderId);
-    // Clear any prior card-level error; a fresh attempt replaces it.
     setDispatchErrors((prev) => {
       if (!prev.has(orderId)) return prev;
       const next = new Map(prev);
       next.delete(orderId);
       return next;
     });
-    const result = await dispatchOrder(orderId);
-    if (!result.success) {
-      // Inline card banner, not alert(): a blocked dispatch (e.g.
-      // RIDER_OFFLINE) must stay visible on a busy kitchen screen.
-      setDispatchErrors((prev) => new Map(prev).set(orderId, `Dispatch failed: ${result.error}`));
+    try {
+      const result = await dispatchOrder(orderId);
+      if (!result.success) {
+        setDispatchErrors((prev) => new Map(prev).set(orderId, `Dispatch failed: ${result.error}`));
+      } else if (result.dispatchedVia === 'owner') {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === orderId
+              ? { ...o, order_status: 'out_for_delivery', manual_dispatch: true, rider_started_at: new Date().toISOString() } as OrderRecord
+              : o
+          )
+        );
+        push('Moved to Out for Delivery — no rider assigned', 'success');
+      } else {
+        push('Dispatched via rider', 'success');
+      }
+    } finally {
+      pendingOrderIdsRef.current.delete(orderId);
+      setUpdating(null);
     }
-    setUpdating(null);
+  };
+
+  const handleMarkDelivered = async (orderId: string) => {
+    pendingOrderIdsRef.current.add(orderId);
+    setUpdating(orderId);
+    setDispatchErrors((prev) => {
+      if (!prev.has(orderId)) return prev;
+      const next = new Map(prev);
+      next.delete(orderId);
+      return next;
+    });
+    try {
+      const result = await markDeliveredByOwner(orderId);
+      if (!result.success) {
+        setDispatchErrors((prev) => new Map(prev).set(orderId, `Delivered failed: ${result.error}`));
+      } else {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === orderId
+              ? { ...o, order_status: 'delivered', delivered_at: new Date().toISOString() } as OrderRecord
+              : o
+          )
+        );
+      }
+    } finally {
+      pendingOrderIdsRef.current.delete(orderId);
+      setUpdating(null);
+    }
   };
 
   const handleCombine = async (orderAId: string, orderBId: string) => {
+    pendingOrderIdsRef.current.add(orderBId);
+    pendingOrderIdsRef.current.add(orderAId);
     setUpdating(orderBId);
-    const result = await combineAndDispatch(orderAId, orderBId);
-    if (result.success && result.data) {
-      if (result.data.riderName) {
-        setCombinedNames((prev) => new Map(prev).set(orderBId, result.data.riderName));
+    try {
+      const result = await combineAndDispatch(orderAId, orderBId);
+      if (result.success && result.data) {
+        if (result.data.riderName) {
+          setCombinedNames((prev) => new Map(prev).set(orderBId, result.data.riderName));
+        }
+        const res = await getOrdersForOwner(undefined, queryRef.current || undefined);
+        if (res.success && res.data) {
+          setOrders(res.data.map(toOrderRecord));
+        }
+        await refreshRecommendations();
+      } else {
+        push('Failed to combine: ' + result.error, 'error');
       }
-      const res = await getOrdersForOwner(undefined, queryRef.current || undefined);
-      if (res.success && res.data) {
-        setOrders(res.data.map(toOrderRecord));
-      }
-      await refreshRecommendations();
-    } else {
-      push('Failed to combine: ' + result.error, 'error');
+    } finally {
+      pendingOrderIdsRef.current.delete(orderBId);
+      pendingOrderIdsRef.current.delete(orderAId);
+      setUpdating(null);
     }
-    setUpdating(null);
   };
 
   const handleMerge = async (orderAId: string, orderBId: string) => {
+    pendingOrderIdsRef.current.add(orderAId);
+    pendingOrderIdsRef.current.add(orderBId);
     setUpdating(orderAId);
-    const result = await combineHeldPair(orderAId, orderBId);
-    if (result.success && result.data) {
-      if (result.data.riderName) {
-        setCombinedNames((prev) => new Map(prev).set(orderBId, result.data.riderName));
+    try {
+      const result = await combineHeldPair(orderAId, orderBId);
+      if (result.success && result.data) {
+        if (result.data.riderName) {
+          setCombinedNames((prev) => new Map(prev).set(orderBId, result.data.riderName));
+        }
+        const res = await getOrdersForOwner(undefined, queryRef.current || undefined);
+        if (res.success && res.data) {
+          setOrders(res.data.map(toOrderRecord));
+        }
+        await refreshRecommendations();
+        await refreshLostBatchAlerts();
+      } else {
+        push('Failed to merge: ' + result.error, 'error');
       }
-      const res = await getOrdersForOwner(undefined, queryRef.current || undefined);
-      if (res.success && res.data) {
-        setOrders(res.data.map(toOrderRecord));
-      }
-      await refreshRecommendations();
-      await refreshLostBatchAlerts();
-    } else {
-      push('Failed to merge: ' + result.error, 'error');
+    } finally {
+      pendingOrderIdsRef.current.delete(orderAId);
+      pendingOrderIdsRef.current.delete(orderBId);
+      setUpdating(null);
     }
-    setUpdating(null);
+  };
+
+  const handleBookRapido = async (orderId: string) => {
+    if (!window.confirm('Book this order for Rapido delivery?')) return;
+    pendingOrderIdsRef.current.add(orderId);
+    setUpdating(orderId);
+    const nowIso = new Date().toISOString();
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: nowIso } as OrderRecord) : o))
+    );
+    try {
+      const result = await bookForRapido(orderId);
+      if (!result.success) {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: null } as OrderRecord) : o))
+        );
+        push('Failed to book Rapido: ' + result.error, 'error');
+      } else {
+        push('Order booked for Rapido', 'success', {
+          label: 'Undo',
+          onClick: () => { void handleUnbookRapido(orderId); },
+        });
+      }
+    } catch {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: null } as OrderRecord) : o))
+      );
+      push('Failed to book Rapido', 'error');
+    } finally {
+      pendingOrderIdsRef.current.delete(orderId);
+      setUpdating(null);
+    }
+  };
+
+  const handleUnbookRapido = async (orderId: string) => {
+    pendingOrderIdsRef.current.add(orderId);
+    setUpdating(orderId);
+    const prevOrder = orders.find((o) => o.id === orderId);
+    const prevTime = prevOrder?.rapido_booked_at ?? null;
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: null } as OrderRecord) : o))
+    );
+    try {
+      const result = await unbookRapido(orderId);
+      if (!result.success) {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: prevTime } as OrderRecord) : o))
+        );
+        push('Failed to unbook Rapido: ' + result.error, 'error');
+      } else {
+        push('Rapido booking removed', 'success');
+      }
+    } catch {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: prevTime } as OrderRecord) : o))
+      );
+      push('Failed to unbook Rapido', 'error');
+    } finally {
+      pendingOrderIdsRef.current.delete(orderId);
+      setUpdating(null);
+    }
   };
 
   const handleToggleOnline = async (newState: boolean) => {
@@ -212,6 +360,12 @@ export default function OwnerDashboardClient({
         <div>
           <h1 className="text-3xl font-black tracking-tight text-slate-900">Owner Dashboard</h1>
           <p className="text-slate-500 font-medium tracking-wide">Manage orders, prep, and dispatch</p>
+          <a
+            href="#rider-payouts"
+            className="text-xs font-black uppercase tracking-widest text-primary hover:text-primary/80 underline underline-offset-4"
+          >
+            View Rider Payouts
+          </a>
         </div>
         <OnlineToggle online={online} loading={toggleLoading} onChange={handleToggleOnline} />
       </div>
@@ -258,6 +412,7 @@ export default function OwnerDashboardClient({
                 onAccept={handleAccept}
                 onFoodReady={handleFoodReady}
                 onDispatch={handleDispatch}
+                onMarkDelivered={handleMarkDelivered}
                 recommendation={recommendations.get(order.id)}
                 anchorFriendlyId={
                   (() => {
@@ -270,6 +425,8 @@ export default function OwnerDashboardClient({
                 combinedRiderName={combinedNames.get(order.id)}
                 mergeAlert={lostBatchAlerts.get(order.id)}
                 onMerge={handleMerge}
+                onBookRapido={handleBookRapido}
+                onUnbookRapido={handleUnbookRapido}
                 dispatchError={dispatchErrors.get(order.id) ?? null}
               />
             ))}
@@ -298,6 +455,9 @@ export default function OwnerDashboardClient({
                   onAccept={handleAccept}
                   onFoodReady={handleFoodReady}
                   onDispatch={handleDispatch}
+                  onMarkDelivered={handleMarkDelivered}
+                  onBookRapido={handleBookRapido}
+                  onUnbookRapido={handleUnbookRapido}
                   dispatchError={dispatchErrors.get(order.id) ?? null}
                 />
               ))}
@@ -307,7 +467,9 @@ export default function OwnerDashboardClient({
       )}
 
       {/* Rider Payouts */}
-      <RiderPayoutsPanel />
+      <div id="rider-payouts" className="scroll-mt-24">
+        <RiderPayoutsPanel />
+      </div>
     </div>
   );
 }

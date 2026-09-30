@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Maximize2, Minimize2 } from 'lucide-react';
+import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Maximize2, Minimize2, Bike } from 'lucide-react';
 import { calculateETA } from '@/lib/distance';
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
 import { restaurant } from '../../config/restaurant';
+import { supabase } from '@/lib/supabase';
 
 const steps = [
   {
@@ -44,6 +45,7 @@ export default function OrderTracker({
   orderId,
   initialStatus,
   initialRiderPhone,
+  initialRapidoBookedAt,
   durationSeconds,
   riderStartedAt,
   orderLat,
@@ -59,6 +61,7 @@ export default function OrderTracker({
   orderId: string;
   initialStatus: string;
   initialRiderPhone?: string | null;
+  initialRapidoBookedAt?: string | null;
   durationSeconds?: number | null;
   riderStartedAt?: string | null;
   orderLat?: number | null;
@@ -73,6 +76,7 @@ export default function OrderTracker({
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [riderPhone, setRiderPhone] = useState(initialRiderPhone);
+  const [rapidoBookedAt, setRapidoBookedAt] = useState(initialRapidoBookedAt ?? null);
   const [cancelledBy, setCancelledBy] = useState<string | null>(initialCancelledBy);
   const [cancelReason, setCancelReason] = useState<string | null>(initialCancelReason);
   const [customerHelpMessage, setCustomerHelpMessage] = useState<string | null>(initialCustomerHelpMessage);
@@ -92,10 +96,13 @@ export default function OrderTracker({
   useEffect(() => {
     setStatus(initialStatus);
     setRiderPhone(initialRiderPhone);
+    setRapidoBookedAt(initialRapidoBookedAt ?? null);
     setCancelledBy(initialCancelledBy);
     setCancelReason(initialCancelReason);
     setCustomerHelpMessage(initialCustomerHelpMessage);
-  }, [initialStatus, initialRiderPhone, initialCancelledBy, initialCancelReason, initialCustomerHelpMessage]);
+  }, [initialStatus, initialRiderPhone, initialRapidoBookedAt, initialCancelledBy, initialCancelReason, initialCustomerHelpMessage]);
+
+  const isRapidoDelivery = !!rapidoBookedAt && status === 'out_for_delivery';
 
   // States for Cancel / Help UX
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -148,7 +155,7 @@ export default function OrderTracker({
 
   // ETA calculation using durationSeconds prop
   useEffect(() => {
-    if (durationSeconds != null && status === 'out_for_delivery' && riderStartedAt) {
+    if (!rapidoBookedAt && durationSeconds != null && status === 'out_for_delivery' && riderStartedAt) {
       const totalEta = calculateETA(durationSeconds, 0); // 0 prep time since food is already cooked!
       const startTime = new Date(riderStartedAt).getTime();
       const remaining = Math.max(0, totalEta - Math.floor((getServerTime() - startTime) / 60000));
@@ -161,92 +168,74 @@ export default function OrderTracker({
 
       return () => clearInterval(timer);
     }
-  }, [durationSeconds, status, riderStartedAt, getServerTime]);
+  }, [durationSeconds, status, riderStartedAt, getServerTime, rapidoBookedAt]);
 
-  // Throttle realtime updates to prevent render thrashing (SEC-08)
-  const lastUpdateRef = useRef(0);
-  const pendingUpdateRef = useRef<Record<string, unknown> | null>(null);
-  const trailingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const THROTTLE_MS = 500;
-
-  const applyUpdate = useCallback((payload: Record<string, unknown>) => {
-    if (payload.order_status) setStatus(payload.order_status as string);
-    if (payload.rider_phone) setRiderPhone(payload.rider_phone as string);
-    if ('cancelled_by' in payload) setCancelledBy(payload.cancelled_by as string | null);
-    if ('cancel_reason' in payload) setCancelReason(payload.cancel_reason as string | null);
-    if ('customer_help_message' in payload) setCustomerHelpMessage(payload.customer_help_message as string | null);
-  }, []);
-
-  const throttledUpdate = useCallback((payload: Record<string, unknown>) => {
-    const now = Date.now();
-    if (now - lastUpdateRef.current >= THROTTLE_MS) {
-      lastUpdateRef.current = now;
-      applyUpdate(payload);
-      pendingUpdateRef.current = null;
-    } else {
-      pendingUpdateRef.current = payload;
-      if (!trailingTimerRef.current) {
-        trailingTimerRef.current = setTimeout(() => {
-          trailingTimerRef.current = null;
-          if (pendingUpdateRef.current) {
-            lastUpdateRef.current = Date.now();
-            applyUpdate(pendingUpdateRef.current);
-            pendingUpdateRef.current = null;
-          }
-        }, THROTTLE_MS);
-      }
-    }
-  }, [applyUpdate]);
-
-  // Order status is synced via parent polling (track page 5s); Realtime on views never fires (BUG-021).
-
-  // Rider location tracking
   const [riderLocation, setRiderLocation] = useState<{ lat: number; lng: number } | null>(null);
-  // BUG-04: show degraded message after 30s of waiting during out_for_delivery
   const [locationTimedOut, setLocationTimedOut] = useState(false);
-  // BUG-08: track real Supabase connection state
-  const [realtimeConnected, setRealtimeConnected] = useState(true);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+
+  // BUG-053: the badge must reflect a real connection, not a hardcoded true.
+  // BUG-021: subscribing to `orders` (or any RLS-blocked table / view) yields a
+  // dead channel — order updates arrive via the 5s poll in the parent page.
+  // A bare realtime channel is used purely as an infrastructure liveness probe.
+  useEffect(() => {
+    const channel = supabase
+      .channel(`order-tracker-conn-${orderId}`)
+      .subscribe((status: string) => {
+        if (status === 'SUBSCRIBED') setRealtimeConnected(true);
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setRealtimeConnected(false);
+      });
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [orderId]);
 
   useEffect(() => {
-    if (status !== 'out_for_delivery') return;
+    // Rapido deliveries have no in-app rider: never poll, never arm the 30s
+    // "Rider location unavailable" timeout.
+    if (status !== 'out_for_delivery' || rapidoBookedAt) return;
 
-    let pollInterval: ReturnType<typeof setInterval> | null = null;
-
-    // BUG-04 fix: If no location received in 30s, show graceful message instead of infinite spinner
+    let cancelled = false;
     let locationTimeout: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-      setLocationTimedOut(true);
+      if (!cancelled) setLocationTimedOut(true);
     }, 30000);
 
-    const fetchRiderLocation = async () => {
-      const result = await getRiderLocationForOrder(orderId);
-
-      if (result) {
-        const { riderId, location } = result;
-        if (location) {
-          setRiderLocation(location);
-          setLocationTimedOut(false);
-          if (locationTimeout) { clearTimeout(locationTimeout); locationTimeout = null; }
+    // F14: the interval arms unconditionally — a first null means "not yet"
+    // (rider assigned late / transient DB hiccup), not "never coming".
+    const pollInterval: ReturnType<typeof setInterval> = setInterval(async () => {
+      if (cancelled) return;
+      const res = await getRiderLocationForOrder(orderId);
+      if (cancelled) return;
+      if (res && res.location) {
+        setRiderLocation(res.location);
+        setLocationTimedOut(false);
+        if (locationTimeout) {
+          clearTimeout(locationTimeout);
+          locationTimeout = null;
         }
+      }
+    }, 10000);
 
-        // Polling only: Realtime on riders_tracking view never fires (BUG-021)
-        pollInterval = setInterval(async () => {
-          const res = await getRiderLocationForOrder(orderId);
-          if (res && res.location) {
-            setRiderLocation(res.location);
-            setLocationTimedOut(false);
-            if (locationTimeout) { clearTimeout(locationTimeout); locationTimeout = null; }
-          }
-        }, 10000);
+    const firstFetch = async () => {
+      const res = await getRiderLocationForOrder(orderId);
+      if (cancelled) return;
+      if (res && res.location) {
+        setRiderLocation(res.location);
+        setLocationTimedOut(false);
+        if (locationTimeout) {
+          clearTimeout(locationTimeout);
+          locationTimeout = null;
+        }
       }
     };
-
-    fetchRiderLocation();
+    firstFetch();
 
     return () => {
+      cancelled = true;
       if (pollInterval) clearInterval(pollInterval);
       if (locationTimeout) clearTimeout(locationTimeout);
     };
-  }, [orderId, status]);
+  }, [orderId, status, rapidoBookedAt]);
 
   const currentStepIndex = steps.findIndex((s) => s.id === status);
 
@@ -377,7 +366,7 @@ export default function OrderTracker({
       ) : (
         <div className="relative">
           {/* ETA Display Box */}
-          {status === 'out_for_delivery' && etaMins !== null && (
+          {status === 'out_for_delivery' && etaMins !== null && !isRapidoDelivery && (
             <motion.div
               initial={{ opacity: 0, y: -20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -401,6 +390,25 @@ export default function OrderTracker({
             </motion.div>
           )}
 
+          {/* Rapido delivery card — no in-app rider; link lives in WhatsApp */}
+          {isRapidoDelivery && (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              data-testid="rapido-delivery-card"
+              className="mb-12 p-6 bg-white rounded-3xl border border-slate-100 shadow-xl shadow-slate-200/50 flex items-center gap-4"
+            >
+              <div className="w-14 h-14 bg-orange-100 text-orange-500 rounded-2xl flex items-center justify-center shadow-inner">
+                <Bike size={28} />
+              </div>
+              <div>
+                <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">Delivery Partner</h4>
+                <p className="text-sm font-black text-slate-800">Arriving via Rapido</p>
+                <p className="text-xs font-bold text-slate-400 mt-1">Check WhatsApp for your live tracking link</p>
+              </div>
+            </motion.div>
+          )}
+
           {/* Animated Progress Line */}
           <div className="absolute left-[23px] top-[140px] bottom-6 w-[2px] bg-slate-100 -z-0">
             <motion.div
@@ -411,7 +419,7 @@ export default function OrderTracker({
           </div>
 
           {/* Live Map */}
-          {status === 'out_for_delivery' && (
+          {status === 'out_for_delivery' && !isRapidoDelivery && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
@@ -526,7 +534,7 @@ export default function OrderTracker({
           </div>
 
           {/* Rider Contact — only when out for delivery */}
-          {status === 'out_for_delivery' && (
+          {status === 'out_for_delivery' && !isRapidoDelivery && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}

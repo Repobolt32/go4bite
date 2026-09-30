@@ -263,4 +263,43 @@ describe('RiderPayoutsPanel', () => {
 
     expect(screen.getByText('No rider payouts this week')).toBeInTheDocument();
   });
+
+  it('confirm quotes remaining, not cumulative (F6)', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    mocks.getWeeklyRiderPayouts.mockResolvedValue({
+      success: true,
+      data: [
+        {
+          riderId: 'r1',
+          riderName: 'Rider One',
+          riderPhone: '1111111111',
+          weekDeliveries: 5,
+          weekDeliveryFees: 900,
+          weekPickupPay: 100,
+          weekBonus: 100,
+          weekTotalDue: 1100,
+          settledAmount: 1000,
+          isSettled: false,
+          remainingDue: 100,
+        },
+      ],
+    });
+
+    await act(async () => {
+      render(<RiderPayoutsPanel />);
+    });
+
+    const settleBtn = screen.getByRole('button', { name: /settle/i });
+    await act(async () => {
+      settleBtn.click();
+    });
+
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/remaining.*(100|Rs 100|₹\s*100)/i)
+    );
+    // Ensure it does NOT quote cumulative total as the amount to settle (must contain remaining)
+    const confirmMsg = confirmSpy.mock.calls[0][0] as string;
+    expect(confirmMsg).not.toMatch(/Settle Rider One for ₹1,100\?/);
+    confirmSpy.mockRestore();
+  });
 });

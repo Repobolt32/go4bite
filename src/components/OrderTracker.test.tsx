@@ -282,5 +282,25 @@ describe('OrderTracker', () => {
 
     vi.useRealTimers();
   });
+
+  it('F14: keeps polling when the first lookup returns null (rider assigned late)', async () => {
+    vi.useFakeTimers();
+    const { getRiderLocationForOrder } = await import('@/app/actions/trackActions');
+    const mock = vi.mocked(getRiderLocationForOrder);
+    mock
+      .mockResolvedValueOnce(null) // first poll: no rider yet → outer null
+      .mockResolvedValue({ riderId: 'rider-123', location: { lat: 24.79, lng: 85.01 } });
+
+    render(<OrderTracker orderId="123" initialStatus="out_for_delivery" />);
+
+    await act(async () => { vi.advanceTimersByTime(35000); });
+
+    // second poll happened 10s after the first → interval was armed despite the first null
+    expect(mock.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+    // the dead-state banner never appears
+    expect(screen.queryByText(/Rider location unavailable/i)).toBeNull();
+    vi.useRealTimers();
+  });
 });
 

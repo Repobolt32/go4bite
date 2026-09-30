@@ -19,6 +19,8 @@ import EarningsView from '@/components/rider/EarningsView';
 import HistoryView from '@/components/rider/HistoryView';
 import { Bike, BarChart3, LogOut, RefreshCw, Clock } from 'lucide-react';
 import { useBackgroundLocation, LocationSync } from '@/hooks/useBackgroundLocation';
+import { useRiderOnlineSync } from '@/components/rider/useRiderOnlineSync';
+import { useToast } from '@/components/ui/ToastProvider';
 
 interface RiderSession {
   id: string;
@@ -55,6 +57,7 @@ interface ActiveOrder {
   manual_dispatch: boolean | null;
   batch_id: string | null;
   batch_index: number | null;
+  rider_accepted_at?: string | null;
 }
 
 interface HistoryOrder {
@@ -73,7 +76,6 @@ interface HistoryOrder {
 
 export default function RiderDashboardPage() {
   const [rider, setRider] = useState<RiderSession | null>(null);
-  const [isOnline, setIsOnline] = useState(false);
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([]);
   const [stats, setStats] = useState<RiderStats | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -83,6 +85,7 @@ export default function RiderDashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const router = useRouter();
+  const { push } = useToast();
 
   // Ref to latest rider so async callbacks always see current state without re-subscribing
   const riderRef = useRef<RiderSession | null>(null);
@@ -90,9 +93,14 @@ export default function RiderDashboardPage() {
     riderRef.current = rider;
   }, [rider]);
 
+  // ─── Online state sync (F13: optimistic + rollback) ───────────────────────
+  const { isOnline, setIsOnline } = useRiderOnlineSync(
+    rider ? { token: rider.token, id: rider.id } : null,
+  );
+
   const handleLocationError = useCallback(() => {
     setIsOnline(false);
-  }, []);
+  }, [setIsOnline]);
 
   const {
     geoError,
@@ -120,13 +128,13 @@ export default function RiderDashboardPage() {
       }
       setRider({ id: result.rider.id, name: result.rider.name, phone: result.rider.phone, token: result.token });
 
-      const savedOnline = localStorage.getItem('rider_isOnline');
-      if (savedOnline === 'true') {
-        setIsOnline(true);
-      }
+      const savedOnline = localStorage.getItem('rider_isOnline') === 'true';
+      setIsOnline(savedOnline);
     })();
 
     return () => { cancelled = true; };
+    // Mount-only session hydration: setIsOnline identity must not re-trigger it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
   // ─── Token refresh ─────────────────────────────────────────────────────────
@@ -229,11 +237,12 @@ export default function RiderDashboardPage() {
       // Re-fetch latest orders (channel may have missed events while backgrounded)
       refreshDataRef.current();
 
-      // Re-sync online state to DB on resume (BUG-06 fix)
       const currentRider = riderRef.current;
       if (!currentRider) return;
       const savedOnline = localStorage.getItem('rider_isOnline') === 'true';
-      setRiderOnline(currentRider.token, currentRider.id, savedOnline).catch((err) => {
+      setRiderOnline(currentRider.token, currentRider.id, savedOnline).then((res) => {
+        if (!res.success) logger.warn('[RiderDashboard] Failed to re-sync online state on resume:', res.error);
+      }).catch((err) => {
         logger.warn('[RiderDashboard] Failed to re-sync online state on resume:', err);
       });
     };
@@ -241,29 +250,6 @@ export default function RiderDashboardPage() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [rider?.id]);
-
-  // ─── Persist online state to DB ────────────────────────────────────────────
-  // BUG-06 fix: removed skipPersist guard — always sync on change
-  const isFirstMount = useRef(true);
-  useEffect(() => {
-    if (!rider) return;
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      // Sync online state immediately on mount so DB matches localStorage
-      localStorage.setItem('rider_isOnline', String(isOnline));
-      setRiderOnline(rider.token, rider.id, isOnline).catch((err) => {
-        logger.warn('[RiderDashboard] Failed to sync online state on mount:', err);
-      });
-      return;
-    }
-
-    localStorage.setItem('rider_isOnline', String(isOnline));
-    setRiderOnline(rider.token, rider.id, isOnline).then((res) => {
-      if (!res.success) {
-        logger.warn('[RiderDashboard] Failed to persist rider online state:', res.error);
-      }
-    });
-  }, [isOnline, rider]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -302,11 +288,11 @@ export default function RiderDashboardPage() {
           logger.error('[RiderDashboard] refreshData after startRiding failed:', e);
         }
       } else {
-        alert(result.error || 'Failed to start riding');
+        push(result.error || 'Failed to start riding', 'error');
       }
     } catch (err) {
       logger.error('[RiderDashboard] handleStartRiding error:', err);
-      alert('A network error occurred. Please try again.');
+      push('A network error occurred. Please try again.', 'error');
     } finally {
       setActionLoading(false);
     }
@@ -337,17 +323,16 @@ export default function RiderDashboardPage() {
 
   const toggleOnline = useCallback(async () => {
     if (!rider) return;
-
-    if (!isOnline) {
+    const goingOnline = !isOnline;
+    if (goingOnline) {
       try {
         await getCurrentPosition();
       } catch {
         setGeoError('Location unavailable. Going online without tracking.');
       }
     }
-
-    setIsOnline((prev) => !prev);
-  }, [rider, isOnline, getCurrentPosition, setGeoError]);
+    setIsOnline(goingOnline);
+  }, [rider, isOnline, setIsOnline, getCurrentPosition, setGeoError]);
 
   // Session error overlay
   if (sessionError) {
@@ -402,6 +387,7 @@ export default function RiderDashboardPage() {
           geoError={geoError}
           stats={stats}
           activeOrders={activeOrders}
+          riderPos={lastLat != null && lastLng != null ? { lat: lastLat, lng: lastLng } : null}
           actionLoading={actionLoading}
           onToggleOnline={toggleOnline}
           onStartRiding={handleStartRiding}

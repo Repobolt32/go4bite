@@ -129,6 +129,12 @@ describe('RiderDashboardPage', () => {
     mocks.setRiderOnline.mockResolvedValue({ success: true });
     mocks.getRider24HHistory.mockResolvedValue({ success: true, data: [] });
     mocks.refreshRiderSessionToken.mockResolvedValue({ success: true, token: 'new-test-token' });
+    // jsdom ships no geolocation; stub it so online-path effects and their
+    // unmount cleanup (F12 hook) do not crash or roll state back mid-test.
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { watchPosition: vi.fn(() => 1), clearWatch: vi.fn(), getCurrentPosition: vi.fn() },
+    });
   });
 
   afterEach(() => {
@@ -244,27 +250,29 @@ describe('RiderDashboardPage', () => {
     expect(newTerminalBtn!.className).toContain('text-[#696969]');
   });
 
-  // ─── Online-state reconciliation (mount truth sync) ─────────────
-  // Policy: client truth (localStorage) wins at mount; the DB is reconciled
-  // to it so the owner never dispatches a batched trip on stale presence.
-  it('should sync online=true to DB on mount when localStorage says online', async () => {
+  // ─── Online-state reconciliation (F13: optimistic + rollback) ────
+  // Policy: localStorage restores the hook's UI state at mount; DB writes
+  // happen only on explicit toggle, app-resume reconcile, or logout. The
+  // rollback-on-DB-failure path is covered by useRiderOnlineSync.test.tsx.
+  it('restores online=true from localStorage at mount without a DB write (F13)', async () => {
     localStorage.setItem('rider_isOnline', 'true');
     render(<RiderDashboardPage />);
 
     await screen.findByTestId('terminal-view');
-    await waitFor(() => {
-      expect(mocks.setRiderOnline).toHaveBeenCalledWith(
-        riderSession.token,
-        riderSession.id,
-        true,
-      );
-    });
+    expect(screen.getByText(/Online & Ready/)).toBeInTheDocument();
+    expect(mocks.setRiderOnline).not.toHaveBeenCalled();
   });
 
-  it('should sync online=false to DB on mount when nothing saved (kills stale-true)', async () => {
+  it('mount with nothing saved stays offline without a DB write; resume sync writes false (kills stale-true) (F13)', async () => {
     render(<RiderDashboardPage />);
 
     await screen.findByTestId('terminal-view');
+    expect(mocks.setRiderOnline).not.toHaveBeenCalled();
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
     await waitFor(() => {
       expect(mocks.setRiderOnline).toHaveBeenCalledWith(
         riderSession.token,
@@ -272,6 +280,7 @@ describe('RiderDashboardPage', () => {
         false,
       );
     });
+    visibility.mockRestore();
   });
 
   it('should mark offline in DB on logout while the session is still valid', async () => {

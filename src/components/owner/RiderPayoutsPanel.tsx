@@ -18,6 +18,7 @@ interface RiderPayout {
   weekTotalDue: number;
   isSettled?: boolean;
   settledAmount?: number;
+  remainingDue?: number;
 }
 
 function formatCurrency(amount: number): string {
@@ -32,8 +33,14 @@ export default function RiderPayoutsPanel() {
   const [settlingId, setSettlingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [weekRange, setWeekRange] = useState<{ weekStart: string; weekEnd: string } | null>(null);
 
-  const { weekStart, weekEnd } = getCurrentWeekRange();
+  useEffect(() => {
+    setWeekRange(getCurrentWeekRange());
+  }, []);
+
+  const weekStart = weekRange?.weekStart ?? '';
+  const weekEnd = weekRange?.weekEnd ?? '';
 
   useEffect(() => {
     getWeeklyRiderPayouts().then(async (res) => {
@@ -44,10 +51,15 @@ export default function RiderPayoutsPanel() {
       }
       setLoading(false);
     });
-  }, [weekStart]);
+  }, []);
 
   const handleSettle = async (payout: RiderPayout) => {
-    if (!confirm(`Settle ${payout.riderName} for ${formatCurrency(payout.weekTotalDue)}?`)) return;
+    const remaining = Math.max(0, payout.weekTotalDue - (payout.settledAmount ?? 0));
+    if (remaining <= 0) {
+      setError('Already settled for this window');
+      return;
+    }
+    if (!confirm(`Settle ${payout.riderName} — remaining ${formatCurrency(remaining)} due this week?`)) return;
 
     setSettlingId(payout.riderId);
     setError(null);
@@ -83,7 +95,10 @@ export default function RiderPayoutsPanel() {
       <section className="glass-card p-12 text-center">
         <Bike size={32} className="mx-auto text-slate-300 mb-3" />
         <p className="text-sm font-bold text-slate-400">No rider payouts this week</p>
-        <p className="text-xs text-slate-300 mt-1">Riders with deliveries will appear here</p>
+        <p className="text-xs text-slate-300 mt-1 max-w-md mx-auto leading-relaxed">
+          The table lists only orders delivered by an assigned rider this week (Mon–Sun IST).
+          Self-dispatched and Rapido orders have no rider payout and never appear here.
+        </p>
       </section>
     );
   }
@@ -146,7 +161,10 @@ export default function RiderPayoutsPanel() {
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">{formatCurrency(p.weekDeliveryFees)}</td>
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">{formatCurrency(p.weekPickupPay)}</td>
                   <td className="text-right px-4 py-3 text-sm font-bold text-emerald-600">{formatCurrency(p.weekBonus)}</td>
-                  <td className="text-right px-6 py-3 text-sm font-black text-slate-900">{formatCurrency(p.weekTotalDue)}</td>
+                  <td className="text-right px-6 py-3 text-sm font-black text-slate-900">
+                    {formatCurrency(Math.max(0, p.weekTotalDue - (p.settledAmount ?? 0)))}
+                    {p.settledAmount ? <span className="block text-xs text-slate-400 font-medium">of {formatCurrency(p.weekTotalDue)}</span> : null}
+                  </td>
                   <td className="text-center px-4 py-3">
                     {isSettled ? (
                       <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-full">

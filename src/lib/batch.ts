@@ -1,18 +1,17 @@
-// Batch delivery eligibility + recommendation engine (Phase 1).
-// Pure functions only — no DB, no network. Spec: batch_todo.md §8.
-// MVP cap: BATCH_MAX_SIZE = 2. Schema + detour guard are 3-ready (§17).
+// Batch delivery eligibility + recommendation helpers.
+// Pure functions only — no DB, no network, no geometry posturing.
+//
+// THE batch rule (single copy in TypeScript) is DELAY-based, in minutes:
+//     batched_eta_min_stop2 <= solo_eta_min_stop2 + PROMISE_BUFFER_MIN   (10)
+//   AND batched_eta_min_stop2 <= promise_min_stop2
+// where promise_min_stop2 = prep_remaining(stop2) + solo_travel(stop2)
+//                           + PROMISE_BUFFER_MIN.
+// The identical rule lives exactly once in SQL
+// (supabase/migrations/20260923000000_batch_delay_gate.sql).
 
-import {
-  calculateDeliveryFee,
-  calculateRiderEarning,
-  DEAD_MILES_PER_KM,
-} from './pricing';
+import { DEAD_MILES_PER_KM } from './pricing';
 
 export const BATCH_MAX_SIZE = 2;
-export const BATCH_MAX_ANGULAR_DIFF_DEG = 90;
-export const BATCH_RIDER_PROXIMITY_KM = 1.0;
-export const BATCH_NEAR_STORE_KM = 0.3;
-export const BATCH_MAX_DETOUR_RATIO = 1.4;
 
 export interface LatLng {
   lat: number;
@@ -31,45 +30,16 @@ export interface BatchableOrder {
   food_ready_at?: string | null;
 }
 
-export interface BatchableRider {
-  id: string;
-  current_location: LatLng | null;
-}
-
-export interface BatchEligibility {
-  eligible: boolean;
-  reason?: string;
-}
-
-export interface BatchRecommendation {
-  orderBId: string;
+export interface LostBatchPair {
   riderId: string;
-  orderAId: string;
-  ownerSaving: number;
-}
-
-export interface BatchRecommendationInput {
-  orderB: BatchableOrder;
-  anchors: BatchableOrder[];
-  riders: BatchableRider[];
-  resto: LatLng;
-}
-
-export interface IsBatchableInput {
   orderA: BatchableOrder;
   orderB: BatchableOrder;
-  rider: BatchableRider;
-  resto: LatLng;
 }
 
 const EARTH_RADIUS_KM = 6371;
 
 function toRadians(degrees: number): number {
   return (degrees * Math.PI) / 180;
-}
-
-function toDegrees(radians: number): number {
-  return (radians * 180) / Math.PI;
 }
 
 export function haversineKm(a: LatLng, b: LatLng): number {
@@ -93,77 +63,71 @@ export function haversineKm(a: LatLng, b: LatLng): number {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(clampedH));
 }
 
-export function bearingDeg(origin: LatLng, dest: LatLng): number {
-  const dLng = toRadians(dest.lng - origin.lng);
-  const lat1 = toRadians(origin.lat);
-  const lat2 = toRadians(dest.lat);
-  const y = Math.sin(dLng) * Math.cos(lat2);
-  const x =
-    Math.cos(lat1) * Math.sin(lat2) -
-    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
-  return (toDegrees(Math.atan2(y, x)) + 360) % 360;
-}
-
-export function angularDiffDeg(a: number, b: number): number {
-  const diff = Math.abs(a - b) % 360;
-  return diff > 180 ? 360 - diff : diff;
-}
-
 function stopLatLng(order: BatchableOrder): LatLng | null {
   if (order.lat === null || order.lng === null) return null;
   return { lat: order.lat, lng: order.lng };
 }
 
-export function isBatchable(input: IsBatchableInput): BatchEligibility {
-  const { orderA, orderB, rider, resto } = input;
+export const PROMISE_BUFFER_MIN = 10;
 
-  if (orderA.rider_id === null || orderA.rider_id !== rider.id) {
-    return { eligible: false, reason: 'A not held by rider' };
-  }
-  if (orderA.order_status === 'out_for_delivery') {
-    return { eligible: false, reason: 'A already out for delivery' };
-  }
-  if (orderA.order_status !== 'preparing' && orderA.order_status !== 'ready') {
-    return { eligible: false, reason: 'A not in batchable status' };
-  }
-  if (orderA.batch_id !== null) {
-    return { eligible: false, reason: 'A already batched' };
-  }
-  if (orderB.order_status !== 'ready') {
-    return { eligible: false, reason: 'B not ready' };
-  }
-  if (orderB.rider_id !== null) {
-    return { eligible: false, reason: 'B already assigned' };
-  }
-  if (orderB.batch_id !== null) {
-    return { eligible: false, reason: 'B already batched' };
-  }
-  if (rider.current_location === null) {
-    return { eligible: false, reason: 'rider location unknown' };
-  }
-  if (haversineKm(rider.current_location, resto) > BATCH_RIDER_PROXIMITY_KM) {
-    return { eligible: false, reason: 'rider too far from restaurant' };
-  }
-  const stopA = stopLatLng(orderA);
-  const stopB = stopLatLng(orderB);
-  if (stopA === null || stopB === null) {
-    return { eligible: false, reason: 'missing stop coordinates' };
-  }
-  const distA = haversineKm(resto, stopA);
-  const distB = haversineKm(resto, stopB);
-  if (distA <= BATCH_NEAR_STORE_KM || distB <= BATCH_NEAR_STORE_KM) {
-    return { eligible: true };
-  }
-  const diff = angularDiffDeg(bearingDeg(resto, stopA), bearingDeg(resto, stopB));
-  if (diff > BATCH_MAX_ANGULAR_DIFF_DEG) {
-    return {
-      eligible: false,
-      reason: `direction mismatch (${Math.round(diff)}° > ${BATCH_MAX_ANGULAR_DIFF_DEG}°)`,
-    };
-  }
-  return { eligible: true };
+/**
+ * Prep minutes still owed for an order at `now`.
+ * Ready (or missing/invalid deadline) ⇒ 0. Never negative.
+ */
+export function prepRemainingMinutes(
+  prepDeadlineIso: string | null | undefined,
+  orderStatus: string | null | undefined,
+  now: Date = new Date(),
+): number {
+  if (orderStatus === 'ready') return 0;
+  if (!prepDeadlineIso) return 0;
+  const deadlineMs = new Date(prepDeadlineIso).getTime();
+  if (Number.isNaN(deadlineMs)) return 0;
+  return Math.max(0, (deadlineMs - now.getTime()) / 60000);
 }
 
+/**
+ * THE rule. All three inputs must be finite, else fail closed (not batchable).
+ * promiseMinStop2 = prepRemaining(stop2) + soloTravelMin(stop2) + PROMISE_BUFFER_MIN.
+ */
+export function isDelayBatchable(
+  batchedEtaMinStop2: number,
+  soloEtaMinStop2: number,
+  promiseMinStop2: number,
+): boolean {
+  if (
+    !Number.isFinite(batchedEtaMinStop2) ||
+    !Number.isFinite(soloEtaMinStop2) ||
+    !Number.isFinite(promiseMinStop2)
+  ) {
+    return false;
+  }
+  if (batchedEtaMinStop2 < 0 || soloEtaMinStop2 < 0 || promiseMinStop2 < 0) return false;
+  return (
+    batchedEtaMinStop2 <= soloEtaMinStop2 + PROMISE_BUFFER_MIN &&
+    batchedEtaMinStop2 <= promiseMinStop2
+  );
+}
+
+/**
+ * Owner's rupee saving when two orders share one trip.
+ * Mathematically identical to (solo rider earnings) - (batched trip earning):
+ * both orders still pay their full delivery fee, only dead miles compress,
+ * so saving = DEAD_MILES_PER_KM * (ceil(dA) + ceil(dB) - ceil(tripKm)) >= 0
+ * whenever the batch rule holds. Display only — never a gate.
+ */
+export function estimateOwnerSaving(distA: number, distB: number, tripKm: number): number {
+  if (!Number.isFinite(distA) || !Number.isFinite(distB) || !Number.isFinite(tripKm)) {
+    return 0;
+  }
+  return Math.max(0, DEAD_MILES_PER_KM * (Math.ceil(distA) + Math.ceil(distB) - Math.ceil(tripKm)));
+}
+
+/**
+ * Stop order for the trip: nearer-to-restaurant first (haversine pre-sort; the
+ * route API is then called with this order and its distance is the tripKm).
+ * Returns order ids as [firstId, secondId].
+ */
 export function suggestStops(
   orderA: BatchableOrder,
   orderB: BatchableOrder,
@@ -177,151 +141,23 @@ export function suggestStops(
   return distB < distA ? [orderB.id, orderA.id] : [orderA.id, orderB.id];
 }
 
-function soloLegKm(order: BatchableOrder, resto: LatLng): number {
-  if (order.distance_km !== null) return order.distance_km;
-  const stop = stopLatLng(order);
-  return stop === null ? 0 : haversineKm(resto, stop);
-}
-
-function anchorTime(anchor: BatchableOrder): string {
-  return anchor.rider_accepted_at ?? anchor.food_ready_at ?? '';
-}
-
-export function estimateOwnerSaving(
-  orderA: BatchableOrder,
-  orderB: BatchableOrder,
-  resto: LatLng,
-): number {
-  const distA = soloLegKm(orderA, resto);
-  const distB = soloLegKm(orderB, resto);
-  const soloTotal = calculateRiderEarning(distA) + calculateRiderEarning(distB);
-  const [firstId] = suggestStops(orderA, orderB, resto);
-  const first = firstId === orderA.id ? orderA : orderB;
-  const second = first === orderA ? orderB : orderA;
-  const firstStop = stopLatLng(first);
-  const secondStop = stopLatLng(second);
-  const legToFirst = firstStop === null ? 0 : haversineKm(resto, firstStop);
-  const legBetween =
-    firstStop === null || secondStop === null ? 0 : haversineKm(firstStop, secondStop);
-  const tripKm = legToFirst + legBetween;
-  const tripEarning =
-    calculateDeliveryFee(distA) +
-    calculateDeliveryFee(distB) +
-    Math.ceil(tripKm) * DEAD_MILES_PER_KM;
-  return Math.max(0, soloTotal - tripEarning);
-}
-
-export function getBatchRecommendation(
-  input: BatchRecommendationInput,
-): BatchRecommendation | null {
-  const { orderB, anchors, riders, resto } = input;
-  if (
-    orderB.order_status !== 'ready' ||
-    orderB.rider_id !== null ||
-    orderB.batch_id !== null
-  ) {
-    return null;
-  }
-  const stopB = stopLatLng(orderB);
-  if (stopB === null) return null;
-
-  let best: { anchor: BatchableOrder; rider: BatchableRider; diff: number } | null =
-    null;
-  for (const anchor of anchors) {
-    if (anchor.rider_id === null) continue;
-    const rider = riders.find((r) => r.id === anchor.rider_id);
-    if (!rider) continue;
-    if (!isBatchable({ orderA: anchor, orderB, rider, resto }).eligible) continue;
-    const stopA = stopLatLng(anchor);
-    if (stopA === null) continue;
-    const diff = angularDiffDeg(bearingDeg(resto, stopA), bearingDeg(resto, stopB));
-    if (
-      best === null ||
-      diff < best.diff ||
-      (diff === best.diff && anchorTime(anchor) < anchorTime(best.anchor))
-    ) {
-      best = { anchor, rider, diff };
-    }
-  }
-  if (best === null) return null;
-  return {
-    orderBId: orderB.id,
-    riderId: best.rider.id,
-    orderAId: best.anchor.id,
-    ownerSaving: estimateOwnerSaving(best.anchor, orderB, resto),
-  };
-}
-
-export function meetsDetourGuard(tripKm: number, longestSoloLegKm: number): boolean {
-  return tripKm <= BATCH_MAX_DETOUR_RATIO * longestSoloLegKm;
-}
-
-// ---------------------------------------------------------------------------
-// Post-hoc merge of same-rider solo pairs (B4). Spec: BATCH-NIGHTLY-PROMPT.md
-// Phase 2a.
-//
-// G1 BOUNDARY: the rider-proximity (1.0 km) + rider-location checks below are
-// skipped ONLY for held pairs — both stops are already with the same rider,
-// so where the rider currently stands is irrelevant. The normal `isBatchable`
-// path (unassigned B) keeps the `BATCH_RIDER_PROXIMITY_KM` rider check above.
-// ---------------------------------------------------------------------------
-
-export interface IsHeldPairBatchableInput {
-  orderA: BatchableOrder;
-  orderB: BatchableOrder;
-  resto: LatLng;
-}
-
-export interface LostBatchPair {
-  riderId: string;
-  orderAId: string;
-  orderBId: string;
-  lostSaving: number;
-}
-
 function isHeldStatus(status: string | null): boolean {
   return status === 'preparing' || status === 'ready';
 }
 
-export function isHeldPairBatchable(input: IsHeldPairBatchableInput): BatchEligibility {
-  const { orderA, orderB, resto } = input;
-
-  if (orderA.rider_id === null || orderA.rider_id !== orderB.rider_id) {
-    return { eligible: false, reason: 'pair not held by the same rider' };
-  }
-  if (!isHeldStatus(orderA.order_status) || !isHeldStatus(orderB.order_status)) {
-    return { eligible: false, reason: 'pair not in batchable status' };
-  }
-  if (orderA.batch_id !== null || orderB.batch_id !== null) {
-    return { eligible: false, reason: 'pair already batched' };
-  }
-  const stopA = stopLatLng(orderA);
-  const stopB = stopLatLng(orderB);
-  if (stopA === null || stopB === null) {
-    return { eligible: false, reason: 'missing stop coordinates' };
-  }
-  const distA = haversineKm(resto, stopA);
-  const distB = haversineKm(resto, stopB);
-  if (distA <= BATCH_NEAR_STORE_KM || distB <= BATCH_NEAR_STORE_KM) {
-    return { eligible: true };
-  }
-  const diff = angularDiffDeg(bearingDeg(resto, stopA), bearingDeg(resto, stopB));
-  if (diff > BATCH_MAX_ANGULAR_DIFF_DEG) {
-    return {
-      eligible: false,
-      reason: `direction mismatch (${Math.round(diff)}° > ${BATCH_MAX_ANGULAR_DIFF_DEG}°)`,
-    };
-  }
-  return { eligible: true };
-}
-
-export function findLostBatchPairs(
-  heldSolos: BatchableOrder[],
-  resto: LatLng,
-): LostBatchPair[] {
+/**
+ * Candidate pairs for a post-hoc merge: same rider, both still solo
+ * (unbatched), both in a batchable status, both with coordinates.
+ * Route feasibility is NOT checked here — callers must compute the real trip
+ * route and apply isDelayBatchable before combining.
+ */
+export function findLostBatchPairs(heldSolos: BatchableOrder[]): LostBatchPair[] {
   const byRider = new Map<string, BatchableOrder[]>();
   for (const order of heldSolos) {
     if (order.rider_id === null) continue;
+    if (!isHeldStatus(order.order_status)) continue;
+    if (order.batch_id !== null) continue;
+    if (stopLatLng(order) === null) continue;
     const group = byRider.get(order.rider_id);
     if (group) group.push(order);
     else byRider.set(order.rider_id, [order]);
@@ -330,15 +166,7 @@ export function findLostBatchPairs(
   for (const [riderId, group] of byRider) {
     for (let i = 0; i < group.length; i++) {
       for (let j = i + 1; j < group.length; j++) {
-        const orderA = group[i];
-        const orderB = group[j];
-        if (!isHeldPairBatchable({ orderA, orderB, resto }).eligible) continue;
-        pairs.push({
-          riderId,
-          orderAId: orderA.id,
-          orderBId: orderB.id,
-          lostSaving: estimateOwnerSaving(orderA, orderB, resto),
-        });
+        pairs.push({ riderId, orderA: group[i], orderB: group[j] });
       }
     }
   }

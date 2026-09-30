@@ -37,9 +37,6 @@ export default function SingleOrderPage() {
         setOrder(data);
         setServerNow(now);
         setLoading(false);
-        if (typeof window !== 'undefined' && data.customer_phone) {
-          localStorage.setItem('customer_phone', data.customer_phone);
-        }
         return true;
       }
       return false;
@@ -155,6 +152,7 @@ export default function SingleOrderPage() {
             orderId={order.id}
             initialStatus={order.order_status || 'created'}
             initialRiderPhone={order.rider_phone}
+            initialRapidoBookedAt={order.rapido_booked_at}
             durationSeconds={order.duration_seconds}
             riderStartedAt={order.rider_started_at}
             orderLat={order.lat}

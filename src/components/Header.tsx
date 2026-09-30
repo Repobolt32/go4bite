@@ -9,8 +9,8 @@ export default function Header({ variant = 'dark' }: { variant?: 'dark' | 'light
   const isDark = variant === 'dark';
   
   return (
-    <header className="absolute top-0 left-0 right-0 z-50 pt-[clamp(0.75rem,3vw,1.5rem)] pb-6 px-6 md:px-12 flex items-center justify-between pointer-events-auto">
-      <div>
+    <header className="absolute top-0 left-0 right-0 z-50 pt-[clamp(0.75rem,3vw,1.5rem)] pb-6 px-6 md:px-12 flex items-center justify-between pointer-events-none">
+      <div className="pointer-events-auto">
         <Link href="/">
           <div className={`text-xl sm:text-2xl md:text-4xl font-black tracking-tight mb-2 ${isDark ? "text-white" : "text-gray-900"}`}>
             {restaurant.name}
@@ -18,7 +18,7 @@ export default function Header({ variant = 'dark' }: { variant?: 'dark' | 'light
         </Link>
       </div>
 
-      <Link href="/track">
+      <Link href="/track" className="pointer-events-auto">
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}

@@ -72,6 +72,29 @@ export const useCart = () => {
     }
   }, [items, mounted]);
 
+  // BUG-027 / multi-tab sync: adopt cart writes made by other tabs. `storage`
+  // events never fire in the tab that performed the write, so there is no
+  // feedback loop. The referential-equality guard returns the previous array
+  // when the incoming value is unchanged, which also prevents ping-pong writes.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY) return;
+      setItems((prev) => {
+        if (!e.newValue) return prev.length === 0 ? prev : [];
+        let next: CartItem[];
+        try {
+          const parsed = JSON.parse(e.newValue);
+          next = Array.isArray(parsed) ? parsed.filter(isValidCartItem) : [];
+        } catch {
+          next = [];
+        }
+        return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+      });
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const addToCart = useCallback((item: MenuItem) => {
     setItems((prev) => {
       const existing = prev.find((i) => i.id === item.id);
