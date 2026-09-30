@@ -38,7 +38,8 @@ BEGIN
         'deliver_order',
         'increment_rider_settlement',
         'create_order_with_items',
-        'auto_reject_expired_orders'
+        'auto_reject_expired_orders',
+        'purge_old_rider_locations'
       )
   LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.oid::regprocedure);

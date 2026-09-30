@@ -1,12 +1,19 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, screen, dialog } = require('electron');
 const path = require('path');
 
+const isDev = !app.isPackaged;
+
 // Disable hardware acceleration to prevent GPU crashes in restricted/virtual environments
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-gpu');
 app.commandLine.appendSwitch('disable-software-rasterizer');
-app.commandLine.appendSwitch('no-sandbox');
-app.commandLine.appendSwitch('disable-gpu-sandbox');
+// HUNT-024: sandbox must stay enabled in packaged builds. These switches are
+// dev-gated because headless CI / virtualized dev machines cannot run the
+// Chromium sandbox, but production must never ship with it disabled.
+if (isDev) {
+  app.commandLine.appendSwitch('no-sandbox');
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
+}
 
 // Disable autoplay policy globally in Chromium to allow audio without user interaction
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -16,13 +23,6 @@ const https = require('https');
 const fs = require('fs');
 const dotenv = require('dotenv');
 const { getValidatedServerUrl, isServerReadyStatusCode } = require('./config');
-
-
-let mainWindow = null;
-let bellWindow = null;
-let tray = null;
-let serverProcess = null;
-const isDev = !app.isPackaged;
 
 // Load environment variables in development or production
 const envPath = isDev 
@@ -42,6 +42,7 @@ function createMainWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       autoplayPolicy: 'no-user-gesture-required',
     },
     title: `${process.env.NEXT_PUBLIC_RESTO_NAME || 'Restaurant'} — Owner Dashboard`,
@@ -75,6 +76,7 @@ function createBellWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       autoplayPolicy: 'no-user-gesture-required',
     },
   });
