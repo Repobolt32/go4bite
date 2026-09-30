@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const riderCheck = await verifyRiderExists(riderId);
+  const riderCheck = await verifyRiderExists(riderId, token);
   if (!riderCheck.success) {
     return NextResponse.json({ success: false, error: riderCheck.error }, { status: 403 });
   }

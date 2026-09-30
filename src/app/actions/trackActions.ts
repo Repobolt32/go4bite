@@ -13,6 +13,12 @@ export async function getOrdersByPhone(phone: string): Promise<OrderSummary[]> {
     return [];
   }
 
+  // BUG-048: an empty orderIds list must early-return rather than querying a
+  // phantom zero-UUID sentinel row.
+  if (auth.session.orderIds.length === 0) {
+    return [];
+  }
+
   const { data, error } = await supabaseAdmin
     .from('orders')
     .select(`
@@ -24,7 +30,7 @@ export async function getOrdersByPhone(phone: string): Promise<OrderSummary[]> {
       items
     `)
     .eq('customer_phone', phone)
-    .in('id', auth.session.orderIds.length > 0 ? auth.session.orderIds : ['00000000-0000-0000-0000-000000000000'])
+    .in('id', auth.session.orderIds)
     .order('created_at', { ascending: false })
     .limit(3);
 
@@ -54,7 +60,7 @@ export async function getOrderById(id: string): Promise<OrderRecord | null> {
 
   const { data, error } = await supabaseAdmin
     .from('orders')
-    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount')
+    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at')
     .eq('id', id)
     .single();
 

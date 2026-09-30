@@ -54,7 +54,7 @@ export async function getDailyReport(): Promise<{ success: boolean; data?: Daily
     // Fetch last 7 days orders
     const { data: weekOrders, error: weekError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status, payment_status, total_amount, delivery_fee, created_at, rider_id, rider_earning, distance_km')
+      .select('id, order_status, payment_status, total_amount, delivery_fee, created_at, rider_id, rider_earning, batch_id, distance_km')
       .gte('created_at', sevenDaysAgo)
       .is('deleted_at', null)
       .order('created_at', { ascending: false });
@@ -70,23 +70,24 @@ export async function getDailyReport(): Promise<{ success: boolean; data?: Daily
     for (const order of todayOrders || []) {
       const status = order.order_status || 'unknown';
       ordersByStatus[status] = (ordersByStatus[status] || 0) + 1;
-      if (order.payment_status === 'paid') {
+      if (order.payment_status === 'paid' && order.order_status !== 'cancelled') {
         const netRevenue = (order.total_amount || 0) - (order.delivery_fee || 0);
         totalRevenue += netRevenue;
       }
     }
 
     // Process weekly data - group by date
-    const dailyMap = new Map<string, { orderCount: number; revenue: number; riderPayout: number; dailyRiderCounts: Map<string, number> }>();
+    const dailyMap = new Map<string, { orderCount: number; revenue: number; grossRevenue: number; riderPayout: number; dailyRiderCounts: Map<string, number> }>();
 
     // Initialize all 7 days with zero counts in India Timezone
     for (let i = 6; i >= 0; i--) {
       const d = new Date(new Date(startOfToday).getTime() - i * 24 * 60 * 60 * 1000);
       const dIndia = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
       const dateKey = dIndia.toISOString().split('T')[0];
-      dailyMap.set(dateKey, { orderCount: 0, revenue: 0, riderPayout: 0, dailyRiderCounts: new Map() });
+      dailyMap.set(dateKey, { orderCount: 0, revenue: 0, grossRevenue: 0, riderPayout: 0, dailyRiderCounts: new Map() });
     }
 
+    const weeklyBatches = new Set<string>();
     for (const order of weekOrders || []) {
       if (!order.created_at) continue;
       const orderDate = new Date(order.created_at);
@@ -95,16 +96,27 @@ export async function getDailyReport(): Promise<{ success: boolean; data?: Daily
       const existing = dailyMap.get(dateKey);
       if (existing) {
         existing.orderCount += 1;
-        if (order.payment_status === 'paid') {
+        if (order.payment_status === 'paid' && order.order_status !== 'cancelled') {
           // Revenue calculation should exclude delivery fee since it goes to rider
           const netRevenue = (order.total_amount || 0) - (order.delivery_fee || 0);
           existing.revenue += netRevenue;
+          // BUG-043: gross revenue (fee included) is what the rider payout is
+          // deducted from — subtracting the fee here too double-counts it.
+          existing.grossRevenue += order.total_amount || 0;
         }
-        // Track rider earnings and daily rider order counts for bonus calc
+        // Track rider earnings and daily rider order counts for bonus calc (F16: batched pair deduped)
         if (order.rider_id && order.order_status === 'delivered') {
-          existing.riderPayout += order.rider_earning || 0;
-          const riderKey = order.rider_id as string;
-          existing.dailyRiderCounts.set(riderKey, (existing.dailyRiderCounts.get(riderKey) || 0) + 1);
+          const batchKey = (order as unknown as { batch_id?: string | null }).batch_id
+            ? `${order.rider_id}:${dateKey}:${(order as unknown as { batch_id: string }).batch_id}`
+            : null;
+          const isDuplicateBatch = batchKey !== null && weeklyBatches.has(batchKey);
+          if (batchKey !== null) weeklyBatches.add(batchKey);
+
+          if (!isDuplicateBatch) {
+            existing.riderPayout += order.rider_earning || 0;
+            const riderKey = order.rider_id as string;
+            existing.dailyRiderCounts.set(riderKey, (existing.dailyRiderCounts.get(riderKey) || 0) + 1);
+          }
         }
       }
     }
@@ -122,7 +134,7 @@ export async function getDailyReport(): Promise<{ success: boolean; data?: Daily
           orderCount: stats.orderCount,
           revenue: stats.revenue,
           riderPayout: totalRiderPayout,
-          netMargin: stats.revenue - totalRiderPayout,
+          netMargin: stats.grossRevenue - totalRiderPayout,
         };
       })
       .sort((a, b) => a.date.localeCompare(b.date));

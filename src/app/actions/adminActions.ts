@@ -40,36 +40,45 @@ const VALID_PAYMENT_TRANSITIONS: Record<string, string[]> = {
 // that no longer exists unless we restore it. Clears batch_id and batch_index
 // and restores the full solo earning (dead miles included). Voids the batches
 // audit row; a harmless no-op while Phase 0 never writes one.
-async function cleanupBatchSurvivors(batchId: string, excludedOrderId: string): Promise<void> {
+async function cleanupBatchSurvivors(batchId: string, excludedOrderId: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const { data: survivors } = await supabaseAdmin
+    const { data: survivors, error: selectError } = await supabaseAdmin
       .from('orders')
       .select('id, distance_km, order_status')
       .eq('batch_id', batchId)
       .neq('id', excludedOrderId);
 
-    if (survivors && survivors.length > 0) {
-      for (const row of survivors) {
-        const survivor = row as { id: string; distance_km: number | null; order_status: string | null };
-        if (survivor.order_status === 'delivered' || survivor.order_status === 'cancelled') continue;
-        const updateData: { batch_id: null; batch_index: null; rider_earning?: number } = {
-          batch_id: null,
-          batch_index: null,
-        };
-        if (typeof survivor.distance_km === 'number') {
-          updateData.rider_earning = calculateRiderEarning(survivor.distance_km);
-        }
-        await supabaseAdmin.from('orders').update(updateData).eq('id', survivor.id);
+    if (selectError) {
+      return { success: false, error: `survivor select failed: ${selectError.message}` };
+    }
+
+    for (const row of survivors ?? []) {
+      const survivor = row as { id: string; distance_km: number | null; order_status: string | null };
+      if (survivor.order_status === 'delivered' || survivor.order_status === 'cancelled') continue;
+      const updateData: { batch_id: null; batch_index: null; rider_earning?: number } = { batch_id: null, batch_index: null };
+      if (typeof survivor.distance_km === 'number') {
+        updateData.rider_earning = calculateRiderEarning(survivor.distance_km);
+      }
+      const { error: updateError } = await supabaseAdmin
+        .from('orders')
+        .update(updateData, { count: 'exact' })
+        .eq('id', survivor.id);
+      if (updateError) {
+        return { success: false, error: `survivor ${survivor.id} cleanup failed: ${updateError.message}` };
       }
     }
 
-    try {
-      await supabaseAdmin.from('batches').delete().eq('id', batchId);
-    } catch (deleteError) {
-      logger.error('Failed to void batches audit row:', deleteError);
+    const { error: deleteError } = await supabaseAdmin
+      .from('batches')
+      .delete()
+      .eq('id', batchId);
+    if (deleteError) {
+      return { success: false, error: `batch audit delete failed: ${deleteError.message}` };
     }
+    return { success: true };
   } catch (error) {
     logger.error('Failed to cleanup batch survivors:', error);
+    return { success: false, error: 'cleanupBatchSurvivors threw' };
   }
 }
 
@@ -147,7 +156,11 @@ export async function updateOrderStatus(
   }
 
   if (status === 'cancelled' && (order as { batch_id?: string | null }).batch_id) {
-    await cleanupBatchSurvivors((order as { batch_id: string }).batch_id, orderId);
+    const cleanup = await cleanupBatchSurvivors((order as { batch_id: string }).batch_id, orderId);
+    if (!cleanup.success) {
+      logger.error('[cancelOrder] batch cleanup failed:', cleanup.error);
+      return { success: false, error: `Order cancelled, but batch cleanup failed: ${cleanup.error}` };
+    }
   }
 
   if (status === 'cancelled' && updated.payment_status === 'paid') {
@@ -254,7 +267,11 @@ export async function deleteOrder(orderId: string) {
   }
 
   if ((order as { batch_id?: string | null }).batch_id) {
-    await cleanupBatchSurvivors((order as { batch_id: string }).batch_id, orderId);
+    const cleanup = await cleanupBatchSurvivors((order as { batch_id: string }).batch_id, orderId);
+    if (!cleanup.success) {
+      logger.error('[deleteOrder] batch cleanup failed:', cleanup.error);
+      return { success: false, error: `Order deleted, but batch cleanup failed: ${cleanup.error}` };
+    }
   }
 
   revalidatePath('/admin/orders');

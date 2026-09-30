@@ -4,23 +4,21 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession } from '@/lib/auth';
 import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from './distanceActions';
 import { calculateETA } from '@/lib/distance';
+import { fetchTripRouteCached, fetchLegRouteCached } from '@/lib/tripRouteCache';
 import {
+  calculateDeliveryFee,
   calculateEarningBreakdown,
   calculateNightlyBonus,
   calculateRiderEarning,
 } from '@/lib/pricing';
 import {
-  angularDiffDeg,
-  bearingDeg,
+  estimateOwnerSaving,
   findLostBatchPairs,
-  getBatchRecommendation,
-  haversineKm,
-  isBatchable,
-  isHeldPairBatchable,
-  meetsDetourGuard,
+  isDelayBatchable,
+  prepRemainingMinutes,
+  PROMISE_BUFFER_MIN,
   suggestStops,
   type BatchableOrder,
-  type BatchableRider,
   type LatLng,
 } from '@/lib/batch';
 import { randomUUID } from 'crypto';
@@ -50,6 +48,9 @@ async function loadRazorpay(): Promise<RazorpayClient | null> {
 
 
 export async function getRestaurantSettings() {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: 'Unauthorized' };
+
   const { data, error } = await supabaseAdmin
     .from('restaurant_settings')
     .select('*')
@@ -218,8 +219,28 @@ export async function dispatchOrder(orderId: string) {
     return { success: false, error: 'Can only dispatch ready orders' };
   }
 
+  // Riderless branch (Gap 1 rev.): owner moves a ready, unassigned order to
+  // out_for_delivery themselves. Guarded so a concurrently-assigned rider
+  // order can never be hijacked mid-update.
   if (!order.rider_id) {
-    return { success: false, error: 'Cannot dispatch without a rider. Assign a rider first.' };
+    const now = new Date().toISOString();
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .update({ order_status: 'out_for_delivery', manual_dispatch: true, rider_started_at: now })
+      .eq('id', orderId)
+      .eq('order_status', 'ready')
+      .is('rider_id', null)
+      .select();
+
+    if (error) return { success: false, error: error.message };
+    if (!data || (Array.isArray(data) && data.length === 0)) {
+      return { success: false, error: 'Order state changed — refresh and try again' };
+    }
+
+    revalidatePath('/admin/orders');
+    revalidatePath('/admin/reports');
+    revalidatePath(`/track/order/${orderId}`);
+    return { success: true, dispatchedVia: 'owner' as const };
   }
 
   // Batch-aware branch (§9.1): both stops ride one trip, so they dispatch
@@ -263,38 +284,24 @@ export async function dispatchOrder(orderId: string) {
     rider_started_at: new Date().toISOString(),
   };
 
-  const { data: updated, error: updateError } = await supabaseAdmin
+  // BUG-046: single atomic statement for main+sibling — no window for
+  // a concurrent deliver_order to leave a half-dispatched batch.
+  const idsToDispatch = siblingId ? [orderId, siblingId] : [orderId];
+  const expected = idsToDispatch.length;
+
+  const { data: updatedRows, error: dispatchError } = await supabaseAdmin
     .from('orders')
     .update(updateData)
-    .eq('id', orderId)
+    .in('id', idsToDispatch)
     .eq('order_status', 'ready')
-    .select()
-    .single();
+    .select();
 
-  if (updateError) return { success: false, error: updateError.message };
-
-  // Batch-aware branch (cont.): move the sibling stop with it — same
-  // out_for_delivery + manual_dispatch, so the rider's two cards never desync.
-  // BUG-015: the sibling write is verified (0-rows detectable via .single())
-  // and a failure triggers a compensating revert of the main order — a batch
-  // is never left half-dispatched.
-  if (siblingId) {
-    const { data: siblingUpdated, error: siblingError } = await supabaseAdmin
-      .from('orders')
-      .update({
-        manual_dispatch: true,
-        order_status: 'out_for_delivery',
-        rider_started_at: new Date().toISOString(),
-      })
-      .eq('id', siblingId)
-      .eq('order_status', 'ready')
-      .select('id')
-      .single();
-
-    if (siblingError || !siblingUpdated) {
+  if (dispatchError || !updatedRows || updatedRows.length !== expected) {
+    const updatedIds = (updatedRows ?? []).map((r: { id: string }) => r.id);
+    if (updatedIds.length > 0) {
       logger.error(
         `[BUG-015] Batch sibling dispatch failed (order ${orderId}, sibling ${siblingId}):`,
-        siblingError,
+        dispatchError,
       );
       const { error: revertError } = await supabaseAdmin
         .from('orders')
@@ -303,7 +310,7 @@ export async function dispatchOrder(orderId: string) {
           manual_dispatch: false,
           rider_started_at: null,
         })
-        .eq('id', orderId)
+        .in('id', updatedIds)
         .eq('order_status', 'out_for_delivery');
 
       if (revertError) {
@@ -317,14 +324,161 @@ export async function dispatchOrder(orderId: string) {
         error: 'Batch dispatch failed — rolled back; trip not dispatched',
       };
     }
+    // Zero rows updated — no revert, just surface the error.
+    if (dispatchError) {
+      logger.error(
+        `[BUG-015] Batch sibling dispatch failed (order ${orderId}, sibling ${siblingId}):`,
+        dispatchError,
+      );
+      return { success: false, error: dispatchError.message };
+    }
+    if (siblingId) {
+      return {
+        success: false,
+        error: 'Batch dispatch failed — rolled back; trip not dispatched',
+      };
+    }
+    return { success: false, error: 'Order state changed — refresh and try again' };
+  }
 
+  if (siblingId) {
     revalidatePath(`/track/order/${siblingId}`);
   }
 
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
   revalidatePath(`/track/order/${orderId}`);
-  return { success: true, data: updated };
+  const mainRow = (updatedRows as Array<{ id: string } & typeof updateData>).find(
+    (r) => r.id === orderId,
+  ) ?? updatedRows[0];
+  return {
+    success: true,
+    dispatchedVia: 'rider' as const,
+    data: mainRow as unknown as (typeof updatedRows)[number],
+  };
+}
+
+export async function markDeliveredByOwner(orderId: string) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: 'Unauthorized' };
+
+  if (!isValidUUID(orderId)) {
+    return { success: false, error: 'Invalid order ID' };
+  }
+
+  const { data: order, error: fetchError } = await supabaseAdmin
+    .from('orders')
+    .select('id, order_status, rider_id')
+    .eq('id', orderId)
+    .single();
+
+  if (fetchError || !order) return { success: false, error: 'Order not found' };
+  // RIDER_SETTLES: earnings settlement lives in the rider's deliver_order RPC —
+  // an owner must never close out a rider-assigned delivery from here.
+  if (order.order_status !== 'out_for_delivery') {
+    return { success: false, error: 'Only out-for-delivery orders can be marked delivered' };
+  }
+  if (order.rider_id !== null) {
+    return {
+      success: false,
+      error: 'Rider completes delivery — use the rider app',
+      code: 'RIDER_SETTLES' as const,
+    };
+  }
+
+  const now = new Date().toISOString();
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .update({ order_status: 'delivered', delivered_at: now })
+    .eq('id', orderId)
+    .eq('order_status', 'out_for_delivery')
+    .is('rider_id', null)
+    .select();
+
+  if (error) return { success: false, error: error.message };
+  if (!data || (Array.isArray(data) && data.length === 0)) {
+    return { success: false, error: 'Order state changed — refresh' };
+  }
+
+  revalidatePath('/admin');
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/reports');
+  revalidatePath(`/track/order/${orderId}`);
+  return { success: true };
+}
+
+export async function bookForRapido(orderId: string) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: 'Unauthorized' };
+
+  if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
+
+  const { data: order, error: fetchError } = await supabaseAdmin
+    .from('orders')
+    .select('id, order_status, rider_id, rapido_booked_at')
+    .eq('id', orderId)
+    .single();
+
+  if (fetchError || !order) return { success: false, error: 'Order not found' };
+  if (order.rider_id !== null) {
+    return { success: false, error: 'Cannot book for Rapido: order already has a rider assigned' };
+  }
+  if (order.rapido_booked_at !== null) {
+    return { success: false, error: 'Order is already booked for Rapido' };
+  }
+  if (!['preparing', 'ready'].includes(order.order_status ?? '')) {
+    return { success: false, error: 'Can only book Rapido for orders in preparing or ready state' };
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .update({ rapido_booked_at: new Date().toISOString() })
+    .eq('id', orderId)
+    .is('rider_id', null)
+    .is('rapido_booked_at', null)
+    .in('order_status', ['preparing', 'ready'])
+    .select()
+    .maybeSingle();
+
+  if (error) return { success: false, error: error.message };
+  if (!data) return { success: false, error: 'Order state changed — refresh and try again' };
+
+  revalidatePath('/admin/orders');
+  return { success: true, data };
+}
+
+export async function unbookRapido(orderId: string) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: 'Unauthorized' };
+
+  if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
+
+  const { data: order, error: fetchError } = await supabaseAdmin
+    .from('orders')
+    .select('id, order_status, rapido_booked_at')
+    .eq('id', orderId)
+    .single();
+
+  if (fetchError || !order) return { success: false, error: 'Order not found' };
+
+  const lockedStatuses = ['out_for_delivery', 'delivered', 'cancelled'];
+  if (lockedStatuses.includes(order.order_status ?? '')) {
+    return { success: false, error: 'Cannot unbook: order is already dispatched' };
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .update({ rapido_booked_at: null })
+    .eq('id', orderId)
+    .not('order_status', 'in', '("out_for_delivery","delivered","cancelled")')
+    .select()
+    .maybeSingle();
+
+  if (error) return { success: false, error: error.message };
+  if (!data) return { success: false, error: 'Order state changed — refresh and try again' };
+
+  revalidatePath('/admin/orders');
+  return { success: true, data };
 }
 
 export interface BatchRecommendationResult {
@@ -333,7 +487,6 @@ export interface BatchRecommendationResult {
   riderId: string;
   riderName: string;
   orderAId: string;
-  angularDiffDeg: number;
   tripKm: number;
   ownerSaving: number;
 }
@@ -346,12 +499,14 @@ interface BatchOrderRow {
   lat: number | null;
   lng: number | null;
   distance_km: number | null;
+  duration_seconds: number | null;
+  prep_deadline: string | null;
   rider_accepted_at: string | null;
   food_ready_at: string | null;
 }
 
 const BATCH_ORDER_COLS =
-  'id, order_status, rider_id, batch_id, lat, lng, distance_km, rider_accepted_at, food_ready_at';
+  'id, order_status, rider_id, batch_id, lat, lng, distance_km, duration_seconds, prep_deadline, rider_accepted_at, food_ready_at';
 
 function toBatchableOrder(row: BatchOrderRow): BatchableOrder {
   return {
@@ -365,13 +520,6 @@ function toBatchableOrder(row: BatchOrderRow): BatchableOrder {
     rider_accepted_at: row.rider_accepted_at,
     food_ready_at: row.food_ready_at,
   };
-}
-
-function parseLatLng(value: unknown): LatLng | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const loc = value as { lat?: unknown; lng?: unknown };
-  if (typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return null;
-  return { lat: loc.lat, lng: loc.lng };
 }
 
 function stopLatLngOrNull(order: BatchableOrder): LatLng | null {
@@ -406,6 +554,7 @@ export async function getBatchRecommendations(): Promise<{
       .select(BATCH_ORDER_COLS)
       .eq('order_status', 'ready')
       .is('rider_id', null)
+      .is('rapido_booked_at', null)
       .is('batch_id', null)
       .is('deleted_at', null);
 
@@ -442,79 +591,103 @@ export async function getBatchRecommendations(): Promise<{
     const riderLookup = new Map(
       (riderRows || [])
         .filter((r) => r.is_online === true && r.is_active !== false)
-        .map((r) => [
-          r.id,
-          {
-            name: r.name || '',
-            engine: {
-              id: r.id,
-              current_location: parseLatLng(r.current_location),
-            } satisfies BatchableRider,
-          },
-        ])
+        .map((r) => [r.id, r.name || ''] as const)
     );
 
     const anchors = anchorRows.map(toBatchableOrder);
-    const engineRiders = Array.from(riderLookup.values()).map((r) => r.engine);
+
+    // Only riders with exactly one active solo order can anchor a batch.
+    const byRider = new Map<string, BatchableOrder[]>();
+    for (const anchor of anchors) {
+      if (anchor.rider_id === null) continue;
+      const group = byRider.get(anchor.rider_id) ?? [];
+      group.push(anchor);
+      byRider.set(anchor.rider_id, group);
+    }
+    const singleAnchors: Array<{ riderId: string; orderA: BatchableOrder; orderARow: BatchOrderRow }> = [];
+    const anchorRowById = new Map(anchorRows.map((r) => [r.id, r] as const));
+    for (const [riderId, orders] of byRider) {
+      if (orders.length !== 1) continue;
+      if (!riderLookup.has(riderId)) continue;
+      singleAnchors.push({ riderId, orderA: orders[0], orderARow: anchorRowById.get(orders[0].id)! });
+    }
 
     const results: BatchRecommendationResult[] = [];
     for (const candidate of candidates) {
       const orderB = toBatchableOrder(candidate);
       if (orderB.lat === null || orderB.lng === null) continue;
-      const rec = getBatchRecommendation({ orderB, anchors, riders: engineRiders, resto });
-      if (!rec) continue;
-      const anchor = anchors.find((a) => a.id === rec.orderAId);
-      const stopA = anchor ? stopLatLngOrNull(anchor) : null;
       const stopB = stopLatLngOrNull(orderB);
-      if (!anchor || !stopA || !stopB) continue;
-
-      // BUG-017: price the chip from the SAME distance source as the executed
-      // combine (real Google waypoint route + unclamped priceTrip). Raw
-      // haversine legs made chips promise savings that vanished or inverted.
-      const [firstId, secondId] = suggestStops(anchor, orderB, resto);
-      const firstStop = firstId === orderB.id ? stopB : stopA;
-      const secondStop = firstId === orderB.id ? stopA : stopB;
-
-      const tripRoute = await getGoogleMapsTripRouteData(
-        resto.lat,
-        resto.lng,
-        firstStop.lat,
-        firstStop.lng,
-        secondStop.lat,
-        secondStop.lng
-      );
-
-      const distA = anchor.distance_km ?? haversineKm(resto, stopA);
-      const distB = orderB.distance_km ?? haversineKm(resto, stopB);
-
-      // No mixed pricing basis: without a real route AND a stored solo distance
-      // for either stop, the chip simply does not price (suppressed).
-      if (!tripRoute && (anchor.distance_km === null || orderB.distance_km === null)) {
-        continue;
+      if (!stopB) continue;
+      for (const { riderId, orderA, orderARow: anchorRowSingle } of singleAnchors) {
+        const stopA = stopLatLngOrNull(orderA);
+        if (!stopA) continue;
+        const [firstId, secondId] = suggestStops(orderA, orderB, resto);
+        void secondId;
+        const firstStop = firstId === orderB.id ? stopB : stopA;
+        const secondStop = firstId === orderB.id ? stopA : stopB;
+        const tripRoute = await fetchTripRouteCached(
+          `trip:${orderA.id}:${orderB.id}`,
+          () =>
+            getGoogleMapsTripRouteData(
+              resto.lat,
+              resto.lng,
+              firstStop.lat,
+              firstStop.lng,
+              secondStop.lat,
+              secondStop.lng
+            )
+        );
+        if (!tripRoute) continue;
+        let distA: number | null = orderA.distance_km;
+        if (distA === null || !Number.isFinite(distA)) {
+          const routeA = await fetchLegRouteCached(
+            `leg:${resto.lat},${resto.lng}:${stopA.lat},${stopA.lng}`,
+            () => getGoogleMapsRouteData(resto.lat, resto.lng, stopA.lat, stopA.lng)
+          );
+          distA = routeA ? routeA.distanceKm : null;
+        }
+        let distB: number | null = orderB.distance_km;
+        if (distB === null || !Number.isFinite(distB)) {
+          const routeB = await fetchLegRouteCached(
+            `leg:${resto.lat},${resto.lng}:${stopB.lat},${stopB.lng}`,
+            () => getGoogleMapsRouteData(resto.lat, resto.lng, stopB.lat, stopB.lng)
+          );
+          distB = routeB ? routeB.distanceKm : null;
+        }
+        if (distA === null || distB === null) continue;
+        const secondRow = firstId === orderB.id ? anchorRowSingle : candidate;
+        const firstRow = firstId === orderB.id ? candidate : anchorRowSingle;
+        let soloEtaSec: number | null = secondRow.duration_seconds;
+        if (soloEtaSec === null || !Number.isFinite(soloEtaSec)) {
+          const stop2 = firstId === orderB.id ? stopB : stopA;
+          const r2 = await fetchLegRouteCached(
+            `leg:${resto.lat},${resto.lng}:${stop2.lat},${stop2.lng}`,
+            () => getGoogleMapsRouteData(resto.lat, resto.lng, stop2.lat, stop2.lng)
+          );
+          soloEtaSec = r2 ? r2.durationSeconds : null;
+        }
+        if (soloEtaSec === null || !Number.isFinite(soloEtaSec)) continue;
+        const soloEtaMin = soloEtaSec / 60;
+        const prepRemFirst = prepRemainingMinutes(firstRow.prep_deadline, firstRow.order_status);
+        const prepRemSecond = prepRemainingMinutes(secondRow.prep_deadline, secondRow.order_status);
+        const batchedEtaMin = tripRoute.durationSeconds / 60;
+        // F8: dispatch departs only when BOTH stops are ready — while stop-1 cooks,
+        // stop-2's clock spends prepRemFirst before the route even starts.
+        const batchedEtaMinEffective = batchedEtaMin + prepRemFirst;
+        const promiseMin = prepRemSecond + soloEtaMin + PROMISE_BUFFER_MIN;
+        if (!isDelayBatchable(batchedEtaMinEffective, soloEtaMin, promiseMin)) continue;
+        const ownerSaving = estimateOwnerSaving(distA, distB, tripRoute.distanceKm);
+        const riderName = riderLookup.get(riderId) || '';
+        results.push({
+          kind: 'combine',
+          orderBId: orderB.id,
+          riderId,
+          riderName,
+          orderAId: orderA.id,
+          tripKm: Math.round(tripRoute.distanceKm * 100) / 100,
+          ownerSaving,
+        });
       }
-      const tripKm = tripRoute
-        ? tripRoute.distanceKm
-        : haversineKm(resto, firstStop) + haversineKm(firstStop, secondStop);
-
-      // BUG-001 gates: detour guard + positive unclamped saving. A failing pair
-      // is invisible — no chip rendered, no combine attempt.
-      const { ownerSaving } = priceTrip(distA, distB, tripKm);
-      if (!meetsDetourGuard(tripKm, Math.max(distA, distB))) continue;
-      if (ownerSaving <= 0) continue;
-
-      const riderName = riderLookup.get(rec.riderId)?.name || '';
-      results.push({
-        kind: 'combine',
-        orderBId: rec.orderBId,
-        riderId: rec.riderId,
-        riderName,
-        orderAId: rec.orderAId,
-        angularDiffDeg: Math.round(
-          angularDiffDeg(bearingDeg(resto, stopA), bearingDeg(resto, stopB))
-        ),
-        tripKm: Math.round(tripKm * 100) / 100,
-        ownerSaving,
-      });
     }
 
     return { success: true, data: results };
@@ -579,18 +752,24 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
 
     const batchableA = toBatchableOrder(orderA);
     const batchableB = toBatchableOrder(orderB);
-    const eligibility = isBatchable({
-      orderA: batchableA,
-      orderB: batchableB,
-      rider: { id: rider.id, current_location: parseLatLng(rider.current_location) },
-      resto,
-    });
-    if (!eligibility.eligible) {
-      return { success: false, error: eligibility.reason || 'Orders cannot be batched' };
+    if (batchableA.batch_id !== null || batchableB.batch_id !== null) {
+      return { success: false, error: 'Orders cannot be batched — already batched' };
+    }
+    if (batchableA.order_status !== 'preparing' && batchableA.order_status !== 'ready') {
+      return { success: false, error: 'Order A must be preparing or ready' };
+    }
+    if (batchableB.order_status !== 'ready') {
+      return { success: false, error: 'Order B must be ready' };
+    }
+    if (batchableA.lat === null || batchableA.lng === null || batchableB.lat === null || batchableB.lng === null) {
+      return { success: false, error: 'Missing stop coordinates' };
     }
 
-    // Stop order: nearer-to-resto first (stored in stop_order; batch_index follows it).
+    // Stop order: nearer-to-resto first. F7: the SQL fixes batch_index 1→A, 2→B,
+    // so the canonical A/B MUST BE the stop order (batch_index equals the stop order by construction (F7)).
     const [firstId, secondId] = suggestStops(batchableA, batchableB, resto);
+    const orderAIdFinal = firstId;
+    const orderBIdFinal = secondId;
     const first = firstId === orderA.id ? batchableA : batchableB;
     if (first.lat === null || first.lng === null) {
       return { success: false, error: 'Missing stop coordinates' };
@@ -600,7 +779,7 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
       return { success: false, error: 'Missing stop coordinates' };
     }
 
-    // Real 2-stop route validates the combine AND prices it. Failure blocks.
+    // Real 2-stop route validates the combine. Failure blocks.
     const tripRoute = await getGoogleMapsTripRouteData(
       resto.lat,
       resto.lng,
@@ -614,57 +793,91 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
     }
 
     const tripKm = tripRoute.distanceKm;
-    const distA =
-      orderA.distance_km ??
-      (batchableA.lat !== null && batchableA.lng !== null
-        ? haversineKm(resto, { lat: batchableA.lat, lng: batchableA.lng })
-        : 0);
-    const distB =
-      orderB.distance_km ??
-      (batchableB.lat !== null && batchableB.lng !== null
-        ? haversineKm(resto, { lat: batchableB.lat, lng: batchableB.lng })
-        : 0);
-    const { feeA, feeB, tripDeadMiles: tripDead, ownerSaving } = priceTrip(
-      distA,
-      distB,
-      tripKm,
-    );
-
-    // BUG-001 gates (defense before the RPC; join_batch now enforces the detour
-    // guard in SQL as the true second gate): owner must never pay more than two
-    // solos, and the trip may not exceed 1.4× the longest solo leg.
-    // Savings first: it's the money rule; detour failure usually implies it too.
-    if (ownerSaving <= 0) {
-      return { success: false, error: 'Combine blocked: no owner saving — never cut rider pay for zero owner benefit.' };
+    let distA: number | null = orderA.distance_km;
+    if (distA === null || !Number.isFinite(distA)) {
+      const ra = await getGoogleMapsRouteData(resto.lat, resto.lng, batchableA.lat!, batchableA.lng!);
+      distA = ra ? ra.distanceKm : null;
     }
-    if (!meetsDetourGuard(tripKm, Math.max(distA, distB))) {
-      return {
-        success: false,
-        error: `Combine blocked: detour guard (trip ${Math.round(tripKm * 100) / 100} km > 1.4 × longest solo leg ${Math.round(Math.max(distA, distB) * 100) / 100} km)`,
-      };
+    let distB: number | null = orderB.distance_km;
+    if (distB === null || !Number.isFinite(distB)) {
+      const rb = await getGoogleMapsRouteData(resto.lat, resto.lng, batchableB.lat!, batchableB.lng!);
+      distB = rb ? rb.distanceKm : null;
     }
+    if (distA === null || distB === null) {
+      return { success: false, error: 'Could not determine delivery distance — refresh and try again' };
+    }
+    const distFirstLeg = firstId === orderA.id ? distA : distB;
+    const distSecondLeg = firstId === orderA.id ? distB : distA;
+    const isSecondA = secondId === orderA.id;
+    const secondRow = isSecondA ? orderA : orderB;
+    const secondStop = isSecondA ? batchableA : batchableB;
+    let soloEtaSec: number | null = secondRow.duration_seconds;
+    if (soloEtaSec === null || !Number.isFinite(soloEtaSec)) {
+      const r2 = await getGoogleMapsRouteData(resto.lat, resto.lng, secondStop.lat!, secondStop.lng!);
+      soloEtaSec = r2 ? r2.durationSeconds : null;
+    }
+    if (soloEtaSec === null || !Number.isFinite(soloEtaSec)) {
+      return { success: false, error: 'Could not determine delivery distance — refresh and try again' };
+    }
+    const batchedEtaMin = tripRoute.durationSeconds / 60;
+    const firstRow = firstId === orderA.id ? orderA : orderB;
+    const prepRemFirst = prepRemainingMinutes(firstRow.prep_deadline, firstRow.order_status);
+    const prepRemSecond = prepRemainingMinutes(secondRow.prep_deadline, secondRow.order_status);
+    const soloEtaMin = soloEtaSec / 60;
+    // F8: dispatch departs only when BOTH stops are ready — while stop-1 cooks,
+    // stop-2's clock spends prepRemFirst before the route even starts.
+    const batchedEtaMinEffective = batchedEtaMin + prepRemFirst;
+    const promiseMin = prepRemSecond + soloEtaMin + PROMISE_BUFFER_MIN;
+    if (!isDelayBatchable(batchedEtaMinEffective, soloEtaMin, promiseMin)) {
+      return { success: false, error: 'Combine blocked: stop-2 would miss its promise' };
+    }
+    const { feeA: feeFirst, feeB: feeSecond, tripDeadMiles: tripDead } = priceTrip(distFirstLeg, distSecondLeg, tripKm);
+    const ownerSaving = estimateOwnerSaving(distFirstLeg, distSecondLeg, tripKm);
 
     // Split: fee(stop) + trip dead miles ride on the final stop (settlement
     // convention: 2nd stop carries no separate pickup pay).
-    const earningA = feeA + (secondId === orderA.id ? tripDead : 0);
-    const earningB = feeB + (secondId === orderB.id ? tripDead : 0);
+    const earningFirstStop = feeFirst;
+    const earningSecondStop = feeSecond + tripDead;
 
     const batchId = randomUUID();
     const { error: rpcError } = await supabaseAdmin.rpc('join_batch', {
       p_batch_id: batchId,
-      p_order_a_id: orderA.id,
-      p_order_b_id: orderB.id,
+      p_order_a_id: orderAIdFinal,
+      p_order_b_id: orderBIdFinal,
       p_rider_id: rider.id,
       p_rider_phone: rider.phone || '',
       p_stop_order: [firstId, secondId],
-      p_earning_a: earningA,
-      p_earning_b: earningB,
+      p_earning_a: earningFirstStop,
+      p_earning_b: earningSecondStop,
       p_trip_km: tripKm,
+      p_batched_eta_min_stop2: batchedEtaMinEffective,
+      p_solo_eta_min_stop2: soloEtaMin,
+      p_promise_min_stop2: promiseMin,
       p_trip_dead_miles: tripDead,
       p_created_by: 'admin',
     });
 
     if (rpcError) return { success: false, error: rpcError.message };
+
+    // F9: stop-2 customers must not keep the solo ETA (solo + 5) after the trip
+    // was batched — align the display with the gate allowance (solo+10 basis,
+    // here the full batched trip + buffer so the number is honest when F8 adds
+    // prep wait).
+    try {
+      const { error: etaError } = await supabaseAdmin
+        .from('orders')
+        .update(
+          { duration_seconds: tripRoute.durationSeconds, eta_minutes: Math.ceil(batchedEtaMinEffective + PROMISE_BUFFER_MIN) },
+          { count: 'exact' },
+        )
+        .eq('id', secondId)
+        .in('order_status', ['preparing', 'ready']);
+      if (etaError) {
+        logger.error(`[combineAndDispatch] failed to rewrite stop-2 ETA for order ${secondId}:`, etaError);
+      }
+    } catch (err) {
+      logger.error(`[combineAndDispatch] failed to rewrite stop-2 ETA for order ${secondId}:`, err);
+    }
 
     revalidatePath('/admin/orders');
     revalidatePath('/admin/reports');
@@ -692,7 +905,6 @@ export interface LostBatchAlert {
   riderName: string;
   orderAId: string;
   orderBId: string;
-  angularDiffDeg: number;
   tripKm: number;
   soloA: number;
   soloB: number;
@@ -728,6 +940,7 @@ export async function getLostBatchAlerts(): Promise<{
       .select(BATCH_ORDER_COLS)
       .in('order_status', ['preparing', 'ready'])
       .not('rider_id', 'is', null)
+      .is('rapido_booked_at', null)
       .is('batch_id', null)
       .is('deleted_at', null);
 
@@ -759,53 +972,79 @@ export async function getLostBatchAlerts(): Promise<{
     const held = heldRows
       .map(toBatchableOrder)
       .filter((o) => o.rider_id !== null && riderLookup.has(o.rider_id));
-    const pairs = findLostBatchPairs(held, resto);
+    const heldRowById = new Map(heldRows.map((r) => [r.id, r] as const));
+    const pairs = findLostBatchPairs(held);
 
     const alerts: LostBatchAlert[] = [];
     for (const pair of pairs) {
-      const orderA = held.find((o) => o.id === pair.orderAId);
-      const orderB = held.find((o) => o.id === pair.orderBId);
-      if (!orderA || !orderB) continue;
+      const orderA = pair.orderA;
+      const orderB = pair.orderB;
       const stopA = stopLatLngOrNull(orderA);
       const stopB = stopLatLngOrNull(orderB);
       if (!stopA || !stopB) continue;
-      const distA =
-        orderA.distance_km ?? haversineKm(resto, stopA);
-      const distB =
-        orderB.distance_km ?? haversineKm(resto, stopB);
+      let distA: number | null = orderA.distance_km;
+      if (distA === null || !Number.isFinite(distA)) {
+        const ra = await fetchLegRouteCached(
+          `leg:${resto.lat},${resto.lng}:${stopA.lat},${stopA.lng}`,
+          () => getGoogleMapsRouteData(resto.lat, resto.lng, stopA.lat, stopA.lng)
+        );
+        distA = ra ? ra.distanceKm : null;
+      }
+      let distB: number | null = orderB.distance_km;
+      if (distB === null || !Number.isFinite(distB)) {
+        const rb = await fetchLegRouteCached(
+          `leg:${resto.lat},${resto.lng}:${stopB.lat},${stopB.lng}`,
+          () => getGoogleMapsRouteData(resto.lat, resto.lng, stopB.lat, stopB.lng)
+        );
+        distB = rb ? rb.distanceKm : null;
+      }
+      if (distA === null || distB === null) continue;
       const [firstId] = suggestStops(orderA, orderB, resto);
       const firstStop = firstId === orderB.id ? stopB : stopA;
       const secondStop = firstId === orderB.id ? stopA : stopB;
-      // BUG-017: price from the same source as the executed merge — the real
-      // Google route. Mixed pricing basis is forbidden: route unavailable AND
-      // a missing stored leg ⇒ suppress the alert instead of guessing.
-      const tripRoute = await getGoogleMapsTripRouteData(
-        resto.lat,
-        resto.lng,
-        firstStop.lat,
-        firstStop.lng,
-        secondStop.lat,
-        secondStop.lng,
+      const tripRoute = await fetchTripRouteCached(
+        `trip:${orderA.id}:${orderB.id}`,
+        () =>
+          getGoogleMapsTripRouteData(
+            resto.lat,
+            resto.lng,
+            firstStop.lat,
+            firstStop.lng,
+            secondStop.lat,
+            secondStop.lng,
+          )
       );
-      if (!tripRoute && (orderA.distance_km === null || orderB.distance_km === null)) {
-        continue;
+      if (!tripRoute) continue;
+      const tripKm = tripRoute.distanceKm;
+      const secondRow = firstId === orderB.id ? heldRowById.get(orderA.id)! : heldRowById.get(orderB.id)!;
+      const firstRow = firstId === orderB.id ? heldRowById.get(orderB.id)! : heldRowById.get(orderA.id)!;
+      let soloEtaSec: number | null = secondRow.duration_seconds;
+      if (soloEtaSec === null || !Number.isFinite(soloEtaSec)) {
+        const stop2 = firstId === orderB.id ? stopA : stopB;
+        const r2 = await fetchLegRouteCached(
+          `leg:${resto.lat},${resto.lng}:${stop2.lat},${stop2.lng}`,
+          () => getGoogleMapsRouteData(resto.lat, resto.lng, stop2.lat, stop2.lng)
+        );
+        soloEtaSec = r2 ? r2.durationSeconds : null;
       }
-      const tripKm = tripRoute
-        ? tripRoute.distanceKm
-        : haversineKm(resto, firstStop) + haversineKm(firstStop, secondStop);
-      const { tripEarning, ownerSaving } = priceTrip(distA, distB, tripKm);
-      // BUG-001: savings gate + detour guard on the alerts path too.
-      if (ownerSaving <= 0) continue;
-      if (!meetsDetourGuard(tripKm, Math.max(distA, distB))) continue;
+      if (soloEtaSec === null || !Number.isFinite(soloEtaSec)) continue;
+      const soloEtaMin = soloEtaSec / 60;
+      const prepRemFirst = prepRemainingMinutes(firstRow.prep_deadline, firstRow.order_status);
+      const prepRemSecond = prepRemainingMinutes(secondRow.prep_deadline, secondRow.order_status);
+      const batchedEtaMin = tripRoute.durationSeconds / 60;
+      // F8: dispatch departs only when BOTH stops are ready — while stop-1 cooks,
+      // stop-2's clock spends prepRemFirst before the route even starts.
+      const batchedEtaMinEffective = batchedEtaMin + prepRemFirst;
+      const promiseMin = prepRemSecond + soloEtaMin + PROMISE_BUFFER_MIN;
+      if (!isDelayBatchable(batchedEtaMinEffective, soloEtaMin, promiseMin)) continue;
+      const { tripEarning } = priceTrip(distA, distB, tripKm);
+      const ownerSaving = estimateOwnerSaving(distA, distB, tripKm);
       alerts.push({
         kind: 'merge',
         riderId: pair.riderId,
         riderName: riderLookup.get(pair.riderId) || '',
-        orderAId: pair.orderAId,
-        orderBId: pair.orderBId,
-        angularDiffDeg: Math.round(
-          angularDiffDeg(bearingDeg(resto, stopA), bearingDeg(resto, stopB))
-        ),
+        orderAId: orderA.id,
+        orderBId: orderB.id,
         tripKm: Math.round(tripKm * 100) / 100,
         soloA: calculateRiderEarning(distA),
         soloB: calculateRiderEarning(distB),
@@ -821,14 +1060,35 @@ export async function getLostBatchAlerts(): Promise<{
   }
 }
 
+export interface AutoCompletedOrder {
+  id: string;
+  auto_completed_at: string;
+}
+
+export async function getAutoCompletedOrders(): Promise<AutoCompletedOrder[]> {
+  try {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .select('id, auto_completed_at')
+      .not('auto_completed_at', 'is', null)
+      .gte('auto_completed_at', since)
+      .order('auto_completed_at', { ascending: false })
+      .limit(10);
+
+    if (error) return [];
+    return (data as AutoCompletedOrder[]) ?? [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Post-hoc merge (B4): owner one-tap merge of a same-rider held pair.
  * Mirrors combineAndDispatch, except B is already rider-held: asserts the same
  * non-null rider_id on both orders, asserts rider is_active (online ignored
- * per G1), validates via isHeldPairBatchable, and joins atomically via
- * join_batch_held_pair (whose SQL geo guards are the true second gate).
- * ownerSaving <= 0 BLOCKS — never cut rider pay for zero owner benefit.
- * Spec: BATCH-NIGHTLY-PROMPT.md Phase 2c.
+ * per G1), validates via the delay rule isDelayBatchable, and joins atomically via
+ * join_batch_held_pair (whose SQL delay rule is the true second gate).
  */
 export async function combineHeldPair(orderAId: string, orderBId: string) {
   try {
@@ -880,13 +1140,24 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
 
     const batchableA = toBatchableOrder(orderA);
     const batchableB = toBatchableOrder(orderB);
-    const eligibility = isHeldPairBatchable({ orderA: batchableA, orderB: batchableB, resto });
-    if (!eligibility.eligible) {
-      return { success: false, error: eligibility.reason || 'Orders cannot be merged' };
+    if (batchableA.batch_id !== null || batchableB.batch_id !== null) {
+      return { success: false, error: 'Orders cannot be merged — already batched' };
+    }
+    if (batchableA.order_status !== 'preparing' && batchableA.order_status !== 'ready') {
+      return { success: false, error: 'Order A must be preparing or ready' };
+    }
+    if (batchableB.order_status !== 'preparing' && batchableB.order_status !== 'ready') {
+      return { success: false, error: 'Order B must be preparing or ready' };
+    }
+    if (batchableA.lat === null || batchableA.lng === null || batchableB.lat === null || batchableB.lng === null) {
+      return { success: false, error: 'Missing stop coordinates' };
     }
 
-    // Stop order: nearer-to-resto first (stored in stop_order; batch_index follows it).
+    // Stop order: nearer-to-resto first. F7: the SQL fixes batch_index 1→A, 2→B,
+    // so the canonical A/B MUST BE the stop order (batch_index equals the stop order by construction (F7)).
     const [firstId, secondId] = suggestStops(batchableA, batchableB, resto);
+    const orderAIdFinal = firstId;
+    const orderBIdFinal = secondId;
     const first = firstId === orderA.id ? batchableA : batchableB;
     if (first.lat === null || first.lng === null) {
       return { success: false, error: 'Missing stop coordinates' };
@@ -896,7 +1167,7 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
       return { success: false, error: 'Missing stop coordinates' };
     }
 
-    // Real 2-stop route validates the merge AND prices it. Failure blocks.
+    // Real 2-stop route validates the merge. Failure blocks.
     const tripRoute = await getGoogleMapsTripRouteData(
       resto.lat,
       resto.lng,
@@ -910,53 +1181,90 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
     }
 
     const tripKm = tripRoute.distanceKm;
-    const distA =
-      orderA.distance_km ??
-      (batchableA.lat !== null && batchableA.lng !== null
-        ? haversineKm(resto, { lat: batchableA.lat, lng: batchableA.lng })
-        : 0);
-    const distB =
-      orderB.distance_km ??
-      (batchableB.lat !== null && batchableB.lng !== null
-        ? haversineKm(resto, { lat: batchableB.lat, lng: batchableB.lng })
-        : 0);
-    const { feeA, feeB, tripDeadMiles: tripDead, ownerSaving } = priceTrip(
-      distA,
-      distB,
-      tripKm,
-    );
-    if (ownerSaving <= 0) {
-      return { success: false, error: 'Merge blocked: no owner saving — never cut rider pay for zero owner benefit.' };
+    let distA: number | null = orderA.distance_km;
+    if (distA === null || !Number.isFinite(distA)) {
+      const ra = await getGoogleMapsRouteData(resto.lat, resto.lng, batchableA.lat!, batchableA.lng!);
+      distA = ra ? ra.distanceKm : null;
     }
-    // BUG-001 detour gate (mirror of combineAndDispatch; join_batch_held_pair
-    // enforces the same rule in SQL as the true second gate).
-    if (!meetsDetourGuard(tripKm, Math.max(distA, distB))) {
-      return {
-        success: false,
-        error: `Merge blocked: detour guard (trip ${Math.round(tripKm * 100) / 100} km > 1.4 × longest solo leg ${Math.round(Math.max(distA, distB) * 100) / 100} km)`,
-      };
+    let distB: number | null = orderB.distance_km;
+    if (distB === null || !Number.isFinite(distB)) {
+      const rb = await getGoogleMapsRouteData(resto.lat, resto.lng, batchableB.lat!, batchableB.lng!);
+      distB = rb ? rb.distanceKm : null;
     }
+    if (distA === null || distB === null) {
+      return { success: false, error: 'Could not determine delivery distance — refresh and try again' };
+    }
+    const distFirstLeg = firstId === orderA.id ? distA : distB;
+    const distSecondLeg = firstId === orderA.id ? distB : distA;
+    const isSecondA = secondId === orderA.id;
+    const secondRow = isSecondA ? orderA : orderB;
+    const secondStop = isSecondA ? batchableA : batchableB;
+    let soloEtaSec: number | null = secondRow.duration_seconds;
+    if (soloEtaSec === null || !Number.isFinite(soloEtaSec)) {
+      const r2 = await getGoogleMapsRouteData(resto.lat, resto.lng, secondStop.lat!, secondStop.lng!);
+      soloEtaSec = r2 ? r2.durationSeconds : null;
+    }
+    if (soloEtaSec === null || !Number.isFinite(soloEtaSec)) {
+      return { success: false, error: 'Could not determine delivery distance — refresh and try again' };
+    }
+    const batchedEtaMin = tripRoute.durationSeconds / 60;
+    const firstRow = firstId === orderA.id ? orderA : orderB;
+    const prepRemFirst = prepRemainingMinutes(firstRow.prep_deadline, firstRow.order_status);
+    const prepRemSecond = prepRemainingMinutes(secondRow.prep_deadline, secondRow.order_status);
+    const soloEtaMin = soloEtaSec / 60;
+    // F8: dispatch departs only when BOTH stops are ready — while stop-1 cooks,
+    // stop-2's clock spends prepRemFirst before the route even starts.
+    const batchedEtaMinEffective = batchedEtaMin + prepRemFirst;
+    const promiseMin = prepRemSecond + soloEtaMin + PROMISE_BUFFER_MIN;
+    if (!isDelayBatchable(batchedEtaMinEffective, soloEtaMin, promiseMin)) {
+      return { success: false, error: 'Merge blocked: stop-2 would miss its promise' };
+    }
+    const { feeA: feeFirst, feeB: feeSecond, tripDeadMiles: tripDead } = priceTrip(distFirstLeg, distSecondLeg, tripKm);
+    const ownerSaving = estimateOwnerSaving(distFirstLeg, distSecondLeg, tripKm);
     // Split: fee(stop) + trip dead miles ride on the final stop (settlement
     // convention: 2nd stop carries no separate pickup pay).
-    const earningA = feeA + (secondId === orderA.id ? tripDead : 0);
-    const earningB = feeB + (secondId === orderB.id ? tripDead : 0);
+    const earningFirstStop = feeFirst;
+    const earningSecondStop = feeSecond + tripDead;
 
     const batchId = randomUUID();
     const { error: rpcError } = await supabaseAdmin.rpc('join_batch_held_pair', {
       p_batch_id: batchId,
-      p_order_a_id: orderA.id,
-      p_order_b_id: orderB.id,
+      p_order_a_id: orderAIdFinal,
+      p_order_b_id: orderBIdFinal,
       p_rider_id: rider.id,
       p_rider_phone: rider.phone || '',
       p_stop_order: [firstId, secondId],
-      p_earning_a: earningA,
-      p_earning_b: earningB,
+      p_earning_a: earningFirstStop,
+      p_earning_b: earningSecondStop,
       p_trip_km: tripKm,
+      p_batched_eta_min_stop2: batchedEtaMinEffective,
+      p_solo_eta_min_stop2: soloEtaMin,
+      p_promise_min_stop2: promiseMin,
       p_trip_dead_miles: tripDead,
       p_created_by: 'admin',
     });
 
     if (rpcError) return { success: false, error: rpcError.message };
+
+    // F9: stop-2 customers must not keep the solo ETA (solo + 5) after the trip
+    // was batched — align the display with the gate allowance (solo+10 basis,
+    // here the full batched trip + buffer so the number is honest when F8 adds
+    // prep wait).
+    try {
+      const { error: etaError } = await supabaseAdmin
+        .from('orders')
+        .update(
+          { duration_seconds: tripRoute.durationSeconds, eta_minutes: Math.ceil(batchedEtaMinEffective + PROMISE_BUFFER_MIN) },
+          { count: 'exact' },
+        )
+        .eq('id', secondId)
+        .in('order_status', ['preparing', 'ready']);
+      if (etaError) {
+        logger.error(`[combineHeldPair] failed to rewrite stop-2 ETA for order ${secondId}:`, etaError);
+      }
+    } catch (err) {
+      logger.error(`[combineHeldPair] failed to rewrite stop-2 ETA for order ${secondId}:`, err);
+    }
 
     revalidatePath('/admin/orders');
     revalidatePath('/admin/reports');
@@ -1020,8 +1328,8 @@ export async function initiateRefund(orderId: string) {
   let capturedAmount = 0;
   try {
     const payment = await razorpay.payments.fetch(order.razorpay_payment_id);
-    capturedAmount = Number(payment.amount);
-    if (!capturedAmount || capturedAmount <= 0) {
+    capturedAmount = Number(payment.amount) - Number(payment.amount_refunded ?? 0);
+    if (!Number.isFinite(capturedAmount) || capturedAmount <= 0) {
       return { success: false, error: 'Invalid captured amount from Razorpay' };
     }
   } catch (err) {
@@ -1030,7 +1338,6 @@ export async function initiateRefund(orderId: string) {
   }
 
   // Atomic lock: claim the refund by setting payment_status to 'refund_processing'
-  const initialStatus = order.payment_status;
   const { data: claimed, error: claimError } = await supabaseAdmin
     .from('orders')
     .update({ payment_status: 'refund_processing' })
@@ -1065,30 +1372,62 @@ export async function initiateRefund(orderId: string) {
     revalidatePath('/admin/reports');
     return { success: true, data: refund };
   } catch (err) {
-    // Rollback the claim on Razorpay failure
-    await supabaseAdmin
-      .from('orders')
-      .update({ payment_status: initialStatus || 'requires_refund' })
-      .eq('id', orderId);
-    logger.error('[initiateRefund] Razorpay refund failed:', err);
-    return { success: false, error: 'Refund failed' };
+    // HUNT-0xx (F21): a thrown refund() is NOT proof of no-refund. The provider
+    // may have accepted and lost the response. Verify against Razorpay before
+    // deciding — and never roll the claim back to 'paid'.
+    logger.error('[initiateRefund] Razorpay refund threw — verifying provider state:', err);
+    try {
+      const payment = await razorpay.payments.fetch(order.razorpay_payment_id);
+      const amountRefunded = Number(payment.amount_refunded ?? 0);
+      if (amountRefunded > 0) {
+        const { error: refundError } = await supabaseAdmin
+          .from('orders')
+          .update({ payment_status: 'refunded' }, { count: 'exact' })
+          .eq('id', orderId)
+          .in('payment_status', ['refund_processing', 'requires_refund', 'paid']);
+        if (!refundError) {
+          logger.log(`[initiateRefund] Provider already refunded ${amountRefunded} paise for order ${orderId} — recovering.`);
+          revalidatePath('/admin/orders');
+          return { success: true, data: { status: 'refunded', amount_refunded: amountRefunded } };
+        }
+        logger.error('[initiateRefund] Provider refunded but DB update failed:', refundError);
+        // leave refund_processing; recovery sweep will reconcile
+        return { success: false, error: 'Refund processed but failed to update order. Contact support.' };
+      }
+      const { error: flagError } = await supabaseAdmin
+        .from('orders')
+        .update({ payment_status: 'requires_refund' }, { count: 'exact' })
+        .eq('id', orderId)
+        .in('payment_status', ['refund_processing']);
+      if (flagError) {
+        logger.error('[initiateRefund] Failed to keep refund claim visible:', flagError);
+      }
+      return { success: false, error: 'Refund failed' };
+    } catch (verifyErr) {
+      logger.error('[initiateRefund] Verification fetch failed — keeping refund_processing:', verifyErr);
+      return { success: false, error: 'Refund status unclear — recovery sweep will retry' };
+    }
   }
 }
 
 /** Orders flagged requires_refund younger than this are left for the owner UI to act on. */
 const REQUIRES_REFUND_GRACE_MINUTES = 30;
 
-export async function recoverStuckRefunds(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number }> {
+export async function recoverStuckRefunds(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number; failed?: number }> {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
   return runRefundRecovery();
+}
+
+function isVerifiedWrite(res: { error: { message?: string } | null; count?: number | null }): boolean {
+  return !res.error && (res.count ?? 0) > 0;
 }
 
 /**
  * HUNT-015a: session-free core so a secret-guarded cron route
  * (`/api/cron/recover-refunds`) can sweep production without an admin cookie.
  */
-export async function runRefundRecovery(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number }> {
+export async function runRefundRecovery(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number; failed?: number }> {
   const { data: stuckOrders, error: fetchError } = await supabaseAdmin
     .from('orders')
     .select('id, razorpay_payment_id, total_amount')
@@ -1098,6 +1437,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
   let recovered = 0;
   let reverted = 0;
+  let failed = 0;
 
   const razorpay = await loadRazorpay();
   if (!razorpay) {
@@ -1106,28 +1446,31 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
   for (const order of stuckOrders ?? []) {
     if (!order.razorpay_payment_id) {
-      await supabaseAdmin
+      const revertedRes = await supabaseAdmin
         .from('orders')
-        .update({ payment_status: 'paid' })
+        .update({ payment_status: 'paid' }, { count: 'exact' })
         .eq('id', order.id);
-      reverted++;
+      if (isVerifiedWrite(revertedRes)) reverted++;
+      else failed++;
       continue;
     }
 
     try {
       const payment = await razorpay.payments.fetch(order.razorpay_payment_id);
       if (payment.amount_refunded && payment.amount_refunded > 0) {
-        await supabaseAdmin
+        const recoveredRes = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'refunded' })
+          .update({ payment_status: 'refunded' }, { count: 'exact' })
           .eq('id', order.id);
-        recovered++;
+        if (isVerifiedWrite(recoveredRes)) recovered++;
+        else failed++;
       } else {
-        await supabaseAdmin
+        const revertedRes2 = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'paid' })
+          .update({ payment_status: 'paid' }, { count: 'exact' })
           .eq('id', order.id);
-        reverted++;
+        if (isVerifiedWrite(revertedRes2)) reverted++;
+        else failed++;
       }
     } catch (err) {
       // HUNT-014: provider unreachable is NOT proof of no-refund. Keep
@@ -1149,7 +1492,11 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
     .eq('payment_status', 'requires_refund')
     .lt('updated_at', graceCutoff);
 
-  if (!staleError && staleFlagged && staleFlagged.length > 0) {
+  if (staleError) {
+    logger.error('[recoverStuckRefunds] Stale requires_refund select failed:', staleError);
+    return { success: false, error: staleError.message, recovered, reverted, autoRefunded, failed };
+  }
+  if (staleFlagged && staleFlagged.length > 0) {
     for (const order of staleFlagged) {
       if (!order.razorpay_payment_id) continue;
 
@@ -1170,11 +1517,12 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
         const capturedAmount = Number(payment.amount) - Number(payment.amount_refunded ?? 0);
 
         if (capturedAmount <= 0) {
-          await supabaseAdmin
+          const autoRes = await supabaseAdmin
             .from('orders')
-            .update({ payment_status: 'refunded' })
+            .update({ payment_status: 'refunded' }, { count: 'exact' })
             .eq('id', order.id);
-          autoRefunded++;
+          if (isVerifiedWrite(autoRes)) autoRefunded++;
+          else failed++;
           continue;
         }
 
@@ -1183,24 +1531,26 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
           speed: 'normal',
         });
 
-        await supabaseAdmin
+        const autoRes2 = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'refunded' })
+          .update({ payment_status: 'refunded' }, { count: 'exact' })
           .eq('id', order.id);
-        autoRefunded++;
+        if (isVerifiedWrite(autoRes2)) autoRefunded++;
+        else failed++;
       } catch (err) {
         // Razorpay unreachable or refund rejected — keep requires_refund so the
         // next sweep (or the owner) retries; do not revert to paid.
         logger.error(`[recoverStuckRefunds] Auto-refund failed for order ${order.id}:`, err);
-        await supabaseAdmin
+        const rollbackRes = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'requires_refund' })
+          .update({ payment_status: 'requires_refund' }, { count: 'exact' })
           .eq('id', order.id);
+        if (!isVerifiedWrite(rollbackRes)) failed++;
       }
     }
   }
 
-  return { success: true, recovered, reverted, autoRefunded };
+  return { success: true, recovered, reverted, autoRefunded, failed };
 }
 
 export async function updatePrepTime(minutes: number) {
@@ -1335,9 +1685,16 @@ export async function getWeeklyRiderPayouts() {
     })();
 
     if (isBatchedDuplicate) {
-      // Second order in batch: pickupPay=0, deliveryFee=rider_earning (no dead miles counted)
+      // Second order in batch: its rider_earning IS its leg's delivery fee
       rider.deliveryFees += order.rider_earning || 0;
       rider.pickupPay += 0;
+    } else if (order.batch_id && order.distance_km != null) {
+      // First order of a batch: its rider_earning = fee + (dead miles only on the
+      // final stop). Recharging full solo pickup pay overcounts — take the real
+      // leg fee and let the remainder (dead miles of the trip) ride in Pickup.
+      const fee = calculateDeliveryFee(order.distance_km);
+      rider.deliveryFees += fee;
+      rider.pickupPay += Math.max(0, (order.rider_earning || 0) - fee);
     } else if (order.distance_km != null) {
       const bd = calculateEarningBreakdown(order.distance_km);
       rider.deliveryFees += bd.deliveryFee;
@@ -1382,6 +1739,7 @@ export async function getWeeklyRiderPayouts() {
     const settledAmount = settledMap.get(riderId) || 0;
     const weekTotalDue = stats.earnings + weekBonus;
     const isSettled = settledMap.has(riderId) && (settledAmount >= weekTotalDue - 0.01);
+    const remainingDue = Math.max(0, weekTotalDue - (settledAmount || 0));
     return {
       riderId,
       riderName: riderInfo?.name || 'Unknown',
@@ -1394,6 +1752,7 @@ export async function getWeeklyRiderPayouts() {
       weekTotalDue,
       isSettled,
       settledAmount,
+      remainingDue,
     };
   }).sort((a, b) => b.weekTotalDue - a.weekTotalDue);
 

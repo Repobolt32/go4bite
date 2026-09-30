@@ -56,6 +56,7 @@ export async function GET(req: NextRequest) {
       checked: 0,
       confirmed: 0,
       flagged: 0,
+      flagFailures: 0,
       consistent: 0,
       untraceable: [] as string[],
     };
@@ -103,13 +104,18 @@ export async function GET(req: NextRequest) {
         continue;
       }
       // amount-mismatch / paid-but-not-captured: money story unclear — flag, never auto-pay.
-      await supabaseAdmin
+      const { error: flagError, count: flaggedCount } = await supabaseAdmin
         .from('orders')
-        .update({ payment_status: 'requires_refund' })
+        .update({ payment_status: 'requires_refund' }, { count: 'exact' })
         .eq('id', o.id)
         .in('payment_status', ['pending', 'failed', 'paid']);
-      summary.flagged++;
-      logger.warn(`[cron/reconcile-payments] ${verdict} flagged for order ${o.id}`);
+      if (!flagError && (flaggedCount ?? 0) > 0) {
+        summary.flagged++;
+        logger.warn(`[cron/reconcile-payments] ${verdict} flagged for order ${o.id}`);
+      } else {
+        summary.flagFailures = (summary.flagFailures ?? 0) + 1;
+        logger.error(`[cron/reconcile-payments] failed to flag ${verdict} for order ${o.id}:`, flagError);
+      }
     }
 
     return NextResponse.json({ ok: true, ...summary });

@@ -152,11 +152,22 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
       // Amount mismatch with money captured: flag for manual refund, ack the
       // event (retries cannot fix a mismatch). Unconfirmed/transient states: 500.
       if (capture.error.includes("mismatch")) {
-        await supabaseAdmin
+        // Money captured where the DB says none: flag for manual refund. The
+        // flag write MUST be verified before acking, or Razorpay stops retrying
+        // and the mismatch never lands in the DB.
+        const { error: flagError, count: flaggedCount } = await supabaseAdmin
           .from("orders")
-          .update({ payment_status: "requires_refund", razorpay_payment_id })
+          .update({ payment_status: "requires_refund", razorpay_payment_id }, { count: "exact" })
           .eq("id", order.id)
           .in("payment_status", ["pending", "failed"]);
+        if (flagError) {
+          logger.error(`[Webhook] payment.captured: Failed to flag requires_refund for order ${order.id}:`, flagError);
+          return 500;
+        }
+        if (flaggedCount === 0) {
+          logger.error(`[Webhook] payment.captured: requires_refund flag matched 0 rows for order ${order.id} (payment_status=${order.payment_status})`);
+          return 500;
+        }
         return 200;
       }
       return 500;

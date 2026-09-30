@@ -3,6 +3,9 @@
 import { RouteData, TripRouteData } from '@/lib/distance';
 import { logger } from '@/lib/logger';
 import { isValidLatLng } from '@/lib/validation';
+import { headers } from 'next/headers';
+import { getClientIp } from '@/lib/clientIp';
+import { rateLimit } from '@/lib/rateLimit';
 
 const getGoogleMapsApiKey = () => process.env.GOOGLE_MAPS_API_KEY;
 
@@ -66,6 +69,24 @@ export async function getGoogleMapsRouteData(
   destLat: number,
   destLng: number
 ): Promise<RouteData | null> {
+  // BUG-002: this action proxies a billable Google Routes call — rate limit
+  // per client IP before any validation or upstream request.
+  const clientHeaders = await headers();
+  const ip = getClientIp(clientHeaders);
+  const limit = rateLimit(`gmaps_route_${ip}`, 60);
+  if (!limit.allowed) {
+    logger.warn('[getGoogleMapsRouteData] Rate limit exceeded');
+    return null;
+  }
+  // BUG-040: per-IP limiting is in-memory per instance and collapses to one
+  // shared bucket when the IP cannot be trusted. A global backstop caps total
+  // spend regardless of how the caller spreads across IPs/instances.
+  const globalLimit = rateLimit('gmaps_route_global', 240);
+  if (!globalLimit.allowed) {
+    logger.warn('[getGoogleMapsRouteData] Global rate limit exceeded');
+    return null;
+  }
+
   if (!isValidLatLng(originLat, originLng) || !isValidLatLng(destLat, destLng)) {
     logger.warn('[getGoogleMapsRouteData] Invalid coordinates provided');
     return null;
@@ -115,6 +136,21 @@ export async function getGoogleMapsTripRouteData(
   destLat: number,
   destLng: number
 ): Promise<TripRouteData | null> {
+  // BUG-002: billable Google Routes proxy — per-IP rate limit first.
+  const clientHeaders = await headers();
+  const ip = getClientIp(clientHeaders);
+  const limit = rateLimit(`gmaps_trip_${ip}`, 30);
+  if (!limit.allowed) {
+    logger.warn('[getGoogleMapsTripRouteData] Rate limit exceeded');
+    return null;
+  }
+  // BUG-040: global backstop on the billable trip proxy (see getGoogleMapsRouteData).
+  const globalLimit = rateLimit('gmaps_trip_global', 120);
+  if (!globalLimit.allowed) {
+    logger.warn('[getGoogleMapsTripRouteData] Global rate limit exceeded');
+    return null;
+  }
+
   if (
     !isValidLatLng(originLat, originLng) ||
     !isValidLatLng(stopLat, stopLng) ||

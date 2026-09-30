@@ -1,0 +1,1185 @@
+'use server';
+
+import bcrypt from 'bcryptjs';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { rateLimit } from '@/lib/rateLimit';
+import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from './distanceActions';
+import { revalidatePath } from 'next/cache';
+import { fetchTripRouteCached } from '@/lib/tripRouteCache';
+import { cookies } from 'next/headers';
+import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
+
+import { calculateRiderEarning, calculateNightlyBonus, calculateEarningBreakdown, calculateBonusProgress, calculateDeliveryFee } from '@/lib/pricing';
+import { getRestoCoordinates, isValidUUID, isValidLatLng } from '@/lib/validation';
+import { logger } from '@/lib/logger';
+import { isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops } from '@/lib/batch';
+import { isOrderStale } from '@/lib/orderStaleness';
+import type { OrderRecord } from '@/types/orders';
+
+const OFFER_REJECT_COOLDOWN_SECONDS = 300;
+
+
+export async function verifyRiderExists(riderId: string, sessionToken?: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const adminAuth = await verifyAdminSession();
+    if (!adminAuth.success) {
+      const riderAuth = sessionToken ? await verifyRiderToken(sessionToken) : await verifyRiderSession();
+      if (!riderAuth.success || !riderAuth.session || riderAuth.session.id !== riderId) {
+        return { success: false, error: 'Unauthorized' };
+      }
+    }
+  } catch {
+    return { success: false, error: 'Unauthorized' };
+  }
+
+  if (!isValidUUID(riderId)) return { success: false, error: 'Invalid rider ID' };
+  const { data, error } = await supabaseAdmin
+    .from('riders')
+    .select('id')
+    .eq('id', riderId)
+    .eq('is_active', true)
+    .single();
+  if (error || !data) return { success: false, error: 'Rider not found' };
+  return { success: true };
+}
+
+export async function getRiderByPhone(sessionToken: string, phone: string) {
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success || !session.session || session.session.phone !== phone) {
+    return null;
+  }
+  const { data, error } = await supabaseAdmin
+    .from('riders')
+    .select('id, name, phone, is_active, vehicle_number, total_deliveries, total_earnings, is_online, current_location')
+    .eq('phone', phone)
+    .single();
+  if (error) return null;
+  return data;
+}
+
+export async function loginRider(phone: string, password: string) {
+  try {
+    const cleanPhone = phone.trim();
+    const cleanPassword = password.trim();
+
+    const limitResult = rateLimit(`rider_login_${cleanPhone}`, 5);
+    if (!limitResult.allowed) {
+      return { success: false, error: 'Too many login attempts. Please try again in 1 minute.' };
+    }
+
+    const { data: rider, error } = await supabaseAdmin
+      .from('riders')
+      .select('*')
+      .eq('phone', cleanPhone)
+      .single();
+
+    if (error || !rider) {
+      return { success: false, error: 'Invalid phone or password' };
+    }
+
+    if (rider.is_active === false) {
+      return { success: false, error: 'Rider account is deactivated' };
+    }
+
+    if (!rider.password_hash) {
+      return { success: false, error: 'Invalid phone or password' };
+    }
+
+    const valid = await bcrypt.compare(cleanPassword, rider.password_hash);
+    if (!valid) {
+      return { success: false, error: 'Invalid phone or password' };
+    }
+
+    const token = await signRiderSession({
+      id: rider.id,
+      name: rider.name || '',
+      phone: rider.phone || '',
+    }, rider.token_version ?? 0);
+
+    // BUG-011 (c): the JWT lives ONLY in an httpOnly cookie — never
+    // localStorage. The client keeps the token in memory for the Bearer
+    // actions; the cookie is the persistence + rehydration source.
+    (await cookies()).set('rider_session', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 7 * 24 * 3600,
+    });
+
+    const safeRider = { ...rider } as Record<string, unknown>;
+    delete safeRider.password_hash;
+    return { success: true, rider: safeRider, token };
+  } catch (err) {
+    logger.error('Error logging in rider:', err);
+    return { success: false, error: 'Invalid phone or password' };
+  }
+}
+
+export async function logoutRider(riderId: string, sessionToken?: string) {
+  // BUG-011: logout must invalidate server-side — bump the token epoch so any
+  // outstanding 7-day JWT stops verifying immediately.
+  if (!isValidUUID(riderId)) return { success: false, error: 'Invalid rider ID' };
+  // BUG-035: authenticate before bumping the epoch. The httpOnly cookie is the
+  // persistence source; callers may also pass the in-memory Bearer token.
+  const token = sessionToken ?? (await cookies()).get('rider_session')?.value ?? '';
+  const session = await verifyRiderToken(token);
+  if (!session.success || !session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized' };
+  }
+  const { error } = await supabaseAdmin
+    .from('riders')
+    .update({ token_version: Date.now() })
+    .eq('id', riderId);
+  if (error) {
+    logger.error('Failed to bump token_version on logout:', error);
+    return { success: false, error: error.message };
+  }
+
+  // BUG-011 (c): clear the httpOnly cookie session.
+  (await cookies()).set('rider_session', '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  });
+
+  return { success: true };
+}
+
+/**
+ * BUG-011 (c): rehydrate the rider session from the httpOnly cookie.
+ * Returns the rider profile + in-memory Bearer token (for the token-based
+ * rider actions); never reads or writes localStorage. Fails closed when the
+ * cookie is missing, stale (epoch bumped by reset/deactivate/logout), or the
+ * rider was deactivated.
+ */
+export async function getRiderSession(): Promise<{
+  success: boolean;
+  rider?: { id: string; name: string; phone: string };
+  token?: string;
+  error?: string;
+}> {
+  const session = await verifyRiderSession();
+  if (!session.success || !session.session) {
+    return { success: false, error: session.error || 'Unauthorized' };
+  }
+
+  const cookieStore = await cookies();
+  const token = cookieStore.get('rider_session')?.value ?? '';
+  const tokenCheck = await verifyRiderToken(token);
+  if (!tokenCheck.success || !tokenCheck.session) {
+    return { success: false, error: tokenCheck.error || 'Unauthorized' };
+  }
+
+  return {
+    success: true,
+    rider: tokenCheck.session,
+    token,
+  };
+}
+
+/**
+ * Silently re-sign the rider JWT for another 7 days.
+ * Returns the new token on success, null on failure (caller should redirect to login).
+ */
+export async function refreshRiderSessionToken(oldToken: string): Promise<{ success: boolean; token?: string }> {
+  const newToken = await _refreshRiderToken(oldToken);
+  if (!newToken) return { success: false };
+  return { success: true, token: newToken };
+}
+
+
+export async function acceptOrder(sessionToken: string, orderId: string, riderId: string) {
+  if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid order or rider ID' };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) return riderCheck;
+
+  // Early race condition check: fetch order first to verify rider_id is null and not booked for Rapido
+  const { data: existingOrder, error: existingError } = await supabaseAdmin
+    .from('orders')
+    .select('rider_id, rapido_booked_at')
+    .eq('id', orderId)
+    .single();
+
+  if (existingError || !existingOrder) {
+    return { success: false, error: 'Order not found' };
+  }
+  if (
+    existingOrder.rider_id !== null ||
+    (existingOrder as { rapido_booked_at?: string | null }).rapido_booked_at != null
+  ) {
+    return { success: false, error: 'Order already taken or no longer available' };
+  }
+
+  let distanceKm: number | null = null;
+  let durationSeconds: number | null = null;
+  let earning = 41;
+
+  const { data: order, error: orderError } = await supabaseAdmin
+    .from('orders')
+    .select('distance_km, duration_seconds, lat, lng, prep_deadline, created_at, rider_earning')
+    .eq('id', orderId)
+    .single();
+
+  if (orderError || !order) {
+    // F22: a transient fetch failure must not proceed to the destructive
+    // update with nulls — fail the accept so the rider retries.
+    logger.warn(`[acceptOrder] Order fetch failed for ${orderId}:`, orderError);
+    return { success: false, error: 'Order temporarily unavailable. Try again.' };
+  }
+
+  if (isOrderStale(order)) {
+    return { success: false, error: 'Order is stale and can no longer be accepted' };
+  }
+
+  if (order.distance_km != null && order.duration_seconds != null) {
+    distanceKm = order.distance_km;
+    durationSeconds = order.duration_seconds;
+    earning = calculateRiderEarning(distanceKm);
+  } else if (order.lat != null && order.lng != null) {
+    const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+    const routeData = await getGoogleMapsRouteData(restoLat, restoLng, order.lat, order.lng);
+    if (routeData) {
+      distanceKm = routeData.distanceKm;
+      durationSeconds = routeData.durationSeconds;
+      earning = calculateRiderEarning(distanceKm);
+    }
+  }
+
+  const { data: rider } = await supabaseAdmin
+    .from('riders')
+    .select('phone, is_online')
+    .eq('id', riderId)
+    .single();
+
+  if (rider?.is_online === false) {
+    return { success: false, error: 'Rider is offline' };
+  }
+
+  // Solo-only FCFS: enforce the 2-active-order cap. No batch creation here —
+  // batching is owner-decided (combineAndDispatch, Phase 2). See batch_todo.md §9.3.
+  const { data: activeOrders } = await supabaseAdmin
+    .from('orders')
+    .select('id, lat, lng, distance_km, duration_seconds, prep_deadline, order_status')
+    .eq('rider_id', riderId)
+    .not('order_status', 'in', '("delivered","cancelled")');
+
+  const activeCount = activeOrders?.length || 0;
+
+  if (activeCount >= 2) {
+    return { success: false, error: 'Rider already has 2 active orders. Complete one first.' };
+  }
+
+  if (activeCount === 1) {
+    const existingActive = activeOrders![0] as {
+      id: string;
+      lat: number | null;
+      lng: number | null;
+      distance_km: number | null;
+      duration_seconds: number | null;
+      prep_deadline: string | null;
+      order_status: string | null;
+    };
+
+    if (existingActive.order_status === 'out_for_delivery') {
+      return { success: false, error: 'Order too far to batch with your current order' };
+    }
+
+    const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+    const resto = { lat: restoLat, lng: restoLng };
+
+    let distA: number | null = existingActive.distance_km;
+    let soloSecA: number | null = existingActive.duration_seconds;
+    if ((distA == null || soloSecA == null) && existingActive.lat != null && existingActive.lng != null) {
+      const routeA = await getGoogleMapsRouteData(restoLat, restoLng, existingActive.lat, existingActive.lng);
+      if (routeA) {
+        if (distA == null) distA = routeA.distanceKm;
+        if (soloSecA == null) soloSecA = routeA.durationSeconds;
+      }
+    }
+
+    let distB: number | null = (order?.distance_km as number | null) ?? distanceKm;
+    if (distB == null && order?.lat != null && order?.lng != null) {
+      const routeB = await getGoogleMapsRouteData(restoLat, restoLng, order.lat, order.lng);
+      distB = routeB?.distanceKm ?? null;
+      if (distB != null) {
+        distanceKm = distB;
+        if (routeB?.durationSeconds != null) durationSeconds = routeB.durationSeconds;
+      }
+    }
+
+    if (distA == null || distB == null || !Number.isFinite(distA) || !Number.isFinite(distB)) {
+      return { success: false, error: 'Order too far to batch with your current order' };
+    }
+
+    if (existingActive.lat == null || existingActive.lng == null || order?.lat == null || order?.lng == null) {
+      return { success: false, error: 'Order too far to batch with your current order' };
+    }
+
+    const stubA = {
+      id: existingActive.id,
+      order_status: existingActive.order_status,
+      rider_id: riderId,
+      batch_id: null as string | null,
+      lat: existingActive.lat,
+      lng: existingActive.lng,
+      distance_km: distA,
+    };
+    const stubB = {
+      id: orderId,
+      order_status: ((order as unknown as { order_status?: string | null })?.order_status as string | null) ?? 'preparing',
+      rider_id: null as string | null,
+      batch_id: null as string | null,
+      lat: (order as unknown as { lat: number | null }).lat as number | null,
+      lng: (order as unknown as { lng: number | null }).lng as number | null,
+      distance_km: distB,
+    };
+
+    const [firstId] = suggestStops(stubA, stubB, resto);
+    const firstIsA = firstId === stubA.id;
+    const stopLat = firstIsA ? existingActive.lat : order.lat;
+    const stopLng = firstIsA ? existingActive.lng : order.lng;
+    const destLat = firstIsA ? order.lat : existingActive.lat;
+    const destLng = firstIsA ? order.lng : existingActive.lng;
+
+    const trip = await getGoogleMapsTripRouteData(
+      restoLat,
+      restoLng,
+      stopLat as number,
+      stopLng as number,
+      destLat as number,
+      destLng as number
+    );
+    if (!trip) {
+      return { success: false, error: 'Order too far to batch with your current order' };
+    }
+
+    const soloSecSecond = firstIsA
+      ? ((order?.duration_seconds as number | null) ?? durationSeconds)
+      : soloSecA;
+    let resolvedSoloSecSecond: number | null = soloSecSecond;
+    if (resolvedSoloSecSecond == null || !Number.isFinite(resolvedSoloSecSecond)) {
+      const r2 = await getGoogleMapsRouteData(restoLat, restoLng, destLat as number, destLng as number);
+      resolvedSoloSecSecond = r2 ? r2.durationSeconds : null;
+    }
+    if (resolvedSoloSecSecond == null || !Number.isFinite(resolvedSoloSecSecond)) {
+      return { success: false, error: 'Order too far to batch with your current order' };
+    }
+    const secondRowForPrep = firstIsA
+      ? { prep_deadline: (order?.prep_deadline as string | null) ?? null, order_status: ((order as unknown as { order_status?: string | null })?.order_status as string | null) ?? 'preparing' }
+      : { prep_deadline: existingActive.prep_deadline, order_status: existingActive.order_status };
+    const prepRemMin = prepRemainingMinutes(secondRowForPrep.prep_deadline, secondRowForPrep.order_status);
+    if (!isDelayBatchable(
+      trip.durationSeconds / 60,
+      resolvedSoloSecSecond / 60,
+      prepRemMin + resolvedSoloSecSecond / 60 + PROMISE_BUFFER_MIN,
+    )) {
+      return { success: false, error: 'Order too far to batch with your current order' };
+    }
+  }
+
+  const updateData: {
+    rider_id: string;
+    rider_accepted_at: string;
+    rider_phone: string | null;
+    distance_km?: number;
+    duration_seconds?: number;
+    rider_earning?: number;
+  } = {
+    rider_id: riderId,
+    rider_accepted_at: new Date().toISOString(),
+    rider_phone: rider?.phone || null,
+  };
+
+  if (distanceKm != null && durationSeconds != null) {
+    // F22: only publish computed route truth; never null-out stored values.
+    updateData.distance_km = distanceKm;
+    updateData.duration_seconds = durationSeconds;
+    updateData.rider_earning = earning;
+  } else {
+    // No computable distance: preserve any prior earning; flat ₹41 only as a
+    // last-resort placeholder when the row never had one.
+    updateData.rider_earning = order.rider_earning ?? earning;
+  }
+
+  // Final FCFS update with double-gate
+  const { data: updatedRows, error } = await supabaseAdmin
+    .from('orders')
+    .update(updateData)
+    .eq('id', orderId)
+    .is('rider_id', null)
+    .is('rapido_booked_at', null)
+    .in('order_status', ['preparing', 'ready'])
+    .select();
+
+  if (error) return { success: false, error: error.message };
+  if (!updatedRows || updatedRows.length === 0) {
+    return { success: false, error: 'Order already taken or no longer available' };
+  }
+
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/reports');
+  revalidatePath(`/track/order/${orderId}`);
+  return { success: true, distanceKm, durationSeconds, earning, error: undefined };
+}
+
+export async function startRiding(sessionToken: string, orderId: string, riderId: string, latitude?: number, longitude?: number) {
+  if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid order or rider ID' };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) return riderCheck;
+
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select('rider_id, order_status, manual_dispatch')
+    .eq('id', orderId)
+    .single();
+
+  if (order?.rider_id !== riderId) {
+    return { success: false, error: 'Not your order' };
+  }
+  if (order?.order_status === 'out_for_delivery') {
+    return { success: true };
+  }
+
+  const allowedStatuses = ['preparing', 'ready'];
+  if (order?.order_status && !allowedStatuses.includes(order.order_status)) {
+    return { success: false, error: `Cannot start riding order with status: ${order.order_status}` };
+  }
+
+  if (!order?.manual_dispatch) {
+    return { success: false, error: 'Waiting for restaurant handover' };
+  }
+
+  // Guarded update: detect 0-rows-matched (state flipped between read and write).
+  // Mirrors the acceptOrder FCFS guard — a silent success would leave rider
+  // state diverged from the DB (BUG-012).
+  const { data: startedRows, error } = await supabaseAdmin
+    .from('orders')
+    .update({
+      order_status: 'out_for_delivery',
+      rider_started_at: new Date().toISOString(),
+    })
+    .eq('id', orderId)
+    .eq('rider_id', riderId)
+    .in('order_status', ['preparing', 'ready'])
+    .eq('manual_dispatch', true)
+    .select();
+
+  if (error) return { success: false, error: error.message };
+  if (!startedRows || startedRows.length === 0) {
+    return { success: false, error: 'Order no longer eligible to start riding (state diverged)' };
+  }
+
+  if (latitude !== undefined && longitude !== undefined) {
+    await supabaseAdmin
+      .from('riders')
+      .update({ current_location: { lat: latitude, lng: longitude } })
+      .eq('id', riderId);
+  }
+
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/reports');
+  revalidatePath(`/track/order/${orderId}`);
+  return { success: true };
+}
+
+export async function markOrderAsDeliveredRider(sessionToken: string, orderId: string, riderId: string) {
+  if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid order or rider ID' };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) return riderCheck;
+
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select('rider_id, order_status, rider_earning, batch_id, batch_index')
+    .eq('id', orderId)
+    .single();
+
+  if (order?.rider_id !== riderId) {
+    return { success: false, error: 'Not your order' };
+  }
+  if (order?.order_status !== 'out_for_delivery') {
+    return { success: false, error: 'Order must be out for delivery' };
+  }
+
+  if (order && order.batch_id && order.batch_index === 2) {
+    try {
+      const { data: firstStop } = await supabaseAdmin
+        .from('orders')
+        .select('order_status')
+        .eq('batch_id', order.batch_id)
+        .eq('batch_index', 1)
+        .single();
+      if (!firstStop || firstStop.order_status !== 'delivered') {
+        return { success: false, error: 'Batch: deliver stop 1 first' };
+      }
+    } catch (err) {
+      logger.error('Batch order guard failed:', err);
+      return { success: false, error: 'Batch: deliver stop 1 first' };
+    }
+  }
+
+  const { error } = await supabaseAdmin.rpc('deliver_order', {
+    p_order_id: orderId,
+    p_rider_id: riderId,
+    p_rider_earning: order?.rider_earning || 41,
+  });
+
+  if (error) return { success: false, error: error.message };
+
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/reports');
+  revalidatePath(`/track/order/${orderId}`);
+  return { success: true };
+}
+
+export async function updateLocation(sessionToken: string, riderId: string, lat: number, lng: number) {
+  if (!isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid rider ID' };
+  }
+  if (!isValidLatLng(lat, lng)) {
+    return { success: false, error: 'Invalid coordinates' };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+
+  const limitResult = rateLimit(`rider_location_${riderId}`, 12);
+  if (!limitResult.allowed) {
+    return { success: false, error: 'Location updates are throttled. Max 12 updates per minute.' };
+  }
+
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) return riderCheck;
+
+  const location = { lat, lng };
+  const { error: updateError } = await supabaseAdmin
+    .from('riders')
+    .update({ current_location: location })
+    .eq('id', riderId);
+
+  if (updateError) return { success: false, error: updateError.message };
+
+  const { error: historyError } = await supabaseAdmin
+    .from('rider_locations')
+    .insert({ rider_id: riderId, lat, lng, location });
+
+  if (historyError) logger.warn('History logging failed:', historyError.message);
+  return { success: true };
+}
+
+export async function setRiderOnline(sessionToken: string, riderId: string, isOnline: boolean) {
+  if (!isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid rider ID' };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) return riderCheck;
+
+  const { error } = await supabaseAdmin
+    .from('riders')
+    .update({ is_online: isOnline })
+    .eq('id', riderId);
+
+  if (error) {
+    logger.error('Failed to update rider online status:', error);
+    return { success: false, error: error.message };
+  }
+  return { success: true };
+}
+
+export async function getRiderStats(riderId: string, sessionToken?: string) {
+  if (!isValidUUID(riderId) || !sessionToken) {
+    return {
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
+      todayDistanceKm: 0, todayNightlyBonus: 0,
+      todayDeliveryFees: 0, todayPickupPay: 0,
+      nextBonusMilestone: 6 as number | null, deliveriesUntilBonus: 6, bonusProgress: 0, bonusLabel: '₹100 bonus in 6 more deliveries',
+    };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success || session.session?.id !== riderId) {
+    return {
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
+      todayDistanceKm: 0, todayNightlyBonus: 0,
+      todayDeliveryFees: 0, todayPickupPay: 0,
+      nextBonusMilestone: 6 as number | null, deliveriesUntilBonus: 6, bonusProgress: 0, bonusLabel: '₹100 bonus in 6 more deliveries',
+    };
+  }
+
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) {
+    return {
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
+      todayDistanceKm: 0, todayNightlyBonus: 0,
+      todayDeliveryFees: 0, todayPickupPay: 0,
+      nextBonusMilestone: 6 as number | null, deliveriesUntilBonus: 6, bonusProgress: 0, bonusLabel: '₹100 bonus in 6 more deliveries',
+    };
+  }
+
+  const { data: rider } = await supabaseAdmin
+    .from('riders')
+    .select('total_deliveries, total_earnings')
+    .eq('id', riderId)
+    .single();
+
+  // IST midnight boundary
+  const now = new Date();
+  const indiaTime = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  const yyyy = indiaTime.getUTCFullYear();
+  const mm = String(indiaTime.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(indiaTime.getUTCDate()).padStart(2, '0');
+  const todayIso = new Date(`${yyyy}-${mm}-${dd}T00:00:00+05:30`).toISOString();
+
+  const { count: todayDeliveries } = await supabaseAdmin
+    .from('orders')
+    .select('*', { count: 'exact', head: true })
+    .eq('rider_id', riderId)
+    .eq('order_status', 'delivered')
+    .gte('delivered_at', todayIso);
+
+  const { data: todayAgg } = await supabaseAdmin
+    .from('orders')
+    .select('rider_earning, distance_km, batch_id')
+    .eq('rider_id', riderId)
+    .eq('order_status', 'delivered')
+    .gte('delivered_at', todayIso);
+
+  let todayEarnings = 0;
+  let todayDistance = 0;
+  let todayDeliveryFees = 0;
+  let todayPickupPay = 0;
+
+  // Batch alignment (settlement convention): both stops pay out in full, but
+  // one trip counts as ONE nightly-bonus step and dead miles are not
+  // double-counted in the fee/pickup breakdown.
+  const seenBatches = new Set<string>();
+  let bonusSteps = 0;
+
+  for (const o of todayAgg || []) {
+    todayEarnings += o.rider_earning || 0;
+    todayDistance += o.distance_km || 0;
+    let isBatchedDuplicate = false;
+    if (o.batch_id) {
+      if (seenBatches.has(o.batch_id)) {
+        isBatchedDuplicate = true;
+      } else {
+        seenBatches.add(o.batch_id);
+      }
+    }
+    if (!isBatchedDuplicate) bonusSteps += 1;
+    if (isBatchedDuplicate) {
+      // Second order in batch: its rider_earning IS its leg's delivery fee
+      todayDeliveryFees += o.rider_earning || 0;
+    } else if (o.batch_id && o.distance_km != null) {
+      // First order of a batch: fee + dead miles only on final stop (same as ownerActions:818-819)
+      const fee = calculateDeliveryFee(o.distance_km);
+      todayDeliveryFees += fee;
+      todayPickupPay += Math.max(0, (o.rider_earning || 0) - fee);
+    } else if (o.distance_km != null) {
+      const breakdown = calculateEarningBreakdown(o.distance_km);
+      todayDeliveryFees += breakdown.deliveryFee;
+      todayPickupPay += breakdown.pickupPay;
+    } else {
+      todayDeliveryFees += o.rider_earning || 0;
+    }
+  }
+
+  const deliveryCount = todayDeliveries || 0;
+  // If the agg query fails outright, fall back to the head count for bonus.
+  const bonusCount = todayAgg ? bonusSteps : deliveryCount;
+  const todayNightlyBonus = calculateNightlyBonus(bonusCount);
+  const bonusInfo = calculateBonusProgress(bonusCount);
+
+  return {
+    totalDeliveries: rider?.total_deliveries || 0,
+    totalEarnings: (rider?.total_earnings || 0) + todayNightlyBonus,
+    todayDeliveries: deliveryCount,
+    todayEarnings: todayEarnings + todayNightlyBonus,
+    todayDistanceKm: Math.round(todayDistance * 10) / 10,
+    todayNightlyBonus,
+    todayDeliveryFees,
+    todayPickupPay,
+    nextBonusMilestone: bonusInfo.nextMilestone,
+    deliveriesUntilBonus: bonusInfo.deliveriesUntilNext,
+    bonusProgress: bonusInfo.progress,
+    bonusLabel: bonusInfo.milestoneLabel,
+  };
+}
+
+export async function getRiderActiveOrders(riderId: string, sessionToken?: string): Promise<{ data: Record<string, unknown>[]; authExpired?: boolean }> {
+  if (!isValidUUID(riderId) || !sessionToken) return { data: [], authExpired: false };
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success || session.session?.id !== riderId) {
+    return { data: [], authExpired: true };
+  }
+
+  // BUG-011: every rider-authenticated read enforces is_active (deactivated
+  // riders must not read operational data).
+  const active = await verifyRiderExists(riderId, sessionToken);
+  if (!active.success) return { data: [], authExpired: true };
+
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .select('*')
+    .eq('rider_id', riderId)
+    .not('order_status', 'in', '("delivered","cancelled")')
+    .order('rider_accepted_at', { ascending: true })
+    .limit(2);
+
+  if (error) {
+    logger.error('Failed to fetch rider active orders:', error);
+    return { data: [] };
+  }
+  return { data: data || [] };
+}
+
+export async function getRiderActiveOrder(riderId: string, sessionToken?: string) {
+  if (!isValidUUID(riderId) || !sessionToken) return null;
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success || session.session?.id !== riderId) return null;
+
+  // BUG-011: every rider-authenticated read enforces is_active.
+  const active = await verifyRiderExists(riderId, sessionToken);
+  if (!active.success) return null;
+
+  const { data } = await supabaseAdmin
+    .from('orders')
+    .select('*')
+    .eq('rider_id', riderId)
+    .not('order_status', 'in', '("delivered","cancelled")')
+    .limit(2);
+  // If batch mode is removed or frontend expects a single active order, 
+  // return the first one. For multiple active orders, frontend must be updated.
+  return data && data.length > 0 ? data[0] : null;
+}
+
+export async function getOffersForRider(
+  sessionToken: string
+): Promise<{ success: boolean; data?: OrderRecord[]; error?: string }> {
+  try {
+    const session = await verifyRiderToken(sessionToken);
+    if (!session.success || !session.session?.id) {
+      return { success: false, error: 'Invalid session' };
+    }
+    const riderId = session.session.id;
+
+    const { data: riderRow, error: riderErr } = await (supabaseAdmin as unknown as {
+      from: (t: string) => {
+        select: (cols: string) => { eq: (c: string, v: string) => { single: () => Promise<{ data: { is_online?: boolean | null } | null; error: unknown }> } };
+      };
+    })
+      .from('riders')
+      .select('is_online')
+      .eq('id', riderId)
+      .single();
+
+    if (riderErr) {
+      logger.error('getOffersForRider rider fetch failed:', riderErr);
+      return { success: false, error: 'Invalid session' };
+    }
+
+    if (riderRow && (riderRow as { is_online?: boolean | null }).is_online === false) {
+      return { success: true, data: [] };
+    }
+
+    const { data: activeOrders, error: activeErr } = await supabaseAdmin
+      .from('orders')
+      .select('id, lat, lng, distance_km, duration_seconds, order_status, prep_deadline, created_at')
+      .eq('rider_id', riderId)
+      .not('order_status', 'in', '("delivered","cancelled")')
+      .limit(2);
+
+    if (activeErr) {
+      logger.error('getOffersForRider active orders failed:', activeErr);
+      return { success: false, error: activeErr.message };
+    }
+
+    const active = (activeOrders as unknown as { id: string; lat: number | null; lng: number | null; distance_km: number | null; duration_seconds: number | null; prep_deadline: string | null; order_status: string | null }[] | null) || [];
+
+    if (active.length >= 2) {
+      return { success: true, data: [] };
+    }
+
+    if (active.length === 1 && active[0].order_status === 'out_for_delivery') {
+      return { success: true, data: [] };
+    }
+
+    const { data: candidatesRaw, error: candErr } = await supabaseAdmin
+      .from('orders')
+      .select('*')
+      .is('rider_id', null)
+      .is('rapido_booked_at', null)
+      .in('order_status', ['preparing', 'ready'])
+      .order('created_at', { ascending: true });
+
+    if (candErr) {
+      logger.error('getOffersForRider candidate fetch failed:', candErr);
+      return { success: false, error: candErr.message };
+    }
+
+    let candidates = ((candidatesRaw as unknown as OrderRecord[]) || []).filter(o => !isOrderStale(o as unknown as { prep_deadline?: string | null; created_at?: string | null }));
+    candidates = candidates.filter(o => (o as unknown as { lat: number | null; lng: number | null }).lat != null && (o as unknown as { lat: number | null; lng: number | null }).lng != null);
+    candidates = candidates.filter(o => (o as unknown as { rapido_booked_at?: string | null }).rapido_booked_at == null);
+
+    const { data: rejections } = await (supabaseAdmin as unknown as {
+      from: (t: string) => {
+        select: (cols: string) => { eq: (c: string, v: string) => Promise<{ data: { order_id: string; rejected_at: string }[] | null; error: unknown }> };
+      };
+    })
+      .from('rider_offer_rejections')
+      .select('order_id, rejected_at')
+      .eq('rider_id', riderId);
+
+    if (rejections && Array.isArray(rejections) && rejections.length > 0) {
+      const nowMs = Date.now();
+      const cooldownMs = OFFER_REJECT_COOLDOWN_SECONDS * 1000;
+      const rejectedSet = new Set<string>();
+      for (const r of rejections as unknown as { order_id: string; rejected_at: string }[]) {
+        const ts = new Date(r.rejected_at).getTime();
+        if (!Number.isNaN(ts) && nowMs - ts < cooldownMs) {
+          rejectedSet.add(r.order_id);
+        }
+      }
+      if (rejectedSet.size > 0) {
+        candidates = candidates.filter(c => !rejectedSet.has(c.id));
+      }
+    }
+
+    if (active.length === 0) {
+      return { success: true, data: candidates };
+    }
+
+    const orderA = active[0];
+    const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+    const resto = { lat: restoLat, lng: restoLng };
+
+    let distA: number | null = orderA.distance_km;
+    let soloSecA: number | null = orderA.duration_seconds;
+    if ((distA == null || soloSecA == null) && orderA.lat != null && orderA.lng != null) {
+      const routeA = await getGoogleMapsRouteData(restoLat, restoLng, orderA.lat, orderA.lng);
+      if (routeA) {
+        if (distA == null) distA = routeA.distanceKm;
+        if (soloSecA == null) soloSecA = routeA.durationSeconds;
+      }
+    }
+    if (distA == null || !Number.isFinite(distA)) {
+      return { success: true, data: [] };
+    }
+    if (orderA.lat == null || orderA.lng == null) {
+      return { success: true, data: [] };
+    }
+
+    const batchable: OrderRecord[] = [];
+    for (const orderB of candidates) {
+      const b = orderB as unknown as { id: string; lat: number | null; lng: number | null; distance_km: number | null; order_status: string | null };
+      let distB: number | null = b.distance_km;
+      let soloSecB: number | null = (b as unknown as { duration_seconds: number | null }).duration_seconds;
+      if ((distB == null || soloSecB == null) && b.lat != null && b.lng != null) {
+        const routeB = await getGoogleMapsRouteData(restoLat, restoLng, b.lat, b.lng);
+        if (routeB) {
+          if (distB == null) distB = routeB.distanceKm;
+          if (soloSecB == null) soloSecB = routeB.durationSeconds;
+        }
+      }
+      if (distB == null || !Number.isFinite(distB)) continue;
+      if (b.lat == null || b.lng == null) continue;
+
+      const stubA = {
+        id: orderA.id,
+        order_status: orderA.order_status,
+        rider_id: riderId,
+        batch_id: null as string | null,
+        lat: orderA.lat,
+        lng: orderA.lng,
+        distance_km: distA,
+      };
+      const stubB = {
+        id: b.id,
+        order_status: b.order_status,
+        rider_id: null as string | null,
+        batch_id: null as string | null,
+        lat: b.lat,
+        lng: b.lng,
+        distance_km: distB,
+      };
+
+      const [firstId] = suggestStops(stubA, stubB, resto);
+      const firstIsA = firstId === stubA.id;
+      const stopLat = firstIsA ? orderA.lat : b.lat;
+      const stopLng = firstIsA ? orderA.lng : b.lng;
+      const destLat = firstIsA ? b.lat : orderA.lat;
+      const destLng = firstIsA ? b.lng : orderA.lng;
+
+      if (stopLat == null || stopLng == null || destLat == null || destLng == null) continue;
+
+      const cacheKey = `${orderA.id}:${b.id}`;
+      const trip = await fetchTripRouteCached(cacheKey, () =>
+        getGoogleMapsTripRouteData(
+          restoLat,
+          restoLng,
+          stopLat as number,
+          stopLng as number,
+          destLat as number,
+          destLng as number
+        )
+      );
+      if (!trip) continue;
+      const soloSecSecond = firstIsA ? soloSecB : soloSecA;
+      if (soloSecSecond == null || !Number.isFinite(soloSecSecond)) continue;
+      const secondRow = firstIsA
+        ? (b as unknown as { prep_deadline: string | null; order_status: string | null })
+        : orderA;
+      const prepRemMin = prepRemainingMinutes(secondRow.prep_deadline, secondRow.order_status);
+      if (!isDelayBatchable(
+        trip.durationSeconds / 60,
+        soloSecSecond / 60,
+        prepRemMin + soloSecSecond / 60 + PROMISE_BUFFER_MIN,
+      )) continue;
+      batchable.push(orderB);
+    }
+
+    return { success: true, data: batchable };
+  } catch (err) {
+    logger.error('getOffersForRider unexpected error:', err);
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to fetch offers' };
+  }
+}
+
+export async function getUnassignedOrders(sessionToken: string) {
+  const res = await getOffersForRider(sessionToken);
+  if (!res.success || !res.data) return [];
+  return res.data;
+}
+
+export async function rejectOffer(sessionToken: string, orderId: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const session = await verifyRiderToken(sessionToken);
+    if (!session.success || !session.session?.id) {
+      return { success: false, error: 'Invalid session' };
+    }
+    if (!isValidUUID(orderId)) {
+      return { success: false, error: 'Invalid order ID' };
+    }
+    const riderId = session.session.id;
+    const nowIso = new Date().toISOString();
+    const { error: upsertError } = await (supabaseAdmin as unknown as {
+      from: (t: string) => {
+        upsert: (payload: Record<string, unknown>, opts: Record<string, unknown>) => Promise<{ error: { message: string } | null }>;
+      };
+    })
+      .from('rider_offer_rejections')
+      .upsert({ rider_id: riderId, order_id: orderId, rejected_at: nowIso }, { onConflict: 'rider_id,order_id' });
+
+    if (upsertError) {
+      return { success: false, error: upsertError.message };
+    }
+
+    try {
+      const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      await (supabaseAdmin as unknown as {
+        from: (t: string) => { delete: () => { lt: (col: string, val: string) => Promise<unknown> } };
+      })
+        .from('rider_offer_rejections')
+        .delete()
+        .lt('rejected_at', cutoff);
+    } catch {
+      // best-effort
+    }
+
+    return { success: true };
+  } catch (err) {
+    logger.error('rejectOffer unexpected error:', err);
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to reject offer' };
+  }
+}
+
+export async function getRiderEarningHistory(riderId: string, sessionToken?: string) {
+  if (!isValidUUID(riderId) || !sessionToken) {
+    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, bonus: 0, total: 0 } };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success || session.session?.id !== riderId) {
+    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, bonus: 0, total: 0 } };
+  }
+
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) {
+    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, bonus: 0, total: 0 } };
+  }
+
+  // Calculate Monday 00:00 IST of current calendar week
+  const now = new Date();
+  const indiaTime = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  const dayOfWeek = indiaTime.getUTCDay(); // 0=Sun, 1=Mon, ...
+  const daysSinceMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const mondayIndia = new Date(indiaTime);
+  mondayIndia.setUTCDate(mondayIndia.getUTCDate() - daysSinceMonday);
+  const mondayYyyy = mondayIndia.getUTCFullYear();
+  const mondayMm = String(mondayIndia.getUTCMonth() + 1).padStart(2, '0');
+  const mondayDd = String(mondayIndia.getUTCDate()).padStart(2, '0');
+  const mondayIso = new Date(`${mondayYyyy}-${mondayMm}-${mondayDd}T00:00:00+05:30`).toISOString();
+
+  const { data: orders } = await supabaseAdmin
+    .from('orders')
+    .select('rider_earning, distance_km, delivered_at, batch_id')
+    .eq('rider_id', riderId)
+    .eq('order_status', 'delivered')
+    .gte('delivered_at', mondayIso)
+    .order('delivered_at', { ascending: true });
+
+  // Group by IST date
+  const dayMap = new Map<string, { deliveries: number; earnings: number; deliveryFees: number; pickupPay: number; steps: number }>();
+
+  // Initialize Mon–Sun
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(new Date(mondayIso).getTime() + i * 24 * 60 * 60 * 1000);
+    const dIndia = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+    const dateKey = dIndia.toISOString().split('T')[0];
+    dayMap.set(dateKey, { deliveries: 0, earnings: 0, deliveryFees: 0, pickupPay: 0, steps: 0 });
+  }
+
+  // Batch alignment (settlement convention): both stops pay out in full, but
+  // one trip counts as ONE nightly-bonus step and the duplicate stop carries
+  // no separate pickup pay.
+  const seenBatches = new Set<string>();
+
+  for (const order of orders || []) {
+    if (!order.delivered_at) continue;
+    const orderIndia = new Date(new Date(order.delivered_at).getTime() + 5.5 * 60 * 60 * 1000);
+    const dateKey = orderIndia.toISOString().split('T')[0];
+    const day = dayMap.get(dateKey);
+    if (!day) continue;
+
+    day.deliveries += 1;
+    day.earnings += order.rider_earning || 0;
+
+    let isBatchedDuplicate = false;
+    if (order.batch_id) {
+      if (seenBatches.has(order.batch_id)) {
+        isBatchedDuplicate = true;
+      } else {
+        seenBatches.add(order.batch_id);
+      }
+    }
+    if (!isBatchedDuplicate) day.steps += 1;
+
+    if (isBatchedDuplicate) {
+      // Second order in batch: its rider_earning IS its leg's delivery fee
+      day.deliveryFees += order.rider_earning || 0;
+    } else if (order.batch_id && order.distance_km != null) {
+      // First order of a batch: fee + dead miles only on final stop (same as ownerActions:818-819)
+      const fee = calculateDeliveryFee(order.distance_km);
+      day.deliveryFees += fee;
+      day.pickupPay += Math.max(0, (order.rider_earning || 0) - fee);
+    } else if (order.distance_km != null) {
+      const bd = calculateEarningBreakdown(order.distance_km);
+      day.deliveryFees += bd.deliveryFee;
+      day.pickupPay += bd.pickupPay;
+    } else {
+      day.deliveryFees += order.rider_earning || 0;
+    }
+  }
+
+  let totalDeliveries = 0;
+  let totalEarnings = 0;
+  let totalBonus = 0;
+
+  const weekly = Array.from(dayMap.entries()).map(([date, stats]) => {
+    const bonus = calculateNightlyBonus(stats.steps);
+    totalDeliveries += stats.deliveries;
+    totalEarnings += stats.earnings;
+    totalBonus += bonus;
+    return {
+      date,
+      deliveries: stats.deliveries,
+      deliveryFees: stats.deliveryFees,
+      pickupPay: stats.pickupPay,
+      bonus,
+      total: stats.earnings + bonus,
+    };
+  });
+
+  return {
+    weekly,
+    weekTotal: {
+      deliveries: totalDeliveries,
+      earnings: totalEarnings,
+      bonus: totalBonus,
+      total: totalEarnings + totalBonus,
+    },
+  };
+}
+
+export async function getRider24HHistory(sessionToken: string, riderId: string) {
+  if (!isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid rider ID', data: [] };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error, data: [] };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match', data: [] };
+  }
+
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) return { success: false, error: riderCheck.error, data: [] };
+
+  const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, friendly_id, customer_name, delivery_address, distance_km, rider_earning, delivered_at')
+    .eq('rider_id', riderId)
+    .eq('order_status', 'delivered')
+    .gte('delivered_at', twentyFourHoursAgo)
+    .order('delivered_at', { ascending: false })
+    .limit(20);
+
+  if (error) {
+    return { success: false, error: error.message, data: [] };
+  }
+
+  return { success: true, data: data || [] };
+}

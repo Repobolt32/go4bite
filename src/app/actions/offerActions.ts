@@ -202,6 +202,8 @@ export async function toggleOffer(id: string, active: boolean) {
       return { success: false, error: 'Invalid offer ID' };
     }
 
+    let toggledOfferType: string | undefined;
+
     if (active) {
       const { data: existingOffer, error: fetchError } = await supabaseAdmin
         .from('offers')
@@ -212,6 +214,8 @@ export async function toggleOffer(id: string, active: boolean) {
       if (fetchError || !existingOffer) {
         return { success: false, error: 'Offer not found' };
       }
+
+      toggledOfferType = existingOffer.type;
 
       const { data: overlappingOffers } = await supabaseAdmin
         .from('offers')
@@ -233,6 +237,11 @@ export async function toggleOffer(id: string, active: boolean) {
       .single();
 
     if (error) {
+      // BUG-042: the overlap pre-check can race a concurrent enable. Surface the
+      // partial-unique violation with the same friendly message.
+      if (error.code === '23505' && toggledOfferType) {
+        return { success: false, error: `An active offer of type ${toggledOfferType} already exists. Disable it first.` };
+      }
       return { success: false, error: error.message };
     }
 

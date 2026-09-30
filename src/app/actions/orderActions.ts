@@ -267,16 +267,27 @@ export async function createOrder(input: OrderInput) {
     deliveryFee = offerResult.finalDeliveryFee;
     serverTotal = offerResult.finalTotal;
 
+    // F18: normalizeOrderItems validates + prices every line against the DB
+    // priceMap (same rows that feed order_items and the SQL total guard).
+    // Reuse it for the display snapshot so orders.items can never carry a
+    // client-tampered price. Names come from the same DB read (menu_items.name
+    // was selected and all requested ids verified present above), never from
+    // input.items — client-supplied names were the last spoofable field.
+    const normalized = normalizeOrderItems('00000000-0000-0000-0000-000000000000', input.items, priceMap);
+    const nameMap = new Map(menuItems.map(m => [m.id, m.name]));
+    const normalizedItems = normalized.map((row, index) => ({
+      id: input.items[index].id,
+      name: nameMap.get(input.items[index].id) ?? '',
+      price: row.price_at_order,
+      quantity: row.quantity,
+    }));
+
     // 1. Prepare atomic insert data
     const orderData = {
       customer_name: sanitizedName,
       customer_phone: input.customer_phone,
       delivery_address: sanitizedAddress,
-      items: input.items.map(item => ({
-        ...item,
-        name: nameMap.get(item.id) ?? 'Item',
-        price: Number(priceMap.get(item.id) ?? item.price),
-      })),
+      items: normalizedItems,
       total_amount: serverTotal,
       payment_method: input.payment_method || 'online',
       payment_status: 'pending',
@@ -291,7 +302,7 @@ export async function createOrder(input: OrderInput) {
       idempotency_key: input.idempotency_key?.trim() || null,
     };
 
-    const orderItemsData = normalizeOrderItems('00000000-0000-0000-0000-000000000000', input.items, priceMap).map(item => ({
+    const orderItemsData = normalized.map(item => ({
       menu_item_id: item.menu_item_id,
       price_at_order: item.price_at_order,
       quantity: item.quantity
@@ -383,6 +394,7 @@ export async function generateRazorpayOrder(orderId: string) {
     if (!ownsOrder) {
       return { success: false, error: 'Unauthorized' };
     }
+
     // Idempotency Guard: If we already created a Razorpay order for this DB order, reuse it.
     // BUG-032: Razorpay holds the authoritative amount. If an admin edits
     // total_amount after RP creation, returning the recomputed DB amount would
@@ -474,6 +486,7 @@ export async function generateRazorpayOrder(orderId: string) {
     }
 
     logger.log(`[generateRazorpayOrder] DB SUCCESS: Traced RP ID ${rzpOrder.id} to Order ${order.id}`);
+
     return {
       success: true,
       razorpayOrderId: rzpOrder.id,
@@ -557,6 +570,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
       logger.error(`[verifyPaymentSignature] Provider check unavailable for order ${order.id}:`, err);
       return { success: false, error: 'Payment capture could not be confirmed with the provider.' };
     }
+
     // Auto-cancel race: cron cancelled the order while the customer was still
     // paying. Revive it so the paid order reaches the owner; if revival is
     // refused (owner already refunded/processed), flag for manual refund.
@@ -871,7 +885,7 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
   try {
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status')
+      .select('id, order_status, payment_status')
       .eq('id', orderId)
       .single();
 
@@ -885,17 +899,32 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
       return { success: false, error: 'Only cancelled orders can have their refund status managed.' };
     }
 
+    let paymentStatusPatch: { payment_status?: string } = {};
+    const allowedPaidStates = ['paid', 'requires_refund', 'refund_processing'];
+    if (status === 'refunded' && allowedPaidStates.includes(order.payment_status ?? '')) {
+      paymentStatusPatch = { payment_status: 'refunded' };
+    }
+    if (status === 'pending' && order.payment_status === 'paid') {
+      paymentStatusPatch = { payment_status: 'requires_refund' };
+    }
+
     logger.log(`[updateRefundStatus] Updating DB: Setting refund_status to ${status} for order ${orderId}.`);
-    const { data: updatedOrder, error: updateError } = await supabaseAdmin
+    const { data: updatedOrder, error: updateError, count: updatedCount } = await supabaseAdmin
       .from('orders')
-      .update({
-        refund_status: status
-      })
+      .update(
+        { refund_status: status, ...paymentStatusPatch },
+        { count: 'exact' }
+      )
       .eq('id', orderId)
+      .eq('order_status', 'cancelled')
       .select()
       .single();
 
-    if (updateError || !updatedOrder) {
+    if ((updateError || !updatedOrder) && (updatedCount ?? 0) === 0) {
+      logger.error(`[updateRefundStatus] FAILURE: DB update failed for order ${orderId}:`, updateError);
+      return { success: false, error: updateError?.message || 'Failed to update refund status' };
+    }
+    if (!updatedOrder) {
       logger.error(`[updateRefundStatus] FAILURE: DB update failed for order ${orderId}:`, updateError);
       return { success: false, error: updateError?.message || 'Failed to update refund status' };
     }
@@ -905,7 +934,8 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
       success: true,
       data: {
         id: updatedOrder.id,
-        refund_status: updatedOrder.refund_status
+        refund_status: updatedOrder.refund_status,
+        payment_status: (updatedOrder as { payment_status?: string }).payment_status
       }
     };
   } catch (err) {

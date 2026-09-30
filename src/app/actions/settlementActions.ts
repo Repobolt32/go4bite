@@ -3,7 +3,10 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession, verifyRiderSession } from '@/lib/auth';
 import { calculateNightlyBonus } from '@/lib/pricing';
+import { isMondayDate } from '@/lib/weekRange';
 import { logger } from '@/lib/logger';
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 interface SettlePayload {
   riderId: string;
@@ -25,6 +28,10 @@ export async function settleWeeklyPayout(payload: SettlePayload) {
   }
   if (!weekStart || !weekEnd) {
     return { success: false, error: 'Week start and end dates are required' };
+  }
+
+  if (!isMondayDate(weekStart) || !DATE_RE.test(weekEnd)) {
+    return { success: false, error: 'weekStart must be a Monday (YYYY-MM-DD) and weekEnd a valid date' };
   }
 
   const flightKey = `${riderId}:${weekStart}`;
@@ -49,6 +56,25 @@ async function executeSettlement(payload: SettlePayload) {
   const { riderId, weekStart, weekEnd, notes } = payload;
   const weekStartIso = new Date(`${weekStart}T00:00:00+05:30`).toISOString();
   const weekEndIso = new Date(`${weekEnd}T23:59:59+05:30`).toISOString();
+
+  // F5: reject overlapping windows. Same-key (week_start === payload.weekStart)
+  // rows are allowed through — the RPC's advisory lock + delta converge them.
+  const { data: overlapping, error: overlapError } = await supabaseAdmin
+    .from('rider_settlements')
+    .select('id')
+    .eq('rider_id', riderId)
+    .neq('week_start', weekStart)
+    .lt('week_start', weekEnd)
+    .gt('week_end', weekStart)
+    .limit(1);
+
+  if (overlapError) {
+    logger.error('[SettlementActions] overlap check failed', overlapError);
+    return { success: false, error: 'Failed to validate settlement window' };
+  }
+  if (overlapping && overlapping.length > 0) {
+    return { success: false, error: 'Week overlaps an existing settlement for this rider' };
+  }
 
   const { data: orders, error: ordersError } = await supabaseAdmin
     .from('orders')
@@ -108,63 +134,49 @@ async function executeSettlement(payload: SettlePayload) {
 
   const calculatedTotalAmount = totalEarnings + totalBonus;
 
-  // Fetch existing settlement to handle re-settlements/updates
+  // Fetch existing notes only — the ledger delta is computed atomically
+  // inside settle_rider_week, so this read cannot race the balance.
   const { data: existingSettlement } = await supabaseAdmin
     .from('rider_settlements')
-    .select('total_amount, notes')
+    .select('notes')
     .eq('rider_id', riderId)
     .eq('week_start', weekStart)
     .maybeSingle();
 
-  const previousAmount = existingSettlement?.total_amount || 0;
-  const difference = calculatedTotalAmount - previousAmount;
+  // HUNT-008: one atomic authority — the settlement-row upsert AND the ledger
+  // delta happen in a single settle_rider_week RPC call (advisory xact lock on
+  // rider+week, previous total read FOR UPDATE, delta applied in the same
+  // transaction). No second roundtrip, so concurrent settles cannot
+  // double-credit riders.total_settled.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error: rpcError } = await supabaseAdmin.rpc('settle_rider_week' as any, {
+    p_rider_id: riderId,
+    p_week_start: weekStart,
+    p_week_end: weekEnd,
+    p_total_deliveries: totalDeliveries,
+    p_total_earnings: totalEarnings,
+    p_total_bonus: totalBonus,
+    p_total_amount: calculatedTotalAmount,
+    p_notes: notes || existingSettlement?.notes || null,
+  });
+
+  if (rpcError) {
+    // BUG-044: never fall back to a read-modify-write of riders.total_settled
+    // — concurrent settlements would lose or double-count the delta. Surface
+    // the failure so the admin can retry.
+    logger.error('[SettlementActions] settle_rider_week failed — settlement balance not updated', rpcError);
+    return { success: false, error: 'Failed to update rider settlement balance' };
+  }
 
   const { data, error } = await supabaseAdmin
     .from('rider_settlements')
-    .upsert({
-      rider_id: riderId,
-      week_start: weekStart,
-      week_end: weekEnd,
-      total_deliveries: totalDeliveries,
-      total_earnings: totalEarnings,
-      total_bonus: totalBonus,
-      total_amount: calculatedTotalAmount,
-      notes: notes || existingSettlement?.notes || null,
-      settled_at: new Date().toISOString(),
-    }, {
-      onConflict: 'rider_id,week_start'
-    })
     .select()
+    .eq('rider_id', riderId)
+    .eq('week_start', weekStart)
     .single();
 
   if (error) {
     return { success: false, error: error.message };
-  }
-
-  if (difference !== 0) {
-    // Atomic increment via RPC to avoid race conditions
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error: rpcError } = await supabaseAdmin.rpc('increment_rider_settlement' as any, {
-      p_rider_id: riderId,
-      p_amount: difference
-    });
-
-    if (rpcError) {
-      // If RPC fails, try read-modify-write as fallback but log warning
-      logger.warn('[SettlementActions] RPC increment_rider_settlement failed or missing, using fallback', rpcError);
-      const { data: currentRider } = await supabaseAdmin
-        .from('riders')
-        .select('total_settled')
-        .eq('id', riderId)
-        .single();
-
-      const newTotalSettled = (currentRider?.total_settled || 0) + difference;
-
-      await supabaseAdmin
-        .from('riders')
-        .update({ total_settled: newTotalSettled })
-        .eq('id', riderId);
-    }
   }
 
   return { success: true, data };
