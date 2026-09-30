@@ -795,7 +795,6 @@ authMocks.verifyCustomerSession.mockReset();
       rzpMocks.validatePaymentVerification.mockReturnValue(false);
 
       process.env.E2E_MODE = 'false';
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
 
       const result = await verifyPaymentSignature(mockCallback);
       expect(result.success).toBe(false);
@@ -806,7 +805,6 @@ authMocks.verifyCustomerSession.mockReset();
       // CRITICAL: E2E_MODE must not bypass real signature verification
       process.env.E2E_MODE = 'true';
       process.env.NODE_ENV = 'development'; // not production
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
       rzpMocks.validatePaymentVerification.mockReturnValue(false);
 
       const testCallback = {
@@ -841,7 +839,6 @@ authMocks.verifyCustomerSession.mockReset();
     it('should verify payment with valid HMAC in normal (non-E2E) mode', async () => {
       const ORIGINAL_E2E = process.env.E2E_MODE;
       process.env.E2E_MODE = 'false';
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
       rzpMocks.validatePaymentVerification.mockReturnValue(true);
 
       try {
@@ -862,7 +859,6 @@ authMocks.verifyCustomerSession.mockReset();
     });
 
     it('HUNT-012: rejects when provider amount does not match the order total', async () => {
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
       rzpMocks.validatePaymentVerification.mockReturnValue(true);
       rzpMocks.razorpayPaymentsFetch.mockResolvedValueOnce({
         id: 'pay_test_abc', status: 'captured', amount: 39000, amount_refunded: 0,
@@ -878,7 +874,6 @@ authMocks.verifyCustomerSession.mockReset();
     });
 
     it('HUNT-012: fails closed when the provider is unreachable', async () => {
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
       rzpMocks.validatePaymentVerification.mockReturnValue(true);
       rzpMocks.razorpayPaymentsFetch.mockRejectedValueOnce(new Error('provider down'));
       mocks.mockSingle.mockResolvedValueOnce({

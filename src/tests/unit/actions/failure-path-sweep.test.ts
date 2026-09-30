@@ -224,7 +224,6 @@ beforeEach(() => {
   sigVerify.validate.mockReturnValue(true);
   process.env.NEXT_PUBLIC_RESTO_LAT = '24.795';
   process.env.NEXT_PUBLIC_RESTO_LNG = '85.007';
-  process.env.RAZORPAY_KEY_SECRET = 'test_secret';
 });
 
 describe('2.2 price changed while in cart', () => {
