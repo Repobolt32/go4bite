@@ -1,0 +1,120 @@
+# Parity Port: goodrest → go4bite (template clone)
+
+**Status:** PLANNED — not started. This file is the living checklist AND the session handoff
+document. Work happens only inside stages S1–S6 below; tick `[x]` + write evidence after each.
+
+- **Source of truth:** `E:\desktop\goodrest-claude` @ `8fd2621` (branch `security/client-priv-lockdown`), remote `Repobolt32/Goodrest`.
+- **Target:** this repo @ `af7ec08` (branch `fix/known-bugs-round-2`), remote `Repobolt32/go4bite-new`.
+- goodrest is fetched here as `refs/goodrest/*` (read-only; never push to goodrest — V12).
+
+## Verified findings (2026-09-30, read-only recon)
+
+| Fact | Evidence |
+|---|---|
+| Repos share **no git history** | go4bite root = single snapshot of goodrest ≈ 2026-09-14; 47 commits vs goodrest 805 |
+| Last parity ≈ goodrest `e9366b8` (2026-09-20) | min tree-diff vs go4bite HEAD: 154 files / +4.9k / −3.0k on `src` |
+| go4bite missing goodrest 09-22→09-30 work | 0 hits: `isDelayBatchable` (delay gate), shared trip cache (F1), reprice consent (F3); no F-code docs |
+| Delta size (S vs both heads, `src+supabase+electron+config`) | **90 goodrest-only** (auto-take), **118 go4bite-only** (keep), **65 both** (manual 3-way) |
+| Migrations | goodrest 67 / go4bite 53 files; ~17 genuine deltas missing in go4bite; 10 shared differ in content; go4bite-only (`license_table`, grants, `00000000000000_baseline.sql`, …) to keep |
+| goodrest work to port | 112 commits since 09-20 (89 touch `src/supabase/electron/config`): batch delay-gate, rider UX, client-priv lockdown, F1–F25 bug round, lint cleanup |
+| Template constraints (must survive) | `TEMPLATE-DRIFT` gate: no `Gaya` / hardcoded phones / `goodrest-claude`; env-driven pricing & coords; go4bite features (plans/quota/license `/admin/plan`) untouched |
+
+## Scope (S0 — confirm with user before S1)
+
+- **Option A (recommended):** all code deltas since parity (09-20 → 09-30). The F-round depends on the
+  09-22/23 batch + rider work it builds on.
+- Option B: only the F1–F25 known-bugs round (09-29/30).
+- Excluded either way: `docs/`, `.planning/`, `.agents/`, `.kiro/`, `.opencode/`, root `*.md`, `.env*`,
+  logs, tmp scripts, `app-debug.apk`.
+- In scope: `src/`, `supabase/`, `electron/`, `config/`, plus `package.json` / `tsconfig.json` /
+  `eslint.config.mjs` only if ported code requires it.
+
+## Multi-session execution design (anti context-rot — MANDATORY)
+
+- **Session = one stage (or one conflict batch).** A session may end early if context feels heavy —
+  stop at the next checkpoint, tick, commit, stop. Never carry uncommitted state across sessions.
+- **Resume protocol** (first action of every session): read this file → `git status` → `npm run test`
+  quick sanity → continue at first unticked stage. No archaeology of prior chat.
+- Each session ends with: committed checkpoint + updated checkboxes + one-line evidence note.
+
+| Stage | Content | Exit checkpoint |
+|---|---|---|
+| **S1** | Pin baseline S (min-diff over goodrest 09-18…09-22 + marker asserts) | S hash recorded below |
+| **S2** | Dry-run 3-tree merge (`git read-tree -m <S> HEAD refs/goodrest/security/client-priv-lockdown`), write conflict table to `docs/plans/parity-conflict-table.md` | table complete: ~65 rows, each verdict+status |
+| **S3** | Migrations reconciliation (4-bucket table, runner allowlist, fresh-apply check) | V3 green |
+| **S4a** | Resolve conflicts: `src/app/actions/` + API routes (cron, webhook) | lint+test green, committed |
+| **S4b** | Resolve conflicts: components + libs + `src/types/database.types.ts` | lint+test green, committed |
+| **S4c** | Resolve conflicts: ~30 test files + fixture neutralization (Gaya→Test City, env-driven) | V5+V8 green, committed |
+| **S5** | Full gate run (V4–V8) | all gates green in one run |
+| **S6** | Grouped commits, push to `Repobolt32/go4bite-new` | V11+V12 green |
+
+**Resolution rule:** goodrest wins for delivery/payment/backend logic; go4bite wins for
+branding/env/template/plans/license. Resolve file-by-file, never side-by-side.
+
+**Conflict hotspots (known):** go4bite's Razorpay-skip guards vs goodrest F4/F21 refund fixes;
+`OrderTracker` de-brand vs F14 tracking fixes; `PlanUsageBanner` wiring in `OwnerDashboardClient`;
+dual-drift `database.types.ts`.
+
+### Stage checklist
+
+- [ ] **S0** scope confirmed with user (A or B)
+- [ ] **S1** baseline S pinned: `S = ____` (hash) + marker asserts recorded here
+- [ ] **S2** `docs/plans/parity-conflict-table.md` written, all rows resolved or scheduled
+- [ ] **S3** migrations bucketed; missing deltas copied or proven folded into baseline (grep evidence);
+      `00000000000000_baseline.sql` untouched; new names in test-runner allowlist; fresh apply clean
+- [ ] **S4a** actions + API routes resolved — evidence: ____ (commit)
+- [ ] **S4b** components + libs + types resolved — evidence: ____ (commit)
+- [ ] **S4c** tests + fixtures neutralized — evidence: ____ (commit)
+- [ ] **S5** V4–V8 green in one run — evidence: ____ (paste summary lines)
+- [ ] **S6** grouped commits pushed to `go4bite-new` — evidence: ____ (push result)
+
+## Verification criteria (checkable)
+
+- **V1 Baseline pinned:** S hash recorded; asserts pass — pre-S features present in go4bite,
+  post-S markers (`isDelayBatchable`, shared trip cache, reprice consent) absent pre-merge.
+- **V2 Conflict table complete:** every dual-touched file (~65) has row: file → verdict
+  (`goodrest-wins` / `go4bite-wins` / `manual-merge`) → `resolved` + resolver note.
+- **V3 Migrations:** all 67 goodrest + 53 go4bite files bucketed (identical / differs-10 /
+  missing-~17 / go4bite-only); each "missing" either copied or proven folded into baseline;
+  baseline migration untouched; allowlist updated; fresh-project apply clean.
+- **V4 Lint:** `npm run lint` → 0 errors, ≤23 warnings (goodrest baseline is 0 — adopt where free).
+- **V5 Tests:** `npm run test` → 0 failed, ≥1282 passed / 12 skipped baseline **plus** ported suites;
+  `template-drift.test.ts` in pass set.
+- **V6 Build:** `npm run build` exit 0 (incl. `/admin/plan` route).
+- **V7 Clone gate:** `npm run verify:clone` passes.
+- **V8 String audit:** `rg -i "gaya|919876543210|98765 43210|goodrest" src electron config supabase/migrations`
+  → 0 hits.
+- **V9 go4bite features intact:** plans/usage/license/quota suites green; `src/lib/plans.ts`,
+  `usageActions`, `PlanUsageBanner`, `LicenseLock` present; `PlanUsageBanner` still wired in
+  `OwnerDashboardClient`.
+- **V10 Port coverage (grep each marker):** `isDelayBatchable`, shared trip cache, server-normalized
+  items snapshot (F18), refund-truth unification (F4), reprice consent (F3), F10 sweep scope,
+  `>5km` pricing (F2), batch canonical orderA/B (F7), `updateRefundStatus` null guard (F4/F21).
+- **V11 Delivery:** grouped commits on agreed branch, pushed to `Repobolt32/go4bite-new`,
+  working tree clean, all checkboxes above `[x]` with evidence.
+- **V12 Isolation:** goodrest-claude repo untouched (its `git status` clean, no new commits).
+
+## Success criteria (goal session)
+
+**Objective:** Port goodrest's delivery-backend parity into the go4bite template repo per this file,
+executed across multiple sessions (one stage per session, checkpointed commits), ending with all
+gates green and pushed to `Repobolt32/go4bite-new`.
+
+1. All stages S1–S6 ticked with evidence; conflict table has zero `unresolved` rows.
+2. V4–V8 green in a single final run (lint 0 err, test ≥1282+ported & 0 fail, build OK,
+   verify:clone OK, string audit 0 hits).
+3. V10 markers all present in go4bite (port actually landed, not just "no conflicts").
+4. V9: go4bite's own plans/license/quota features unregressed.
+5. V11 pushed to go4bite-new; V12 goodrest untouched.
+6. Process: ≥2 sessions, each ending in a committed checkpoint; resume used only via this file.
+
+## Risks
+
+- S (`e9366b8`) is approximate → V1 pins it; a wrong S inflates the conflict set, not correctness.
+- Semantic conflicts in the ~65 dual-touched files need judgement, not side-by-side paste.
+- `database.types.ts`: both sides changed; reconcile manually or regenerate against clone schema.
+- Never rewrite `00000000000000_baseline.sql`; deltas only (existing clone DBs already applied it).
+
+## Out of scope
+
+- goodrest-only docs/plans/todos; go4bite redesign; any push to the goodrest repo.
