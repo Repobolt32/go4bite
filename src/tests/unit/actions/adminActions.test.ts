@@ -456,6 +456,80 @@ describe('adminActions', () => {
       expect(capturedSurvivorUpdate).toEqual({ batch_id: null, batch_index: null, rider_earning: 41 });
       expect(mocks.mockFrom).toHaveBeenCalledWith('batches');
     });
+
+    it('propagates a resolved survivor-update failure to the caller (F23)', async () => {
+      // survivor select OK with one active row; update chain resolves { error: { message: 'row locked' } }
+      const mockSingle = vi.fn().mockResolvedValue({ data: { order_status: 'cancelled', batch_id: 'batch-9' }, error: null });
+      const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });
+      const mockSelect = vi.fn().mockReturnValue({ eq: mockEqSelect });
+
+      const mockIs = vi.fn().mockResolvedValue({ error: null });
+      const mockEqUpdate = vi.fn().mockReturnValue({ is: mockIs });
+      const mockUpdate = vi.fn().mockReturnValue({ eq: mockEqUpdate });
+
+      mocks.mockFrom
+        .mockReturnValueOnce({ select: mockSelect })
+        .mockReturnValueOnce({ update: mockUpdate })
+        .mockReturnValueOnce({
+          select: () => ({
+            eq: () => ({
+              neq: () =>
+                Promise.resolve({
+                  data: [{ id: 'survivor-id', distance_km: 2.5, order_status: 'ready' }],
+                  error: null,
+                }),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          update: () => ({
+            eq: () => Promise.resolve({ error: { message: 'row locked' } }),
+          }),
+        });
+
+      const result = await deleteOrder(VALID_ORDER);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/batch cleanup failed/i);
+    });
+
+    it('still succeeds when the batch audit row was already absent', async () => {
+      // delete chain resolves { error: null, count: 0 } → cleanup success (idempotent)
+      const mockSingle = vi.fn().mockResolvedValue({ data: { order_status: 'cancelled', batch_id: 'batch-9' }, error: null });
+      const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });
+      const mockSelect = vi.fn().mockReturnValue({ eq: mockEqSelect });
+
+      const mockIs = vi.fn().mockResolvedValue({ error: null });
+      const mockEqUpdate = vi.fn().mockReturnValue({ is: mockIs });
+      const mockUpdate = vi.fn().mockReturnValue({ eq: mockEqUpdate });
+
+      mocks.mockFrom
+        .mockReturnValueOnce({ select: mockSelect })
+        .mockReturnValueOnce({ update: mockUpdate })
+        .mockReturnValueOnce({
+          select: () => ({
+            eq: () => ({
+              neq: () =>
+                Promise.resolve({
+                  data: [{ id: 'survivor-id', distance_km: 2.5, order_status: 'ready' }],
+                  error: null,
+                }),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          update: () => ({
+            eq: () => Promise.resolve({ error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          delete: () => ({
+            eq: () => Promise.resolve({ error: null, count: 0 }),
+          }),
+        });
+
+      const result = await deleteOrder(VALID_ORDER);
+      expect(result.success).toBe(true);
+    });
   });
 
   describe('toggleItemAvailability', () => {

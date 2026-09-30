@@ -23,6 +23,7 @@ vi.mock('@/lib/auth', () => ({
 }));
 
 vi.mock('next/headers', () => ({
+  headers: vi.fn().mockResolvedValue(new Headers()),
   cookies: vi.fn().mockResolvedValue({
     set: vi.fn(),
     get: vi.fn().mockImplementation((name: string) => {
@@ -36,12 +37,6 @@ vi.mock('next/headers', () => ({
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }));
-
-const isDBConfigured =
-  process.env.NEXT_PUBLIC_SUPABASE_URL &&
-  !process.env.NEXT_PUBLIC_SUPABASE_URL.includes('your-project') &&
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
-  !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY.includes('your-anon-key');
 
 describe('COD Integration: Owner Lifecycle', () => {
   let testOrderId: string | null = null;
@@ -76,7 +71,7 @@ describe('COD Integration: Owner Lifecycle', () => {
         username: `${TEST_PREFIX}_user`,
         password_hash: hashedPassword,
         is_active: true,
-        is_online: false,
+        is_online: true,
       })
       .select()
       .single();

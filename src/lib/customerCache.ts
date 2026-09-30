@@ -1,4 +1,4 @@
-export const CUSTOMER_CACHE_KEY = 'goodrest_customer_v1';
+export const CUSTOMER_CACHE_KEY = 'resto_customer_v1';
 export const LEGACY_PHONE_KEY = 'customer_phone';
 export const CACHE_KEY = CUSTOMER_CACHE_KEY;
 export const OLD_KEY = LEGACY_PHONE_KEY;

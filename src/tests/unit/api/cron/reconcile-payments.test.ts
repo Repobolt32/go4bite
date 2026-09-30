@@ -80,7 +80,7 @@ describe('cron reconcile-payments (HUNT-013)', () => {
     mocks.mockFrom.mockReturnValueOnce({
       select: vi.fn().mockReturnValue({ not: vi.fn().mockReturnValue({ gte: mockGte }) }),
     });
-    const mockIn = vi.fn().mockResolvedValue({ error: null });
+    const mockIn = vi.fn().mockResolvedValue({ error: null, count: 1 });
     const mockEq = vi.fn().mockReturnValue({ in: mockIn });
     const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq });
     mocks.mockFrom.mockReturnValueOnce({ update: mockUpdate });
@@ -90,7 +90,55 @@ describe('cron reconcile-payments (HUNT-013)', () => {
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.flagged).toBe(1);
-    expect(mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' });
+    expect(mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' }, { count: 'exact' });
+  });
+
+  it('does not count flagged when the flag write fails (F19)', async () => {
+    const order = {
+      id: 'o2',
+      payment_status: 'pending',
+      total_amount: 450,
+      razorpay_order_id: 'rzp_2',
+      razorpay_payment_id: 'pay_2',
+    };
+    const mockGte = vi.fn().mockResolvedValue({ data: [order], error: null });
+    mocks.mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({ not: vi.fn().mockReturnValue({ gte: mockGte }) }),
+    });
+    const mockIn = vi.fn().mockResolvedValue({ error: { message: 'upstream timeout' }, count: 0 });
+    const mockEq = vi.fn().mockReturnValue({ in: mockIn });
+    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq });
+    mocks.mockFrom.mockReturnValueOnce({ update: mockUpdate });
+    mocks.mockPaymentsFetch.mockResolvedValue({ id: 'pay_2', status: 'captured', amount: 40000 });
+
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(body.flagged).toBe(0);
+    expect(body.flagFailures).toBe(1);
+  });
+
+  it('does not count flagged when the flag write matches 0 rows (F19)', async () => {
+    const order = {
+      id: 'o2',
+      payment_status: 'pending',
+      total_amount: 450,
+      razorpay_order_id: 'rzp_2',
+      razorpay_payment_id: 'pay_2',
+    };
+    const mockGte = vi.fn().mockResolvedValue({ data: [order], error: null });
+    mocks.mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({ not: vi.fn().mockReturnValue({ gte: mockGte }) }),
+    });
+    const mockIn = vi.fn().mockResolvedValue({ error: null, count: 0 });
+    const mockEq = vi.fn().mockReturnValue({ in: mockIn });
+    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq });
+    mocks.mockFrom.mockReturnValueOnce({ update: mockUpdate });
+    mocks.mockPaymentsFetch.mockResolvedValue({ id: 'pay_2', status: 'captured', amount: 40000 });
+
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(body.flagged).toBe(0);
+    expect(body.flagFailures).toBe(1);
   });
 
   it('reports untraceable provider orders without crashing', async () => {

@@ -30,6 +30,7 @@ vi.mock('@/lib/auth', async (importOriginal) => {
 });
 
 vi.mock('next/headers', () => ({
+  headers: vi.fn().mockResolvedValue(new Headers()),
   cookies: vi.fn().mockResolvedValue({
     set: vi.fn(),
     get: vi.fn().mockImplementation((name: string) => {
@@ -55,6 +56,7 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
   let riderAId: string | null = null;
   let riderBId: string | null = null;
   let riderAToken: string | null = null;
+  let menuItemId: string | null = null;
   let menuPrice = 0;
   let baseDeliveries = 0;
   let baseEarnings = 0;
@@ -75,6 +77,7 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
       .limit(1)
       .single();
     if (menuError || !menuItem) throw new Error(`No available menu item: ${menuError?.message}`);
+    menuItemId = menuItem.id;
     menuPrice = Number(menuItem.price);
 
     const hashedPassword = await bcrypt.hash(RIDER_PASSWORD, 10);
@@ -164,10 +167,42 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
     expect(order?.food_ready_at).toBeTruthy();
   }, 30000);
 
-  it('dispatch without a rider is rejected', async () => {
-    const result = await dispatchOrder(orderId as string);
-    expect(result.success).toBe(false);
-  }, 30000);
+  it('dispatch without a rider succeeds via the owner path (Gap 1 rev.)', async () => {
+    // Separate fixture: the lifecycle order below stays on the rider path.
+    const created = await createOrder({
+      customer_name: `LIFE Riderless ${TAG}`,
+      customer_phone: TEST_PHONE,
+      delivery_address: 'Riderless Street, Test City',
+      payment_method: 'cod',
+      items: [{ id: menuItemId as string, name: 'Lifecycle Item', price: 1, category: 'Main Course' as Category, tags: [], is_available: true, quantity: 1 }],
+      total_amount: 1,
+      lat: 24.79,
+      lng: 85.01,
+    });
+    expect(created.success).toBe(true);
+    const fixtureId = (created as { success: true; data: { id: string } }).data?.id || null;
+    expect(fixtureId).toBeTruthy();
+
+    expect((await ownerAcceptOrder(fixtureId as string)).success).toBe(true);
+    expect((await markFoodReady(fixtureId as string)).success).toBe(true);
+
+    const result = await dispatchOrder(fixtureId as string);
+    expect(result.success).toBe(true);
+    expect((result as { dispatchedVia?: string }).dispatchedVia).toBe('owner');
+
+    const { data: row } = await supabase
+      .from('orders')
+      .select('order_status, manual_dispatch, rider_id, rider_started_at')
+      .eq('id', fixtureId as string)
+      .single();
+    expect(row?.order_status).toBe('out_for_delivery');
+    expect(row?.manual_dispatch).toBe(true);
+    expect(row?.rider_id).toBeNull();
+    expect(row?.rider_started_at).toBeTruthy();
+
+    await supabase.from('order_items').delete().eq('order_id', fixtureId as string);
+    await supabase.from('orders').delete().eq('id', fixtureId as string);
+  }, 60000);
 
   it('rider logs in for real (bcrypt + JWT)', async () => {
     const result = await loginRider(RIDER_A_PHONE, RIDER_PASSWORD);

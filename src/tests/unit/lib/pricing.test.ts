@@ -45,8 +45,9 @@ describe('pricing utility logic', () => {
     it('should calculate per-km delivery fee dynamically for distance > 5km', () => {
       const distance = 7.2;
       const fee = calculateDeliveryFee(distance);
-      expect(fee).toBe(AFTER_5KM_BASE + Math.ceil(distance - 5) * AFTER_5KM_PER_KM);
-      expect(fee).toBe(36);
+      // fee(7.2km)=15 + ceil(7.2)*7 = 15+56 = 71 per canonical doc docs/rider_earning.md:105
+      expect(fee).toBe(AFTER_5KM_BASE + Math.ceil(distance) * AFTER_5KM_PER_KM);
+      expect(fee).toBe(71);
     });
 
     it('HUNT-M09: should throw RangeError for negative distance or NaN/Infinity', () => {
@@ -67,7 +68,8 @@ describe('pricing utility logic', () => {
 
     it('should calculate rider earning with per-km delivery fee + dead miles for distance > 5km', () => {
       const earning = calculateRiderEarning(7.2);
-      expect(earning).toBe(52);
+      // earning(7.2km)=71 + ceil(7.2)*2 = 71+16 = 87 per canonical doc (fee 71 + dead miles)
+      expect(earning).toBe(87);
     });
 
     // Phase 0: solo-only earning. Dead miles are always included; the old
@@ -103,13 +105,15 @@ describe('pricing utility logic', () => {
     });
 
     it('should correctly calculate delivery fee and earning for 7km', () => {
-      expect(calculateDeliveryFee(7)).toBe(29);
-      expect(calculateRiderEarning(7)).toBe(43);
+      // fee(7km)=15 + ceil(7)*7 = 15+49 = 64 per canonical doc; earning=64 + ceil(7)*2 = 64+14 = 78
+      expect(calculateDeliveryFee(7)).toBe(64);
+      expect(calculateRiderEarning(7)).toBe(78);
     });
 
     it('should correctly calculate delivery fee and earning for 210km', () => {
-      expect(calculateDeliveryFee(210)).toBe(1450);
-      expect(calculateRiderEarning(210)).toBe(1870);
+      // fee(210km)=15 + 210*7 = 1485 per canonical doc; earning=1485 + 210*2 = 1485+420 = 1905
+      expect(calculateDeliveryFee(210)).toBe(1485);
+      expect(calculateRiderEarning(210)).toBe(1905);
     });
   });
 
@@ -125,13 +129,16 @@ describe('pricing utility logic', () => {
       expect(calculateDeliveryFee(3)).toBe(35);
       expect(calculateDeliveryFee(3.0001)).toBe(45);
       expect(calculateDeliveryFee(5)).toBe(45);
-      expect(calculateDeliveryFee(5.0001)).toBe(22);
+      // fee(5.0001km)=15 + ceil(5.0001)*7 = 15+6*7 = 57 per canonical doc — no ₹23 cliff vs 45 at 5km
+      expect(calculateDeliveryFee(5.0001)).toBe(57);
+      expect(calculateDeliveryFee(4.9999)).toBe(45);
     });
 
     it('should handle extreme huge distances', () => {
       const distance = 1000;
-      expect(calculateDeliveryFee(distance)).toBe(15 + 995 * 7);
-      expect(calculateRiderEarning(distance)).toBe(6980 + 1000 * 2);
+      // fee(1000km)=15 + ceil(1000)*7 = 15+7000 = 7015 per canonical doc; earning=7015 + 1000*2 = 9015
+      expect(calculateDeliveryFee(distance)).toBe(15 + 1000 * 7);
+      expect(calculateRiderEarning(distance)).toBe(7015 + 1000 * 2);
     });
 
     it('should return ₹0 bonus for negative orders', () => {
@@ -149,9 +156,10 @@ describe('pricing utility logic', () => {
 
     it('should return total, deliveryFee, and pickupPay for 7km', () => {
       const result = calculateEarningBreakdown(7);
-      expect(result.deliveryFee).toBe(29);
+      // fee(7km)=15 + 7*7 = 64 per canonical doc; pickupPay=ceil(7)*2=14; total=78
+      expect(result.deliveryFee).toBe(64);
       expect(result.pickupPay).toBe(14);
-      expect(result.total).toBe(43);
+      expect(result.total).toBe(78);
     });
 
     it('should handle 0km edge case', () => {

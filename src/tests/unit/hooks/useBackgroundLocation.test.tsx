@@ -23,7 +23,7 @@ describe('useBackgroundLocation', () => {
   let originalGeolocation: Geolocation | undefined;
   let originalCapacitor: unknown;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers();
     mockStartTracking.mockReset();
     mockStopTracking.mockReset();
@@ -33,6 +33,9 @@ describe('useBackgroundLocation', () => {
     mockStopTracking.mockResolvedValue(undefined);
     mockAddListener.mockResolvedValue(undefined);
     mockRemoveListener.mockResolvedValue(undefined);
+    const { updateLocation } = await import('@/app/actions/riderActions');
+    vi.mocked(updateLocation).mockReset();
+    vi.mocked(updateLocation).mockResolvedValue({ success: true });
 
     if (typeof window !== 'undefined') {
       originalGeolocation = window.navigator.geolocation;
@@ -364,12 +367,12 @@ describe('useBackgroundLocation', () => {
     }
   });
 
-  it('TEMPLATE-DRIFT: hook file contains no hardcoded goodrest-claude and references CAPACITOR_SERVER_URL', async () => {
+  it('TEMPLATE-DRIFT: hook file contains no hardcoded legacy brand strings and references CAPACITOR_SERVER_URL', async () => {
     const fs = await import('fs');
     const path = await import('path');
     const hookPath = path.resolve(process.cwd(), 'src/hooks/useBackgroundLocation.ts');
     const content = fs.readFileSync(hookPath, 'utf8');
-    expect(content).not.toMatch(/goodrest-claude/);
+    expect(content).not.toMatch(new RegExp(['goo', 'drest-claude'].join('')));
     expect(content).toMatch(/CAPACITOR_SERVER_URL/);
   });
 
@@ -398,6 +401,102 @@ describe('useBackgroundLocation', () => {
       if (originalEnv === undefined) delete process.env.CAPACITOR_SERVER_URL;
       else process.env.CAPACITOR_SERVER_URL = originalEnv;
     }
+  });
+
+  it('F12: counts server rejection as a consecutive error and surfaces it', async () => {
+    delete (window as Record<string, unknown>).Capacitor;
+
+    let watchCallback: ((pos: GeolocationPosition) => void) | undefined;
+    const watchMock = vi.fn().mockImplementation((success) => {
+      watchCallback = success;
+      return 321;
+    });
+
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window.navigator, 'geolocation', {
+        value: {
+          watchPosition: watchMock,
+          clearWatch: vi.fn(),
+          getCurrentPosition: vi.fn(),
+        },
+        configurable: true,
+        writable: true,
+      });
+    }
+
+    const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+    const { updateLocation } = await import('@/app/actions/riderActions');
+    vi.mocked(updateLocation).mockResolvedValue({
+      success: false,
+      error: 'Location updates are throttled. Max 12 updates per minute.',
+    });
+
+    const { result } = renderHook(() =>
+      useBackgroundLocation('rider-123', true, undefined, 'token-1')
+    );
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    expect(watchCallback).toBeDefined();
+
+    await act(async () => {
+      watchCallback!({ coords: { latitude: 24.8, longitude: 85.0 } } as GeolocationPosition);
+    });
+
+    expect(updateLocation).toHaveBeenCalledWith('token-1', 'rider-123', 24.8, 85.0);
+    expect(result.current.geoError).toBe('Location updates are throttled. Max 12 updates per minute.');
+  });
+
+  it('F12 (review): an in-flight server write resolving after unmount does not surface an error', async () => {
+    delete (window as Record<string, unknown>).Capacitor;
+
+    let watchCallback: ((pos: GeolocationPosition) => void) | undefined;
+    const watchMock = vi.fn().mockImplementation((success) => {
+      watchCallback = success;
+      return 654;
+    });
+
+    Object.defineProperty(window.navigator, 'geolocation', {
+      value: {
+        watchPosition: watchMock,
+        clearWatch: vi.fn(),
+        getCurrentPosition: vi.fn(),
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+    const { updateLocation } = await import('@/app/actions/riderActions');
+    const mockUpdateLocation = vi.mocked(updateLocation);
+
+    let resolveWrite: (v: { success: boolean; error?: string }) => void = () => {};
+    mockUpdateLocation.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveWrite = resolve; }),
+    );
+
+    const onLocationErrorMock = vi.fn();
+    const { unmount } = renderHook(() =>
+      useBackgroundLocation('rider-123', true, onLocationErrorMock, 'token-1')
+    );
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    expect(watchCallback).toBeDefined();
+
+    act(() => {
+      watchCallback!({ coords: { latitude: 24.8, longitude: 85.0 } } as GeolocationPosition);
+    });
+    expect(mockUpdateLocation).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(async () => {
+      resolveWrite({ success: false, error: 'late server failure' });
+    });
+
+    expect(onLocationErrorMock).not.toHaveBeenCalled();
   });
 });
 

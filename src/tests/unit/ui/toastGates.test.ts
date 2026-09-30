@@ -23,10 +23,12 @@ function stripComments(line: string): string {
 const SURFACES = [
   join(process.cwd(), 'src', 'components', 'admin'),
   join(process.cwd(), 'src', 'components', 'owner'),
+  join(process.cwd(), 'src', 'components', 'rider'),
   join(process.cwd(), 'src', 'app', 'admin'),
+  join(process.cwd(), 'src', 'app', 'rider'),
 ];
 
-describe('BUG-025: admin/owner surfaces use toasts, not alert()', () => {
+describe('BUG-025: admin/owner/rider surfaces use toasts, not alert()', () => {
   it('contains no live alert() calls', () => {
     const offenders: string[] = [];
     for (const dir of SURFACES) {

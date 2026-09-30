@@ -126,6 +126,9 @@ describe.skipIf(!isDBConfigured)('RPC lockdown: anon caller', () => {
         p_earning_a: 40,
         p_earning_b: 40,
         p_trip_km: 5,
+        p_batched_eta_min_stop2: 10,
+        p_solo_eta_min_stop2: 5,
+        p_promise_min_stop2: 15,
         p_trip_dead_miles: 1,
         p_created_by: 'anon-probe',
       });
@@ -144,6 +147,9 @@ describe.skipIf(!isDBConfigured)('RPC lockdown: anon caller', () => {
         p_earning_a: 40,
         p_earning_b: 40,
         p_trip_km: 5,
+        p_batched_eta_min_stop2: 10,
+        p_solo_eta_min_stop2: 5,
+        p_promise_min_stop2: 15,
         p_trip_dead_miles: 1,
         p_created_by: 'anon-probe',
       });
@@ -233,6 +239,63 @@ describe.skipIf(!isDBConfigured)('RPC lockdown: anon caller', () => {
     it.skip('auto_reject_expired_orders has no anon-click test by design', () => {
       // No-arg idempotent sweep: calling it as anon would process REAL expired
       // orders on live. Grant posture must be reviewed in SQL, not probed here.
+    });
+  });
+
+  describe('purge_old_rider_locations is locked down (HUNT-018)', () => {
+    const oldTs = () => new Date(Date.now() - 31 * 24 * 3600 * 1000).toISOString();
+
+    async function seedOldLocation(tag: string): Promise<void> {
+      const { error } = await admin.from('rider_locations').insert({
+        rider_id: riderId,
+        lat: 24.8,
+        lng: 85.0,
+        created_at: oldTs(),
+        location: { tag },
+      });
+      if (error) throw new Error(`seed old location: ${error.message}`);
+    }
+
+    async function taggedCount(tag: string): Promise<number> {
+      const { data, error } = await admin
+        .from('rider_locations')
+        .select('id')
+        .filter('location->>tag', 'eq', tag);
+      if (error) throw new Error(`count tagged locations: ${error.message}`);
+      return data?.length ?? 0;
+    }
+
+    async function sweepTag(tag: string): Promise<void> {
+      await admin.from('rider_locations').delete().filter('location->>tag', 'eq', tag);
+    }
+
+    it('should deny anon purge_old_rider_locations calls (fixture row untouched)', async () => {
+      const tag = `${TAG}_PURGE_ANON`;
+      await seedOldLocation(tag);
+      try {
+        const { error } = await anon.rpc('purge_old_rider_locations');
+        // Oracle FIRST: the tagged >30d row must survive an anon call.
+        expect(await taggedCount(tag)).toBe(1);
+        expect(error, 'purge_old_rider_locations must deny anon').not.toBeNull();
+        expect(denialText(error)).toMatch(DENIAL);
+      } finally {
+        await sweepTag(tag);
+        expect(await taggedCount(tag)).toBe(0);
+      }
+    });
+
+    it('service role purge succeeds and removes only the tagged stale row', async () => {
+      const tag = `${TAG}_PURGE_SVC`;
+      await seedOldLocation(tag);
+      try {
+        const { data, error } = await admin.rpc('purge_old_rider_locations');
+        expect(error).toBeNull();
+        expect(Number(data)).toBeGreaterThanOrEqual(1);
+        expect(await taggedCount(tag)).toBe(0);
+      } finally {
+        await sweepTag(tag);
+        expect(await taggedCount(tag)).toBe(0);
+      }
     });
   });
 });

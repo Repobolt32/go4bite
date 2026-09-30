@@ -76,12 +76,12 @@ describe('HUNT-M13: electron security and server validation', () => {
       }
     });
 
-    it('TEMPLATE-DRIFT: config file contains no hardcoded goodrest-claude and is env-driven', async () => {
+    it('TEMPLATE-DRIFT: config file contains no hardcoded legacy brand strings and is env-driven', async () => {
       const fs = await import('fs');
       const path = await import('path');
       const cfgPath = path.resolve(process.cwd(), 'electron/config.js');
       const content = fs.readFileSync(cfgPath, 'utf8');
-      expect(content).not.toMatch(/goodrest-claude/);
+      expect(content).not.toMatch(new RegExp(['goo', 'drest-claude'].join('')));
       expect(content).toMatch(/ELECTRON_SERVER_URL/);
       expect(content).toMatch(/configuredHost/);
     });

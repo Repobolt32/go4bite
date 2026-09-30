@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   mockIn: vi.fn(),
   mockUpdate: vi.fn(),
   mockSingle: vi.fn(),
+  mockLimit: vi.fn(),
   mockFrom: vi.fn(),
   mockRpc: vi.fn(),
   mockVerifyAdminSession: vi.fn(),
@@ -57,12 +58,14 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsTripRouteData: tripMocks.getGoogleMapsTripRouteData,
 }));
 
-import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch } from '@/app/actions/ownerActions';
+import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
 import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
+import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 
 describe('ownerActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearTripRouteCaches();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
 
     const chain = {
@@ -76,6 +79,7 @@ describe('ownerActions', () => {
       in: mocks.mockIn,
       update: mocks.mockUpdate,
       single: mocks.mockSingle,
+      limit: mocks.mockLimit,
     };
 
     mocks.mockFrom.mockReturnValue(chain);
@@ -85,8 +89,11 @@ describe('ownerActions', () => {
     mocks.mockIs.mockReturnValue(chain);
     mocks.mockGte.mockReturnValue(chain);
     mocks.mockLt.mockReturnValue(chain);
+    mocks.mockOrder.mockReturnValue(chain);
     mocks.mockIn.mockReturnValue(chain);
     mocks.mockUpdate.mockReturnValue(chain);
+    mocks.mockSingle.mockReturnValue(chain);
+    mocks.mockLimit.mockReturnValue(chain);
   });
 
   describe('getWeeklyRiderPayouts', () => {
@@ -197,6 +204,27 @@ describe('ownerActions', () => {
       expect(payout.weekTotalDue).toBe(94);
     });
 
+    it('column reconciliation (F17): Delivery + Pickup must equal the ledger total', async () => {
+      // 7 km fee is now 64: 15 + ceil(7)*7 = 15+49=64 (F2). First batched leg earns fee only (64), second leg earns fee (30) => total 94
+      // Old code invents pickupPay 14 (ceil7*2) for the 7km leg, making columns sum to 108 vs ledger 94
+      const mockOrders = [
+        { rider_id: 'rider-1', rider_earning: 64, distance_km: 7, delivered_at: '2026-05-31T10:00:00.000Z', batch_id: 'batch-abc' },
+        { rider_id: 'rider-1', rider_earning: 30, distance_km: 2.0, delivered_at: '2026-05-31T10:30:00.000Z', batch_id: 'batch-abc' },
+      ];
+      const mockRiders = [{ id: 'rider-1', name: 'Batch Rider', phone: '7777777777' }];
+
+      mocks.mockOrder.mockResolvedValueOnce({ data: mockOrders, error: null });
+      mocks.mockIn.mockResolvedValueOnce({ data: mockRiders, error: null });
+
+      const result = await getWeeklyRiderPayouts();
+      const batchedRider = result.data!.find(p => p.weekDeliveries === 2);
+      expect(batchedRider).toBeDefined();
+      expect(batchedRider!.weekDeliveryFees + batchedRider!.weekPickupPay)
+        .toBeCloseTo(batchedRider!.weekTotalDue - batchedRider!.weekBonus, 2);
+      // solo breakdown pickup for 7km is 14 (ceil7*2); batched leg must not invent it when earning is fee-only
+      expect(batchedRider!.weekPickupPay).toBeLessThan(14);
+    });
+
     it('should include settlement status for already-settled riders', async () => {
       // Use mockImplementation to handle multiple tables properly
       const mockOrders = [
@@ -249,6 +277,48 @@ describe('ownerActions', () => {
 
       const unsettled = payouts.find(p => p.riderId === 'rider-2')!;
       expect(unsettled.isSettled).toBe(false);
+    });
+
+    it('returns remainingDue = weekTotalDue - settledAmount (F6)', async () => {
+      const mockOrders = [
+        { rider_id: 'r1', rider_earning: 1100, distance_km: null, delivered_at: '2026-06-16T10:00:00.000Z' },
+      ];
+      const mockRiders = [{ id: 'r1', name: 'Rider One', phone: '1111111111' }];
+      const mockSettlements = [
+        { rider_id: 'r1', week_start: '2026-06-15', total_amount: 1000 },
+      ];
+
+      const ordersChain = {
+        select: () => ordersChain,
+        is: () => ordersChain,
+        eq: () => ordersChain,
+        not: () => ordersChain,
+        gte: () => ordersChain,
+        order: () => Promise.resolve({ data: mockOrders, error: null }),
+      };
+
+      const settlementChain = {
+        select: () => settlementChain,
+        in: () => settlementChain,
+        eq: () => Promise.resolve({ data: mockSettlements, error: null }),
+      };
+
+      const ridersChain = {
+        select: () => ridersChain,
+        in: () => Promise.resolve({ data: mockRiders, error: null }),
+      };
+
+      mocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'orders') return ordersChain;
+        if (table === 'rider_settlements') return settlementChain;
+        if (table === 'riders') return ridersChain;
+        return {};
+      });
+
+      const result = await getWeeklyRiderPayouts();
+      const payout = result.data!.find(p => p.riderId === 'r1')!;
+      // weekTotalDue 1100 (earnings 1100 + bonus 0), settled 1000 => remaining 100
+      expect(payout.remainingDue).toBe(100);
     });
   });
 
@@ -349,11 +419,17 @@ describe('ownerActions', () => {
     });
 
     it('should return zero recovered when no stuck refunds exist', async () => {
-      mocks.mockFrom.mockReturnValueOnce({
-        select: mocks.mockSelect.mockReturnValueOnce({
-          eq: () => Promise.resolve({ data: [], error: null }),
-        }),
-      });
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => Promise.resolve({ data: [], error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [], error: null }) }),
+          }),
+        });
 
       const result = await recoverStuckRefunds();
       expect(result.success).toBe(true);
@@ -371,7 +447,12 @@ describe('ownerActions', () => {
         })
         .mockReturnValueOnce({ // update to refunded
           update: mocks.mockUpdate.mockReturnValueOnce({
-            eq: () => Promise.resolve({ error: null }),
+            eq: () => Promise.resolve({ error: null, count: 1 }),
+          }),
+        })
+        .mockReturnValueOnce({ // stale sweep empty
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [], error: null }) }),
           }),
         });
 
@@ -398,7 +479,12 @@ describe('ownerActions', () => {
         })
         .mockReturnValueOnce({ // revert to paid
           update: mocks.mockUpdate.mockReturnValueOnce({
-            eq: () => Promise.resolve({ error: null }),
+            eq: () => Promise.resolve({ error: null, count: 1 }),
+          }),
+        })
+        .mockReturnValueOnce({ // stale sweep empty
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [], error: null }) }),
           }),
         });
 
@@ -449,7 +535,7 @@ describe('ownerActions', () => {
         })
         .mockReturnValueOnce({
           update: mocks.mockUpdate.mockReturnValueOnce({
-            eq: () => Promise.resolve({ error: null }),
+            eq: () => Promise.resolve({ error: null, count: 1 }),
           }),
         });
 
@@ -467,7 +553,7 @@ describe('ownerActions', () => {
       expect(result.success).toBe(true);
       expect(result.autoRefunded).toBe(1);
       expect(razorpayMocks.payments.refund).toHaveBeenCalledWith('pay_rr1', { amount: 50000, speed: 'normal' });
-      expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'refunded' });
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'refunded' }, { count: 'exact' });
     });
 
     it('should skip fresh requires_refund orders (within the grace window)', async () => {
@@ -526,7 +612,7 @@ describe('ownerActions', () => {
         })
         .mockReturnValueOnce({
           update: mocks.mockUpdate.mockReturnValueOnce({
-            eq: () => Promise.resolve({ error: null }),
+            eq: () => Promise.resolve({ error: null, count: 1 }),
           }),
         });
 
@@ -540,7 +626,32 @@ describe('ownerActions', () => {
       const result = await recoverStuckRefunds();
       expect(result.success).toBe(true);
       expect(result.autoRefunded).toBe(0);
-      expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' });
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' }, { count: 'exact' });
+    });
+
+    it('HUNT-014: provider fetch failure keeps refund_processing (never reverts to paid)', async () => {
+      const stuckOrder = { id: 'order-3', razorpay_payment_id: 'pay_down', total_amount: 300 };
+
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => Promise.resolve({ data: [stuckOrder], error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [], error: null }) }),
+          }),
+        });
+
+      razorpayMocks.payments.fetch.mockRejectedValueOnce(new Error('provider down'));
+
+      const result = await recoverStuckRefunds();
+      expect(result.success).toBe(true);
+      expect(result.reverted).toBe(0);
+      expect(result.recovered).toBe(0);
+      // No status write happened for the stuck order: it stays refund_processing.
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
   });
 
@@ -557,6 +668,8 @@ describe('ownerActions', () => {
       lat: 24.806,
       lng: 85.026,
       distance_km: 2.2,
+      duration_seconds: 480,
+      prep_deadline: '2099-01-01T00:00:00.000Z',
       rider_accepted_at: null,
       food_ready_at: null,
     };
@@ -568,6 +681,8 @@ describe('ownerActions', () => {
       lat: 24.80,
       lng: 85.02,
       distance_km: 1.5,
+      duration_seconds: 300,
+      prep_deadline: '2099-01-01T00:00:00.000Z',
       rider_accepted_at: '2026-05-31T10:00:00.000Z',
       food_ready_at: null,
     };
@@ -579,13 +694,15 @@ describe('ownerActions', () => {
       is_active: true,
     };
 
-    // candidates: select → eq → is → is → is(promise)
+    // candidates: select → eq → is → is → is → is(promise) — extra rapido guard
     const candidatesChain = (data: unknown) => ({
       select: () => ({
         eq: () => ({
           is: () => ({
             is: () => ({
-              is: () => Promise.resolve({ data, error: null }),
+              is: () => ({
+                is: () => Promise.resolve({ data, error: null }),
+              }),
             }),
           }),
         }),
@@ -631,6 +748,11 @@ describe('ownerActions', () => {
         .mockReturnValueOnce(candidatesChain([orderBRow]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
         .mockReturnValueOnce(ridersChain([riderRow]));
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
+        distanceKm: 3.0,
+        durationSeconds: 600,
+        legs: [],
+      });
 
       const result = await getBatchRecommendations();
       expect(result.success).toBe(true);
@@ -640,10 +762,10 @@ describe('ownerActions', () => {
       expect(rec.orderAId).toBe(ORDER_A_ID);
       expect(rec.riderId).toBe(RIDER_ID);
       expect(rec.riderName).toBe('Rider X');
-      expect(typeof rec.angularDiffDeg).toBe('number');
       expect(typeof rec.tripKm).toBe('number');
       expect(typeof rec.ownerSaving).toBe('number');
       expect(rec.ownerSaving).toBeGreaterThanOrEqual(0);
+      expect(rec.tripKm).toBe(3.0);
     });
 
     it('should return empty when the anchor rider is offline', async () => {
@@ -657,15 +779,11 @@ describe('ownerActions', () => {
       expect(result.data).toEqual([]);
     });
 
-    // BUG-017: chip priced from the SAME source as the combine (Google route +
-    // unclamped priceTrip), never clamped haversine estimateOwnerSaving.
-    it('should price the chip from the real Google route (BUG-017, unclamped priceTrip)', async () => {
+    it('should price the chip from the real Google route — trip ETA misses promise is suppressed (fail closed)', async () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([orderBRow]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
         .mockReturnValueOnce(ridersChain([riderRow]));
-      // Route says the real trip is much longer than haversine suggests — the
-      // clamped chip used to hide this as ₹0; unclamped priceTrip goes negative.
       tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
         distanceKm: 99,
         durationSeconds: 6000,
@@ -675,20 +793,18 @@ describe('ownerActions', () => {
       const result = await getBatchRecommendations();
       expect(result.success).toBe(true);
       expect(tripMocks.getGoogleMapsTripRouteData).toHaveBeenCalled();
-      // Loss must be suppressed, never rendered as "₹0 saving" (BUG-001).
       expect(result.data).toEqual([]);
     });
 
-    it('BUG-001: suppresses chips failing the detour guard (trip > 1.4x longest solo leg)', async () => {
+    it('should suppress chips when trip ETA misses stop-2 promise', async () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([orderBRow]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
         .mockReturnValueOnce(ridersChain([riderRow]));
-      // Longest solo leg = 2.2 km; 1.4 × 2.2 = 3.08. A 5 km trip fails the guard
-      // even if the (unclamped) saving were still positive.
+      // batched ETA 50 min > promise 18 min (prep 0 + solo 8 + buffer 10) → blocked
       tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
         distanceKm: 5,
-        durationSeconds: 900,
+        durationSeconds: 3000,
         legs: [],
       });
 
@@ -708,6 +824,24 @@ describe('ownerActions', () => {
       expect(result.success).toBe(true);
       expect(result.data).toEqual([]);
     });
+
+    it('getBatchRecommendations excludes Rapido-booked orders', async () => {
+      const isSpy = vi.fn();
+      const promise = Object.assign(Promise.resolve({ data: [], error: null }), { is: isSpy }) as unknown as Promise<{ data: unknown; error: unknown }> & { is: typeof isSpy };
+      isSpy.mockReturnValue(promise as unknown as ReturnType<typeof isSpy>);
+      const spyChain = {
+        select: () => ({
+          eq: () => ({
+            is: isSpy,
+          }),
+        }),
+      };
+      mocks.mockFrom.mockReturnValueOnce(spyChain as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      await getBatchRecommendations();
+
+      expect(isSpy).toHaveBeenCalledWith('rapido_booked_at', null);
+    });
   });
 
   describe('combineAndDispatch', () => {
@@ -723,6 +857,8 @@ describe('ownerActions', () => {
       lat: 24.80,
       lng: 85.02,
       distance_km: 1.5,
+      duration_seconds: 300,
+      prep_deadline: '2099-01-01T00:00:00.000Z',
       rider_accepted_at: '2026-05-31T10:00:00.000Z',
       food_ready_at: null,
     };
@@ -734,6 +870,8 @@ describe('ownerActions', () => {
       lat: 24.806,
       lng: 85.026,
       distance_km: 2.2,
+      duration_seconds: 480,
+      prep_deadline: '2099-01-01T00:00:00.000Z',
       rider_accepted_at: null,
       food_ready_at: null,
     };
@@ -802,39 +940,37 @@ describe('ownerActions', () => {
       expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
 
-    it('BUG-001: blocks combine failing the savings gate (ownerSaving <= 0)', async () => {
+    it('should block combine when trip ETA misses stop-2 promise', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({ data: orderARow, error: null })
         .mockResolvedValueOnce({ data: orderBRow, error: null })
         .mockResolvedValueOnce({ data: riderRow, error: null });
-      // Real route far longer than the solos → unclamped ownerSaving < 0.
       tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
         ...tripRoute,
         distanceKm: 99,
+        durationSeconds: 3000,
       });
 
       const result = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/saving/i);
+      expect(result.error).toMatch(/miss its promise/i);
       expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
 
-    it('BUG-001: blocks combine failing the detour guard (trip > 1.4x longest solo leg)', async () => {
+    it('should block combine when stop-2 misses promise (fail closed)', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({ data: orderARow, error: null })
         .mockResolvedValueOnce({ data: orderBRow, error: null })
         .mockResolvedValueOnce({ data: riderRow, error: null });
-      // Longest solo leg = 2.2 km; 1.4 × 2.2 = 3.08 < 3.5 → detour guard fails.
-      // 3.5 km (not 5) so the SAVINGS gate still passes (saving = +2 > 0) and
-      // the detour error is provably the one that fired.
       tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
         ...tripRoute,
-        distanceKm: 3.5,
+        distanceKm: 4.0,
+        durationSeconds: 3000,
       });
 
       const result = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/detour/i);
+      expect(result.error).toMatch(/miss its promise/i);
       expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
 
@@ -868,6 +1004,9 @@ describe('ownerActions', () => {
           p_earning_a: feeA,
           p_earning_b: feeB + tripDead,
           p_trip_km: successRoute.distanceKm,
+          p_batched_eta_min_stop2: 600 / 60,
+          p_solo_eta_min_stop2: 480 / 60,
+          p_promise_min_stop2: 480 / 60 + 10,
           p_trip_dead_miles: tripDead,
           p_created_by: 'admin',
         })
@@ -895,6 +1034,764 @@ describe('ownerActions', () => {
       const result = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
       expect(result.success).toBe(false);
       expect(result.error).toBe('batch cap exceeded');
+    });
+
+    it('passes the stop order as the canonical A/B — B-first trip sends order B as p_order_a_id', async () => {
+      const orderAFar = { ...orderARow, lat: 24.85, lng: 85.07 };
+      const orderBNear = { ...orderBRow, lat: 24.791, lng: 85.012 };
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAFar, error: null })
+        .mockResolvedValueOnce({ data: orderBNear, error: null })
+        .mockResolvedValueOnce({ data: riderRow, error: null });
+      const successRoute = { ...tripRoute, distanceKm: 3.0, durationSeconds: 600 };
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(successRoute);
+      mocks.mockRpc.mockResolvedValueOnce({ error: null });
+      mocks.mockIn.mockResolvedValueOnce({ error: null });
+
+      const result = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(true);
+      const tripDead = Math.ceil(successRoute.distanceKm) * DEAD_MILES_PER_KM;
+      const feeA = calculateDeliveryFee(1.5);
+      const feeB = calculateDeliveryFee(2.2);
+      expect(mocks.mockRpc).toHaveBeenCalledWith(
+        'join_batch',
+        expect.objectContaining({
+          p_order_a_id: ORDER_B_ID,
+          p_order_b_id: ORDER_A_ID,
+          p_stop_order: [ORDER_B_ID, ORDER_A_ID],
+          p_earning_a: feeB,
+          p_earning_b: feeA + tripDead,
+        }),
+      );
+    });
+
+    it('rewrites stop-2 distance/eta from the batched trip after joining (F9)', async () => {
+      const orderAForF9 = { ...orderARow, duration_seconds: 600 };
+      const orderBForF9 = { ...orderBRow, duration_seconds: 720 };
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAForF9, error: null })
+        .mockResolvedValueOnce({ data: orderBForF9, error: null })
+        .mockResolvedValueOnce({ data: riderRow, error: null });
+      const f9Route = { ...tripRoute, distanceKm: 3.0, durationSeconds: 1200 };
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(f9Route);
+      mocks.mockRpc.mockResolvedValueOnce({ error: null });
+      mocks.mockIn.mockResolvedValueOnce({ error: null });
+
+      await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        { duration_seconds: 1200, eta_minutes: 30 },
+        { count: 'exact' },
+      );
+    });
+  });
+
+  describe('getLostBatchAlerts', () => {
+    it('should return empty array when no held orders exist', async () => {
+      mocks.mockIs.mockReturnValueOnce(mocks.mockFrom()).mockReturnValueOnce(mocks.mockFrom()).mockResolvedValueOnce({ data: [], error: null });
+
+      const result = await getLostBatchAlerts();
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual([]);
+    });
+
+    it('should return error when session verification fails', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+
+      const result = await getLostBatchAlerts();
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Unauthorized');
+    });
+
+    it('getLostBatchAlerts excludes Rapido-booked orders', async () => {
+      const isSpy = vi.fn();
+      const promise = Object.assign(Promise.resolve({ data: [], error: null }), { is: isSpy }) as unknown as Promise<{ data: unknown; error: unknown }> & { is: typeof isSpy };
+      isSpy.mockReturnValue(promise as unknown as ReturnType<typeof isSpy>);
+      const spyChain = {
+        select: () => ({
+          in: () => ({
+            not: () => ({
+              is: isSpy,
+            }),
+          }),
+        }),
+      };
+      mocks.mockFrom.mockReturnValueOnce(spyChain as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      await getLostBatchAlerts();
+
+      expect(isSpy).toHaveBeenCalledWith('rapido_booked_at', null);
+    });
+  });
+
+  describe('getAutoCompletedOrders', () => {
+    it('getAutoCompletedOrders queries only recent marked orders', async () => {
+      mocks.mockLimit.mockResolvedValueOnce({ data: [], error: null });
+      await getAutoCompletedOrders();
+      expect(mocks.mockNot).toHaveBeenCalledWith('auto_completed_at', 'is', null);
+      expect(mocks.mockGte).toHaveBeenCalledWith('auto_completed_at', expect.any(String));
+    });
+
+    it('returns empty array on error', async () => {
+      mocks.mockLimit.mockResolvedValueOnce({ data: null, error: { message: 'db error' } } as unknown as { data: null; error: { message: string } });
+      const result = await getAutoCompletedOrders();
+      expect(result).toEqual([]);
+    });
+
+    it('returns data on success', async () => {
+      const mockData = [{ id: 'abc-123', auto_completed_at: new Date().toISOString() }];
+      mocks.mockLimit.mockResolvedValueOnce({ data: mockData, error: null });
+      const result = await getAutoCompletedOrders();
+      expect(result).toEqual(mockData);
+    });
+  });
+
+  describe('combineHeldPair', () => {
+    const ORDER_A_ID = '11111111-1111-1111-1111-111111111111';
+    const ORDER_B_ID = '22222222-2222-2222-2222-222222222222';
+    const RIDER_ID = '33333333-3333-3333-3333-333333333333';
+
+    const orderAHeld = {
+      id: ORDER_A_ID,
+      order_status: 'ready',
+      rider_id: RIDER_ID,
+      batch_id: null,
+      lat: 24.8,
+      lng: 85.02,
+      distance_km: 1.5,
+      duration_seconds: 300,
+      prep_deadline: '2099-01-01T00:00:00.000Z',
+    };
+
+    const orderBHeld = {
+      id: ORDER_B_ID,
+      order_status: 'ready',
+      rider_id: RIDER_ID,
+      batch_id: null,
+      lat: 24.806,
+      lng: 85.026,
+      distance_km: 2.2,
+      duration_seconds: 480,
+      prep_deadline: '2099-01-01T00:00:00.000Z',
+    };
+
+    const riderHeld = {
+      id: RIDER_ID,
+      name: 'Held Rider',
+      phone: '9998887777',
+      current_location: { lat: 24.79, lng: 85.01 },
+      is_online: true,
+      is_active: true,
+    };
+
+    it('should reject invalid order UUIDs or matching IDs', async () => {
+      const res1 = await combineHeldPair('invalid', ORDER_B_ID);
+      expect(res1.success).toBe(false);
+      expect(res1.error).toBe('Invalid order ID');
+
+      const res2 = await combineHeldPair(ORDER_A_ID, ORDER_A_ID);
+      expect(res2.success).toBe(false);
+      expect(res2.error).toBe('Cannot batch an order with itself');
+    });
+
+    it('should reject when orders are held by different riders', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAHeld, error: null })
+        .mockResolvedValueOnce({ data: { ...orderBHeld, rider_id: 'other-rider' }, error: null });
+
+      const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/different riders/);
+    });
+
+    it('should reject when rider is inactive', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAHeld, error: null })
+        .mockResolvedValueOnce({ data: orderBHeld, error: null })
+        .mockResolvedValueOnce({ data: { ...riderHeld, is_active: false }, error: null });
+
+      const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Rider is inactive');
+    });
+
+    it('should block when route API fails', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAHeld, error: null })
+        .mockResolvedValueOnce({ data: orderBHeld, error: null })
+        .mockResolvedValueOnce({ data: riderHeld, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(null);
+
+      const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/Route unavailable/);
+    });
+
+    it('should block when trip ETA misses promise', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAHeld, error: null })
+        .mockResolvedValueOnce({ data: orderBHeld, error: null })
+        .mockResolvedValueOnce({ data: riderHeld, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ distanceKm: 25.0, durationSeconds: 3000 });
+
+      const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/miss its promise/i);
+    });
+
+    it('should call join_batch_held_pair RPC on happy path and return success', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAHeld, error: null })
+        .mockResolvedValueOnce({ data: orderBHeld, error: null })
+        .mockResolvedValueOnce({ data: riderHeld, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ distanceKm: 2.5, durationSeconds: 600 });
+      mocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+      const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual(
+        expect.objectContaining({
+          orderAId: ORDER_A_ID,
+          orderBId: ORDER_B_ID,
+          riderId: RIDER_ID,
+          riderName: 'Held Rider',
+          tripKm: 2.5,
+        })
+      );
+      expect(mocks.mockRpc).toHaveBeenCalledWith(
+        'join_batch_held_pair',
+        expect.objectContaining({
+          p_order_a_id: ORDER_A_ID,
+          p_order_b_id: ORDER_B_ID,
+          p_rider_id: RIDER_ID,
+          p_stop_order: [ORDER_A_ID, ORDER_B_ID],
+          p_trip_km: 2.5,
+          p_batched_eta_min_stop2: 600 / 60,
+          p_solo_eta_min_stop2: 480 / 60,
+          p_promise_min_stop2: 480 / 60 + 10,
+          p_created_by: 'admin',
+        })
+      );
+    });
+
+    it('should surface RPC raise errors', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAHeld, error: null })
+        .mockResolvedValueOnce({ data: orderBHeld, error: null })
+        .mockResolvedValueOnce({ data: riderHeld, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ distanceKm: 2.5, durationSeconds: 600 });
+      mocks.mockRpc.mockResolvedValueOnce({ error: { message: 'join_batch_held_pair: order A not eligible' } });
+
+      const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('join_batch_held_pair: order A not eligible');
+    });
+
+    it('blocks the combine when the first stop is still far from ready (F8)', async () => {
+      const now = Date.now();
+      const orderAPreparing = {
+        ...orderAHeld,
+        order_status: 'preparing',
+        prep_deadline: new Date(now + 15 * 60 * 1000).toISOString(),
+        lat: 24.791,
+        lng: 85.012,
+        duration_seconds: 480,
+      };
+      const orderBReady = {
+        ...orderBHeld,
+        order_status: 'ready',
+        prep_deadline: null,
+        lat: 24.85,
+        lng: 85.07,
+        duration_seconds: 720,
+      };
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAPreparing, error: null })
+        .mockResolvedValueOnce({ data: orderBReady, error: null })
+        .mockResolvedValueOnce({ data: riderHeld, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ distanceKm: 3.0, durationSeconds: 1200 });
+      mocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+      const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Merge blocked: stop-2 would miss its promise');
+    });
+  });
+
+  describe('dispatchOrder riderless branch', () => {
+    const ORDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+
+    function makeFetchChain(order: unknown, err: unknown = null) {
+      const single = vi.fn().mockResolvedValue({ data: order, error: err });
+      const eqChain: Record<string, unknown> = { single };
+      const selectChain = { eq: vi.fn().mockReturnValue(eqChain) };
+      return { select: vi.fn().mockReturnValue(selectChain) };
+    }
+
+    function makeRiderlessUpdateChain(data: unknown, err: unknown = null) {
+      const chain: Record<string, unknown> = {};
+      chain.eq = vi.fn().mockReturnValue(chain);
+      chain.is = vi.fn().mockReturnValue(chain);
+      chain.select = vi.fn().mockResolvedValue({ data, error: err });
+      return { update: vi.fn().mockReturnValue(chain) };
+    }
+
+    it('should reject unauthenticated', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      const result = await dispatchOrder(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Unauthorized');
+    });
+
+    it('should return Order not found when fetch fails', async () => {
+      mocks.mockFrom.mockReturnValueOnce(makeFetchChain(null, { message: 'not found' }) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await dispatchOrder(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Order not found');
+    });
+
+    it('should reject when order status is not ready', async () => {
+      const order = { id: ORDER_ID, order_status: 'preparing', rider_id: null };
+      mocks.mockFrom.mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await dispatchOrder(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Can only dispatch ready orders');
+    });
+
+    it('should dispatch riderless ready order with dispatchedVia owner', async () => {
+      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null };
+      mocks.mockFrom
+        .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(makeRiderlessUpdateChain([{ id: ORDER_ID }], null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await dispatchOrder(ORDER_ID);
+      expect(result.success).toBe(true);
+      expect(result.dispatchedVia).toBe('owner');
+    });
+
+    it('should fail when guarded riderless update returns zero rows', async () => {
+      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null };
+      mocks.mockFrom
+        .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(makeRiderlessUpdateChain([], null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await dispatchOrder(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Order state changed — refresh and try again');
+    });
+  });
+
+  describe('markDeliveredByOwner', () => {
+    const ORDER_ID = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+
+    function makeFetchChain(order: unknown, err: unknown = null) {
+      const single = vi.fn().mockResolvedValue({ data: order, error: err });
+      const eqChain: Record<string, unknown> = { single };
+      const selectChain = { eq: vi.fn().mockReturnValue(eqChain) };
+      return { select: vi.fn().mockReturnValue(selectChain) };
+    }
+
+    function makeUpdateChain(data: unknown, err: unknown = null) {
+      const chain: Record<string, unknown> = {};
+      chain.eq = vi.fn().mockReturnValue(chain);
+      chain.is = vi.fn().mockReturnValue(chain);
+      chain.select = vi.fn().mockResolvedValue({ data, error: err });
+      return { update: vi.fn().mockReturnValue(chain) };
+    }
+
+    it('should reject unauthenticated', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Unauthorized');
+    });
+
+    it('should reject invalid UUID', async () => {
+      const result = await markDeliveredByOwner('bad-id');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Invalid order ID');
+    });
+
+    it('should reject when order is not out_for_delivery', async () => {
+      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null };
+      mocks.mockFrom.mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Only out-for-delivery orders can be marked delivered');
+    });
+
+    it('should reject rider-assigned order with RIDER_SETTLES', async () => {
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: 'rider-123' };
+      mocks.mockFrom.mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Rider completes delivery — use the rider app');
+      expect(result.code).toBe('RIDER_SETTLES');
+    });
+
+    it('should update on happy path', async () => {
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null };
+      mocks.mockFrom
+        .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(makeUpdateChain([{ id: ORDER_ID }], null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(true);
+    });
+
+    it('should fail when guarded update returns zero rows', async () => {
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null };
+      mocks.mockFrom
+        .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(makeUpdateChain([], null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Order state changed — refresh');
+    });
+
+    it('should surface DB update error', async () => {
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null };
+      mocks.mockFrom
+        .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(makeUpdateChain(null, { message: 'DB down' }) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('DB down');
+    });
+
+    it('should return Order not found when fetch fails', async () => {
+      mocks.mockFrom.mockReturnValueOnce(makeFetchChain(null, { message: 'not found' }) as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Order not found');
+    });
+  });
+
+  // --- Rapido isolation tests (migrated from src/app/actions/ownerActions.test.ts) ---
+
+  function buildRapidoChain(overrides: Record<string, unknown> = {}) {
+    const chain: Record<string, unknown> = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: null }),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+      ...overrides,
+    };
+    Object.keys(chain).forEach((k) => {
+      if (typeof chain[k] === 'function' && k !== 'single' && k !== 'maybeSingle') {
+        (chain[k] as ReturnType<typeof vi.fn>).mockReturnValue(chain);
+      }
+    });
+    return chain;
+  }
+
+  describe('bookForRapido', () => {
+    it('returns error for invalid UUID', async () => {
+      const result = await bookForRapido('not-a-uuid');
+      expect(result).toMatchObject({ success: false, error: 'Invalid order ID' });
+    });
+
+    it('returns error when order not found', async () => {
+      const chain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'not found' } }),
+      });
+      mocks.mockFrom.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await bookForRapido('00000000-0000-0000-0000-000000000001');
+      expect(result).toMatchObject({ success: false, error: 'Order not found' });
+    });
+
+    it('returns error when order has a rider already', async () => {
+      const chain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', rider_id: 'some-rider', order_status: 'ready', rapido_booked_at: null },
+          error: null,
+        }),
+      });
+      mocks.mockFrom.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await bookForRapido('00000000-0000-0000-0000-000000000001');
+      expect(result).toMatchObject({ success: false, error: 'Cannot book for Rapido: order already has a rider assigned' });
+    });
+
+    it('returns error when order status is not preparing or ready', async () => {
+      const chain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', rider_id: null, order_status: 'confirmed', rapido_booked_at: null },
+          error: null,
+        }),
+      });
+      mocks.mockFrom.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await bookForRapido('00000000-0000-0000-0000-000000000001');
+      expect(result).toMatchObject({ success: false, error: 'Can only book Rapido for orders in preparing or ready state' });
+    });
+
+    it('sets rapido_booked_at on a valid preparing order', async () => {
+      const selectChain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', rider_id: null, order_status: 'preparing', rapido_booked_at: null },
+          error: null,
+        }),
+      });
+      const updateChain = buildRapidoChain({
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', rapido_booked_at: '2026-09-21T17:00:00Z' },
+          error: null,
+        }),
+      });
+      mocks.mockFrom
+        .mockReturnValueOnce(selectChain as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(updateChain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await bookForRapido('00000000-0000-0000-0000-000000000001');
+      expect(result.success).toBe(true);
+    });
+
+    it('returns error when already booked for Rapido', async () => {
+      const chain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', rider_id: null, order_status: 'ready', rapido_booked_at: '2026-09-21T16:00:00Z' },
+          error: null,
+        }),
+      });
+      mocks.mockFrom.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await bookForRapido('00000000-0000-0000-0000-000000000001');
+      expect(result).toMatchObject({ success: false, error: 'Order is already booked for Rapido' });
+    });
+
+    it('returns error when admin session is invalid', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' } as never);
+      const result = await bookForRapido('00000000-0000-0000-0000-000000000001');
+      expect(result).toMatchObject({ success: false, error: 'Unauthorized' });
+    });
+  });
+
+  describe('unbookRapido', () => {
+    it('returns error for invalid UUID', async () => {
+      const result = await unbookRapido('bad');
+      expect(result).toMatchObject({ success: false, error: 'Invalid order ID' });
+    });
+
+    it('blocks unbook after out_for_delivery', async () => {
+      const chain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', order_status: 'out_for_delivery', rapido_booked_at: '2026-09-21T16:00:00Z' },
+          error: null,
+        }),
+      });
+      mocks.mockFrom.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await unbookRapido('00000000-0000-0000-0000-000000000001');
+      expect(result).toMatchObject({ success: false, error: 'Cannot unbook: order is already dispatched' });
+    });
+
+    it('clears rapido_booked_at on a valid order', async () => {
+      const selectChain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', order_status: 'ready', rapido_booked_at: '2026-09-21T16:00:00Z' },
+          error: null,
+        }),
+      });
+      const updateChain = buildRapidoChain({
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', rapido_booked_at: null },
+          error: null,
+        }),
+      });
+      mocks.mockFrom
+        .mockReturnValueOnce(selectChain as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(updateChain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await unbookRapido('00000000-0000-0000-0000-000000000001');
+      expect(result.success).toBe(true);
+    });
+
+    it('returns error for delivered status', async () => {
+      const chain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({
+          data: { id: '00000000-0000-0000-0000-000000000001', order_status: 'delivered', rapido_booked_at: '2026-09-21T16:00:00Z' },
+          error: null,
+        }),
+      });
+      mocks.mockFrom.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await unbookRapido('00000000-0000-0000-0000-000000000001');
+      expect(result).toMatchObject({ success: false, error: 'Cannot unbook: order is already dispatched' });
+    });
+
+    it('returns error when order not found', async () => {
+      const chain = buildRapidoChain({
+        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'not found' } }),
+      });
+      mocks.mockFrom.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await unbookRapido('00000000-0000-0000-0000-000000000001');
+      expect(result).toMatchObject({ success: false, error: 'Order not found' });
+    });
+  });
+
+  describe('initiateRefund ambiguous failures (F21)', () => {
+    const ORDER_ID = '11111111-2222-3333-4444-555555555555';
+    const orderRow = { id: ORDER_ID, payment_status: 'paid', razorpay_payment_id: 'pay_1' };
+
+    function orderFetchChain(data: unknown, error: unknown = null) {
+      return {
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            single: vi.fn().mockResolvedValue({ data, error }),
+          }),
+        }),
+      };
+    }
+
+    function claimChain(data: unknown, error: unknown = null) {
+      return {
+        update: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            in: vi.fn().mockReturnValue({
+              select: vi.fn().mockReturnValue({
+                single: vi.fn().mockResolvedValue({ data, error }),
+              }),
+            }),
+          }),
+        }),
+      };
+    }
+
+    function refundedUpdateChain() {
+      const updateSpy = vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          in: vi.fn().mockResolvedValue({ error: null, count: 1 }),
+        }),
+      });
+      return { update: updateSpy, spy: updateSpy };
+    }
+
+    function requiresRefundUpdateChain() {
+      const updateSpy = vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          in: vi.fn().mockResolvedValue({ error: null, count: 1 }),
+        }),
+      });
+      return { update: updateSpy, spy: updateSpy };
+    }
+
+    it('verifies via provider fetch when refund() throws after acceptance; marks refunded', async () => {
+      const orderFetch = orderFetchChain(orderRow, null);
+      const claim = claimChain({ id: ORDER_ID }, null);
+      const verification = refundedUpdateChain();
+
+      mocks.mockFrom
+        .mockReturnValueOnce(orderFetch as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(claim as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(verification as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      // first fetch = capturedAmount, second fetch = verification
+      razorpayMocks.payments.fetch
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 0 })
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 40000 });
+      razorpayMocks.payments.refund.mockRejectedValueOnce(new Error('timeout'));
+
+      const result = await initiateRefund(ORDER_ID);
+
+      expect(result.success).toBe(true);
+      expect(verification.spy).toHaveBeenCalledWith({ payment_status: 'refunded' }, { count: 'exact' });
+      // and never back to 'paid':
+      const allUpdates = [claim.update, verification.spy] as unknown as ReturnType<typeof vi.fn>[];
+      const paidCalls = allUpdates.some(fn => {
+        const calls = (fn as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+        return calls.some(c => JSON.stringify(c).includes('"paid"'));
+      });
+      // direct check: no update with paid in this flow
+      expect(paidCalls).toBe(false);
+      // explicit global check via mocks.mockUpdate if used elsewhere should not have paid
+      // but our chain spies already prove it; also check verification spy not paid
+      expect(verification.spy).not.toHaveBeenCalledWith({ payment_status: 'paid' } as unknown as never);
+    });
+
+    it('moves claim to requires_refund when provider confirms no refund landed', async () => {
+      const orderFetch = orderFetchChain(orderRow, null);
+      const claim = claimChain({ id: ORDER_ID }, null);
+      const verification = requiresRefundUpdateChain();
+
+      mocks.mockFrom
+        .mockReturnValueOnce(orderFetch as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(claim as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(verification as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      razorpayMocks.payments.fetch
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 0 })
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 0 });
+      razorpayMocks.payments.refund.mockRejectedValueOnce(new Error('timeout'));
+
+      const result = await initiateRefund(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(verification.spy).toHaveBeenCalledWith({ payment_status: 'requires_refund' }, { count: 'exact' });
+      expect(verification.spy).not.toHaveBeenCalledWith({ payment_status: 'paid' } as unknown as never);
+    });
+
+    it('keeps refund_processing when even the verification fetch fails', async () => {
+      const orderFetch = orderFetchChain(orderRow, null);
+      const claim = claimChain({ id: ORDER_ID }, null);
+
+      mocks.mockFrom
+        .mockReturnValueOnce(orderFetch as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(claim as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      razorpayMocks.payments.fetch
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 0 })
+        .mockRejectedValueOnce(new Error('fetch down'));
+      razorpayMocks.payments.refund.mockRejectedValueOnce(new Error('timeout'));
+
+      const result = await initiateRefund(ORDER_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Refund status unclear — recovery sweep will retry');
+      // no third from call should have happened with paid
+      expect(mocks.mockFrom).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('runRefundRecovery write verification (F24)', () => {
+    it('does not count recovered/failed updates toward success counters and reports failed', async () => {
+      // arrange: one refund_processing order with no payment_id whose 'paid' revert write resolves { error: { message: 'row gone' }, count: 0 }
+      const stuckOrder = { id: 'order-no-pay', razorpay_payment_id: null, total_amount: 500 };
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => Promise.resolve({ data: [stuckOrder], error: null }),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce({
+          update: mocks.mockUpdate.mockReturnValueOnce({
+            eq: () => Promise.resolve({ error: { message: 'row gone' }, count: 0 }),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [], error: null }) }),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const result = await runRefundRecovery();
+      expect(result.failed).toBe(1);
+      expect(result.reverted).toBe(0);
+      expect(result.success).toBe(true);
+    });
+
+    it('returns success:false when the stale requires_refund select errors', async () => {
+      // arrange: first select OK with empty array; stale select resolves { error: { message: 'read failed' } }
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => Promise.resolve({ data: [], error: null }),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: null, error: { message: 'read failed' } }) }),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const result = await runRefundRecovery();
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('read failed');
     });
   });
 });

@@ -47,7 +47,7 @@ describe('cron recover-refunds (HUNT-015a)', () => {
     expect(body.autoRefunded).toBe(1);
   });
 
-  it('returns 500 when the sweep fails with an unexpected error', async () => {
+  it('returns 500 when the sweep fails', async () => {
     mocks.runRefundRecovery.mockResolvedValue({ success: false, error: 'boom' });
     const res = await GET(req('cron_test_secret'));
     expect(res.status).toBe(500);

@@ -157,9 +157,15 @@ test.beforeAll(async () => {
     // Case 1: same rider, same direction (NE of store)
     seedOrderDef('M1A', riders.r1.id, 24.807, 85.022, DIST_A, SOLO_A),
     seedOrderDef('M1B', riders.r1.id, 24.811, 85.026, DIST_B, SOLO_B),
-    // Case 2/4: same rider, OPPOSITE directions (NE vs S)
-    seedOrderDef('M2A', riders.r2.id, 24.806, 85.021, DIST_A, SOLO_A),
-    seedOrderDef('M2C', riders.r2.id, 24.787, 85.008, DIST_B, SOLO_B),
+    // Case 2/4: same rider, OPPOSITE directions (N vs S through the resto).
+    // Delay gate (not prep_deadline — ready orders have prepRem=0 and the
+    // buffer check ignores prep): batched stop-2 ETA must stay within
+    // solo+10 min. Original far SW stop made batched 21.9 vs solo 8.4 (cap
+    // 18.4) and was correctly rejected; these ~0.5 km opposite stops keep
+    // the 180° geometry the old angular gate blocked while passing on time
+    // (batched ~9.1 vs solo ~2.7).
+    seedOrderDef('M2A', riders.r2.id, 24.802, 85.01, DIST_A, SOLO_A),
+    seedOrderDef('M2C', riders.r2.id, 24.793, 85.01, DIST_B, SOLO_B),
     // Case 3: same direction, DIFFERENT riders
     seedOrderDef('M3A', riders.r3a.id, 24.804, 85.019, DIST_A, SOLO_A),
     seedOrderDef('M3B', riders.r3b.id, 24.81, 85.025, DIST_B, SOLO_B),
@@ -248,21 +254,19 @@ test.describe.serial('Post-hoc merge E2E', () => {
     const figures = (await card.first().innerText()) || '';
     const soloMatch = figures.match(/Solo ₹(\d+)\+₹(\d+) → Trip ₹(\d+)/);
     const saveMatch = figures.match(/saves ₹(\d+)/);
-    const dirMatch = figures.match(/same direction \(([\d.]+)°\)/);
+    // Angular gating was removed by 79e0ebb (route-based batching) — no
+    // direction figure is rendered anymore.
     expect(soloMatch).not.toBeNull();
     expect(saveMatch).not.toBeNull();
-    expect(dirMatch).not.toBeNull();
     const [, soloA, soloB, trip] = soloMatch!.map(Number);
     tripTotal = trip;
     tripSaving = Number(saveMatch![1]);
-    const angular = Number(dirMatch![1]);
     // Independently-known solo legs from pricing slabs (spec, not app code).
     expect(soloA).toBe(SOLO_A);
     expect(soloB).toBe(SOLO_B);
     // Disclosure is self-consistent: trip + saving == solo total, saving real.
     expect(tripTotal + tripSaving).toBe(SOLO_TOTAL);
     expect(tripTotal).toBeLessThan(SOLO_TOTAL);
-    expect(angular).toBeLessThanOrEqual(90);
 
     await assertNoDoubleHash(page);
 
@@ -365,9 +369,11 @@ test.describe.serial('Post-hoc merge E2E', () => {
       });
       await ownerPage(page, `${TAG}_M1`);
       const stopCard = page.locator('.glass-card', { hasText: `${TAG}_M1A` });
+      // Unified card buttons (3259238): the ready-state dispatch button is
+      // labelled "Out for Delivery" now, not "Dispatch Rider".
       await stopCard
         .first()
-        .locator('button:has-text("Dispatch Rider")')
+        .locator('button:has-text("Out for Delivery")')
         .click();
       await page.waitForTimeout(3000);
       expect(ownerDialogs).toEqual([]);
@@ -394,21 +400,29 @@ test.describe.serial('Post-hoc merge E2E', () => {
       const tripText = (await riderPage.locator('body').innerText()) || '';
       expect(tripText).not.toContain('##');
       // Per-stop delivery actions, not a single shared button.
-      await expect(riderPage.getByText('Delivered')).toHaveCount(2);
+      await expect(
+        riderPage.getByRole('button', { name: 'Delivered', exact: true }),
+      ).toHaveCount(2);
 
-      // Deliver both stops through the confirmation modal.
-      // Stop 1:
-      await riderPage.getByText('Delivered').first().click();
-      await riderPage.locator('button:has-text("Yes, Delivered")').click();
-      await expect(riderPage.locator('[role="dialog"]')).toHaveCount(0, { timeout: 15000 });
-      await expect(riderPage.getByText('Delivered')).toHaveCount(1, { timeout: 15000 });
-
-      // Stop 2:
-      await riderPage.getByText('Delivered').first().click();
-      await riderPage.locator('button:has-text("Yes, Delivered")').click();
-      await expect(riderPage.locator('[role="dialog"]')).toHaveCount(0, { timeout: 15000 });
-      await expect(riderPage.getByText('Delivered')).toHaveCount(0, { timeout: 15000 });
-
+      // Deliver both stops through the confirmation modal, one at a time,
+      // verifying each persisted before the next. A fixed sleep races the 5s
+      // list poll and the slow server action on this machine (observed: one
+      // stop left out_for_delivery).
+      const deliveredCount = async () =>
+        (
+          await supabase
+            .from('orders')
+            .select('id')
+            .in('id', [orderIds.M1A, orderIds.M1B])
+            .eq('order_status', 'delivered')
+        ).data?.length ?? 0;
+      for (let i = 1; i <= 2; i++) {
+        const deliverBtn = riderPage.getByRole('button', { name: 'Delivered', exact: true });
+        await expect(deliverBtn.first()).toBeVisible({ timeout: 30000 });
+        await deliverBtn.first().click();
+        await riderPage.locator('button:has-text("Yes, Delivered")').click();
+        await expect.poll(deliveredCount, { timeout: 30000 }).toBe(i);
+      }
       await riderPage.reload();
       await expect(riderPage.locator('text=Batch Trip · 2 stops')).toHaveCount(0, {
         timeout: 30000,
@@ -464,24 +478,28 @@ test.describe.serial('Post-hoc merge E2E', () => {
     expect.soft(settleDialogQuote).toContain(String(settlement!.total_amount));
   });
 
-  test('Case 2: opposite-direction pair shows NO merge banner', async ({ page }) => {
+  test('Case 2: opposite-side pair now mergeable under route rule (angular gate removed)', async ({
+    page,
+  }) => {
     test.setTimeout(90000);
+    // 79e0ebb removed the angular/detour gates; 2026-09-23 swapped the
+    // distance gate for the delay gate. This 180° pair must still disclose
+    // a merge because its batched stop-2 ETA stays within solo+10 min
+    // (fixture coords chosen for that — see seedOrderDef comment).
     await ownerPage(page, `${TAG}_M2`);
-    // Wait past at least two alert polls so absence is meaningful.
-    await page.waitForTimeout(12000);
-    // Scoped per-card: the dashboard's 5s poll overwrites the ?q= filter with
-    // the full live list (pre-existing app bug), so global counts would catch
-    // unrelated live-data banners. Both solos still render independently.
-    for (const key of [`${TAG}_M2A`, `${TAG}_M2C`]) {
-      const card = page.locator('.glass-card', { hasText: key });
-      await expect(card.first()).toBeVisible();
-      await expect(
-        card.first().locator('text=Both stops already with'),
-      ).toHaveCount(0);
-      await expect(
-        card.first().locator('button:has-text("Merge into 1 trip")'),
-      ).toHaveCount(0);
-    }
+    const card = page.locator('.glass-card', { hasText: `${TAG}_M2A` });
+    await expect(card.first()).toBeVisible();
+    await expect(card.first().locator('text=Both stops already with')).toBeVisible({
+      timeout: 40000,
+    });
+    const figures = (await card.first().innerText()) || '';
+    const soloMatch = figures.match(/Solo ₹(\d+)\+₹(\d+) → Trip ₹(\d+)/);
+    const saveMatch = figures.match(/saves ₹(\d+)/);
+    expect(soloMatch).not.toBeNull();
+    expect(saveMatch).not.toBeNull();
+    expect(Number(soloMatch![1])).toBe(SOLO_A);
+    expect(Number(soloMatch![2])).toBe(SOLO_B);
+    expect(Number(soloMatch![3]) + Number(saveMatch![1])).toBe(SOLO_TOTAL);
     await assertNoDoubleHash(page);
   });
 
@@ -505,7 +523,8 @@ test.describe.serial('Post-hoc merge E2E', () => {
     await assertNoDoubleHash(page);
   });
 
-  test('Case 4: direct RPC merge of an opposite-direction pair is rejected', async () => {
+  test('Case 4: direct RPC merge violating the delay rule is rejected, no partial state', async () => {
+    // 20260923000000 replaced the distance rule with the delay rule.
     const { error } = await supabase.rpc('join_batch_held_pair', {
       p_batch_id: crypto.randomUUID(),
       p_order_a_id: orderIds.M2C,
@@ -515,12 +534,15 @@ test.describe.serial('Post-hoc merge E2E', () => {
       p_stop_order: [orderIds.M2C, orderIds.M2A],
       p_earning_a: SOLO_A,
       p_earning_b: SOLO_B,
-      p_trip_km: 5.0,
+      p_trip_km: DIST_A + DIST_B,
+      p_batched_eta_min_stop2: 9999,
+      p_solo_eta_min_stop2: 10,
+      p_promise_min_stop2: 20,
       p_trip_dead_miles: 10,
       p_created_by: 'e2e-negative',
     });
     expect(error).not.toBeNull();
-    expect(error!.message).toMatch(/direction mismatch/i);
+    expect(error!.message).toMatch(/batch_delay_rule_failed/);
     // No partial state: both orders still solo + unbatched.
     const { data: untouched } = await supabase
       .from('orders')

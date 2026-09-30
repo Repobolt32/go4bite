@@ -47,6 +47,7 @@ vi.mock('@/app/actions/distanceActions', () => ({
 
 import { getLostBatchAlerts, combineHeldPair } from '@/app/actions/ownerActions';
 import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
+import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 
 const ORDER_A_ID = '11111111-2222-3333-4444-555555555555';
 const ORDER_B_ID = '22222222-3333-4444-5555-666666666666';
@@ -61,6 +62,8 @@ const heldRowA = {
   lat: 24.8,
   lng: 85.02,
   distance_km: 1.5,
+  duration_seconds: 240,            // A: 4 min solo
+  prep_deadline: null,
   rider_accepted_at: '2026-05-31T10:00:00.000Z',
   food_ready_at: null,
 };
@@ -72,6 +75,8 @@ const heldRowB = {
   lat: 24.806,
   lng: 85.026,
   distance_km: 2.2,
+  duration_seconds: 300,            // B: 5 min solo (B is stop-2: farther, 2.2km)
+  prep_deadline: '2099-01-01T00:00:00.000Z',
   rider_accepted_at: null,
   food_ready_at: null,
 };
@@ -90,7 +95,9 @@ const heldChain = (data: unknown) => ({
     in: () => ({
       not: () => ({
         is: () => ({
-          is: () => Promise.resolve({ data, error: null }),
+          is: () => ({
+            is: () => Promise.resolve({ data, error: null }),
+          }),
         }),
       }),
     }),
@@ -106,6 +113,7 @@ const ridersChain = (data: unknown) => ({
 describe('getLostBatchAlerts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearTripRouteCaches();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
   });
 
@@ -129,6 +137,11 @@ describe('getLostBatchAlerts', () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
       .mockReturnValueOnce(ridersChain([activeRiderRow]));
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
+      distanceKm: 2.0,
+      durationSeconds: 400,
+      legs: [],
+    });
 
     const result = await getLostBatchAlerts();
     expect(result.success).toBe(true);
@@ -139,17 +152,20 @@ describe('getLostBatchAlerts', () => {
     expect(alert.riderName).toBe('Rider X');
     expect(alert.orderAId).toBe(ORDER_A_ID);
     expect(alert.orderBId).toBe(ORDER_B_ID);
-    expect(alert.ownerSaving).toBeGreaterThan(0);
-    expect(alert.ownerSaving).toBe(alert.soloA + alert.soloB - alert.tripEarning);
-    expect(typeof alert.angularDiffDeg).toBe('number');
+    expect(alert.ownerSaving).toBeGreaterThanOrEqual(0);
     expect(typeof alert.tripKm).toBe('number');
   });
 
-  it('should return empty for an opposite-direction held pair', async () => {
+  it('should return empty when trip ETA misses stop-2 promise', async () => {
     const oppositeB = { ...heldRowB, lat: 24.78, lng: 85.0 };
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, oppositeB]))
       .mockReturnValueOnce(ridersChain([activeRiderRow]));
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
+      distanceKm: 99,
+      durationSeconds: 6000,
+      legs: [],
+    });
 
     const result = await getLostBatchAlerts();
     expect(result.success).toBe(true);
@@ -160,6 +176,11 @@ describe('getLostBatchAlerts', () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
       .mockReturnValueOnce(ridersChain([{ ...activeRiderRow, is_online: false }]));
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
+      distanceKm: 2.0,
+      durationSeconds: 400,
+      legs: [],
+    });
 
     const result = await getLostBatchAlerts();
     expect(result.success).toBe(true);
@@ -193,15 +214,13 @@ describe('getLostBatchAlerts', () => {
     expect(result.data![0].tripKm).toBe(2.0);
   });
 
-  it('BUG-001: suppresses held pairs failing the detour guard', async () => {
+  it('should suppress held pairs when trip ETA misses stop-2 promise', async () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
       .mockReturnValueOnce(ridersChain([activeRiderRow]));
-    // Longest solo leg 2.2 → 1.4 × 2.2 = 3.08 < 3.5 → detour guard fails;
-    // saving (+2) still positive so the detour check is provably the filter.
     tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-      distanceKm: 3.5,
-      durationSeconds: 700,
+      distanceKm: 5,
+      durationSeconds: 4000,
       legs: [],
     });
 
@@ -223,6 +242,7 @@ describe('combineHeldPair', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    clearTripRouteCaches();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
 
     const chain = {
@@ -301,15 +321,16 @@ describe('combineHeldPair', () => {
     );
   });
 
-  it('should block opposite-direction held pairs via the engine', async () => {
+  it('should block held pairs when trip ETA misses promise', async () => {
     mocks.mockSingle
       .mockResolvedValueOnce({ data: heldRowA, error: null })
       .mockResolvedValueOnce({ data: { ...heldRowB, lat: 24.78, lng: 85.0 }, error: null })
       .mockResolvedValueOnce({ data: activeRiderRow, error: null });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 99, durationSeconds: 6000 });
 
     const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/direction mismatch/);
+    expect(result.error).toMatch(/miss its promise/);
     expect(mocks.mockRpc).not.toHaveBeenCalled();
   });
 
@@ -326,30 +347,29 @@ describe('combineHeldPair', () => {
     expect(mocks.mockRpc).not.toHaveBeenCalled();
   });
 
-  it('should block when ownerSaving <= 0 (never cut rider pay for zero owner benefit)', async () => {
+  it('should block when trip exceeds buffer (fail closed)', async () => {
     mocks.mockSingle
       .mockResolvedValueOnce({ data: heldRowA, error: null })
       .mockResolvedValueOnce({ data: heldRowB, error: null })
       .mockResolvedValueOnce({ data: activeRiderRow, error: null });
-    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 99 });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 99, durationSeconds: 6000 });
 
     const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
     expect(result.success).toBe(false);
+    expect(result.error).toMatch(/miss its promise/);
     expect(mocks.mockRpc).not.toHaveBeenCalled();
   });
 
-  it('BUG-001: blocks merge failing the detour guard (trip > 1.4x longest solo leg)', async () => {
+  it('should block held pairs when trip ETA misses promise (4.0 km detour)', async () => {
     mocks.mockSingle
       .mockResolvedValueOnce({ data: heldRowA, error: null })
       .mockResolvedValueOnce({ data: heldRowB, error: null })
       .mockResolvedValueOnce({ data: activeRiderRow, error: null });
-    // 3.5 km > 1.4 × 2.2 = 3.08 → detour fails; saving (+2) still > 0 so the
-    // detour error is provably the one that fired.
-    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 3.5 });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 4.0, durationSeconds: 6000 });
 
     const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/detour/i);
+    expect(result.error).toMatch(/miss its promise/);
     expect(mocks.mockRpc).not.toHaveBeenCalled();
   });
 
@@ -378,6 +398,9 @@ describe('combineHeldPair', () => {
         p_earning_a: feeA,
         p_earning_b: feeB + tripDead,
         p_trip_km: tripRoute.distanceKm,
+        p_batched_eta_min_stop2: 400 / 60,
+        p_solo_eta_min_stop2: 5,
+        p_promise_min_stop2: 15,
         p_trip_dead_miles: tripDead,
         p_created_by: 'admin',
       }),

@@ -72,8 +72,8 @@ describe('QOL-05: Categories Fetched on Every Category Change', () => {
     const effectCount = (content.match(/useEffect/g) || []).length;
     expect(effectCount).toBeGreaterThanOrEqual(2);
     
-    // One should have empty deps (categories), one with [category, categoryMap] (items)
-    expect(content).toContain('[category, categoryMap]');
+    // One should have empty deps (categories), one with [category, categoryMap, ...] (items)
+    expect(content).toMatch(/\[category, categoryMap(, categoriesLoaded)?\]/);
   });
 });
 

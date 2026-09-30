@@ -665,8 +665,54 @@ describe('razorpay webhook', () => {
     );
     expect(res.status).toBe(200);
     expect(mockUpdate).toHaveBeenCalledWith(
-      { payment_status: 'requires_refund', razorpay_payment_id: 'pay_x' }
+      { payment_status: 'requires_refund', razorpay_payment_id: 'pay_x' },
+      { count: 'exact' }
     );
+  });
+
+  it('returns 500 and retries when the mismatch flag update errors (F20)', async () => {
+    mocks.mockValidateWebhookSignature.mockReturnValue(true);
+    mocks.mockPaymentsFetch.mockResolvedValueOnce({ id: 'pay_x', status: 'captured', amount: 40000 });
+    const mockSingle = vi.fn().mockResolvedValue({ data: { id: 'order-1', payment_status: 'pending', order_status: 'created', total_amount: 450 }, error: null });
+    const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });
+    const mockSelect = vi.fn().mockReturnValue({ eq: mockEqSelect });
+    const mockIn = vi.fn().mockResolvedValue({ error: { message: 'db down' }, count: 0 });
+    const mockEq = vi.fn().mockReturnValue({ in: mockIn });
+    const mockUpdate = vi.fn().mockReturnValue(
+      Object.assign({ eq: mockEq }, { count: undefined })
+    );
+    mocks.mockFrom.mockReturnValueOnce({ select: mockSelect }).mockReturnValueOnce({ update: mockUpdate });
+
+    const res = await POST(
+      createRequest(
+        { event: 'payment.captured', payload: { payment: { entity: { id: 'pay_x', order_id: 'rzp_x' } } } },
+        'valid-sig'
+      )
+    );
+
+    expect(res.status).toBe(500);
+  });
+
+  it('returns 500 when the mismatch flag update matches 0 rows (F20)', async () => {
+    mocks.mockValidateWebhookSignature.mockReturnValue(true);
+    mocks.mockPaymentsFetch.mockResolvedValueOnce({ id: 'pay_x', status: 'captured', amount: 40000 });
+    const mockSingle = vi.fn().mockResolvedValue({ data: { id: 'order-1', payment_status: 'pending', order_status: 'created', total_amount: 450 }, error: null });
+    const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });
+    const mockSelect = vi.fn().mockReturnValue({ eq: mockEqSelect });
+    const mockIn = vi.fn().mockResolvedValue({ error: null, count: 0 });
+    const mockEq = vi.fn().mockReturnValue({ in: mockIn });
+    const mockUpdate = vi.fn().mockReturnValue(
+      Object.assign({ eq: mockEq }, { count: undefined })
+    );
+    mocks.mockFrom.mockReturnValueOnce({ select: mockSelect }).mockReturnValueOnce({ update: mockUpdate });
+
+    const res = await POST(
+      createRequest(
+        { event: 'payment.captured', payload: { payment: { entity: { id: 'pay_x', order_id: 'rzp_x' } } } },
+        'valid-sig'
+      )
+    );
+    expect(res.status).toBe(500);
   });
 
   const refundLookup = (orderData: { id: string; payment_status: string } | null) => {

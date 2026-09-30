@@ -1,0 +1,267 @@
+import React from 'react';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('framer-motion', () => ({
+  motion: {
+    div: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
+  },
+  AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+vi.mock('@/app/actions/ownerActions', () => ({
+  getRiderInfoById: vi.fn().mockResolvedValue(null),
+}));
+
+import OrderCard from '@/components/owner/OrderCard';
+import { toOrderRecord, type OrderRow } from '@/types/orders';
+
+function createMockOrderRow(overrides: Partial<OrderRow> = {}): OrderRow {
+  return {
+    id: '11111111-2222-3333-4444-555555555555',
+    friendly_id: '#GR-1001',
+    customer_name: 'Jane Doe',
+    customer_phone: '9876543210',
+    delivery_address: '123 MG Road, Bengaluru',
+    order_status: 'ready',
+    payment_status: 'pending',
+    payment_method: 'cod',
+    total_amount: 450,
+    items: [{ name: 'Masala Dosa', quantity: 2, price: 225 }],
+    created_at: '2026-09-20T00:00:00Z',
+    updated_at: '2026-09-20T00:00:00Z',
+    batch_id: null,
+    delivery_coordinates: null,
+    distance_km: 2.5,
+    duration_seconds: null,
+    eta_last_updated: null,
+    eta_minutes: null,
+    lat: 12.9716,
+    lng: 77.5946,
+    latest_lat: null,
+    latest_lng: null,
+    last_location_timestamp: null,
+    razorpay_order_id: null,
+    razorpay_payment_id: null,
+    rider_id: null,
+    rider_phone: null,
+    rider_accepted_at: null,
+    rider_earning: null,
+    rider_started_at: null,
+    tracking_url: null,
+    delivered_at: null,
+    accepted_at: null,
+    prep_deadline: null,
+    food_ready_at: null,
+    ...overrides,
+  } as unknown as OrderRow;
+}
+
+const baseHandlers = {
+  onAccept: vi.fn(),
+  onFoodReady: vi.fn(),
+  onDispatch: vi.fn(),
+};
+
+describe('OrderCard unified action buttons [Gap1 rev.]', () => {
+  it('ready + unassigned shows Out for Delivery and fires onDispatch', () => {
+    const onDispatch = vi.fn();
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'ready', rider_id: null }));
+
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={baseHandlers.onAccept}
+        onFoodReady={baseHandlers.onFoodReady}
+        onDispatch={onDispatch}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+
+    const btn = screen.getByRole('button', { name: /Out for Delivery/i });
+    expect(btn).toBeInTheDocument();
+    expect(btn).not.toBeDisabled();
+
+    fireEvent.click(btn);
+    expect(onDispatch).toHaveBeenCalledWith(order.id);
+    expect(onDispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ready + assigned shows the same Out for Delivery button (unified cards)', () => {
+    const onDispatch = vi.fn();
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'ready', rider_id: 'rider-uuid-1234' })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={baseHandlers.onAccept}
+        onFoodReady={baseHandlers.onFoodReady}
+        onDispatch={onDispatch}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Out for Delivery/i })).toBeInTheDocument();
+  });
+
+  it('out_for_delivery + unassigned shows enabled Delivered and fires onMarkDelivered', () => {
+    const onMarkDelivered = vi.fn();
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'out_for_delivery', rider_id: null })
+    );
+
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={baseHandlers.onAccept}
+        onFoodReady={baseHandlers.onFoodReady}
+        onDispatch={baseHandlers.onDispatch}
+        onMarkDelivered={onMarkDelivered}
+      />
+    );
+
+    const btn = screen.getByRole('button', { name: /Delivered/i });
+    expect(btn).toBeInTheDocument();
+    expect(btn).not.toBeDisabled();
+
+    fireEvent.click(btn);
+    expect(onMarkDelivered).toHaveBeenCalledWith(order.id);
+  });
+
+  it('out_for_delivery + rider shows disabled Delivered (RIDER_SETTLES)', () => {
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'out_for_delivery', rider_id: 'rider-uuid-1234' })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={baseHandlers.onAccept}
+        onFoodReady={baseHandlers.onFoodReady}
+        onDispatch={baseHandlers.onDispatch}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Delivered/i })).toBeDisabled();
+   expect(screen.getByTitle('Rider completes delivery')).toBeInTheDocument();
+  });
+
+  it('out_for_delivery Delivered is disabled when updating', () => {
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'out_for_delivery', rider_id: null })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={true}
+        onAccept={baseHandlers.onAccept}
+        onFoodReady={baseHandlers.onFoodReady}
+        onDispatch={baseHandlers.onDispatch}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Delivered/i })).toBeDisabled();
+  });
+
+  it('Rapido icon is visible on EVERY card regardless of status or rider', () => {
+    for (const status of ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled'] as const) {
+      const order = toOrderRecord(
+        createMockOrderRow({ order_status: status, rider_id: 'rider-uuid-1234' })
+      );
+      const { unmount } = render(
+        <OrderCard
+          order={order}
+          updating={false}
+          {...baseHandlers}
+          onMarkDelivered={vi.fn()}
+        />
+      );
+      expect(screen.getByRole('button', { name: /Open Rapido WhatsApp tools/i })).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('Rapido icon toggles the WhatsApp panel open and closed', () => {
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'ready', rider_id: null }));
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Open Rapido WhatsApp tools/i }));
+    expect(screen.getByText(/Rapido WhatsApp tools/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Msg Customer/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Get Address/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Close Rapido tools/i }));
+    expect(screen.queryByText(/Rapido WhatsApp tools/i)).not.toBeInTheDocument();
+  });
+
+  it('shows Book Rapido button for preparing/ready unassigned order and calls onBookRapido', () => {
+    const onBookRapido = vi.fn();
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'ready', rider_id: null, rapido_booked_at: null })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onBookRapido={onBookRapido}
+      />
+    );
+    const btn = screen.getByRole('button', { name: /Book Rapido/i });
+    expect(btn).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(onBookRapido).toHaveBeenCalledWith(order.id);
+  });
+
+  it('shows Booked for Rapido badge and Unbook button when booked, and calls onUnbookRapido', () => {
+    const onUnbookRapido = vi.fn();
+    const order = toOrderRecord(
+      createMockOrderRow({
+        order_status: 'ready',
+        rider_id: null,
+        rapido_booked_at: '2026-09-21T18:00:00Z',
+      })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onUnbookRapido={onUnbookRapido}
+      />
+    );
+    expect(screen.getByText(/Booked for Rapido/i)).toBeInTheDocument();
+    const unbookBtn = screen.getByRole('button', { name: /Unbook/i });
+    expect(unbookBtn).toBeInTheDocument();
+    fireEvent.click(unbookBtn);
+    expect(onUnbookRapido).toHaveBeenCalledWith(order.id);
+  });
+
+  it('shows OFD timer for out_for_delivery riderless orders', () => {
+    const order = toOrderRecord(
+      createMockOrderRow({
+        order_status: 'out_for_delivery',
+        rider_id: null,
+        rapido_booked_at: '2026-09-21T18:00:00Z',
+        rider_started_at: new Date(Date.now() - 25 * 60000).toISOString(),
+      })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+      />
+    );
+    expect(screen.getByText(/Out with Rapido/i)).toBeInTheDocument();
+    expect(screen.getByText(/25m elapsed/i)).toBeInTheDocument();
+  });
+});

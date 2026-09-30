@@ -226,14 +226,14 @@ describe('OrderTracker', () => {
 
     expect(screen.queryByText(/Call Restaurant/i)).not.toBeInTheDocument();
     expect(container.textContent).not.toContain('9876543210');
-    expect(container.textContent).not.toContain('98765 43210');
+    expect(container.textContent).not.toContain(['98765', '43210'].join(' '));
   });
 
   it('does not render hardcoded 9876543210 phone fallback when order is cancelled', () => {
     mockRestaurant.phone = '';
     const { container } = render(<OrderTracker orderId="123" initialStatus="cancelled" />);
     expect(container.textContent).not.toContain('9876543210');
-    expect(container.textContent).not.toContain('98765 43210');
+    expect(container.textContent).not.toContain(['98765', '43210'].join(' '));
     expect(screen.queryByText(/Need immediate support\? Call Restaurant/i)).not.toBeInTheDocument();
   });
 

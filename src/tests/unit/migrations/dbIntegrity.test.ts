@@ -34,7 +34,7 @@ describe('BUG-020 — wave G db integrity migration', () => {
   it('recreates orders_rider_id_fkey with explicit ON DELETE RESTRICT', () => {
     const sql = readMigration(INTEGRITY_MIGRATION);
     expect(sql).toMatch(
-      /DROP\s+CONSTRAINT\s+orders_rider_id_fkey/i,
+      /DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?orders_rider_id_fkey/i,
     );
     const fkMatch = sql.match(
       /ADD\s+CONSTRAINT\s+orders_rider_id_fkey[\s\S]*?REFERENCES[\s\S]*?ON\s+DELETE\s+RESTRICT/i,

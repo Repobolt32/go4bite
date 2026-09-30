@@ -1,5 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+const mocks = vi.hoisted(() => ({
+  mockHeaders: vi.fn(),
+  mockRateLimit: vi.fn(),
+}));
+
+vi.mock('next/headers', () => ({
+  headers: mocks.mockHeaders,
+}));
+
+vi.mock('@/lib/rateLimit', () => ({
+  rateLimit: mocks.mockRateLimit,
+}));
+
 vi.stubGlobal('fetch', vi.fn());
 
 import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from '@/app/actions/distanceActions';
@@ -10,6 +23,10 @@ describe('distanceActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     originalApiKey = process.env.GOOGLE_MAPS_API_KEY;
+    mocks.mockHeaders.mockResolvedValue({
+      get: (name: string) => (name === 'x-real-ip' ? '203.0.113.9' : null),
+    });
+    mocks.mockRateLimit.mockReturnValue({ allowed: true, remaining: 59 });
   });
 
   afterEach(() => {
@@ -24,6 +41,82 @@ describe('distanceActions', () => {
     delete process.env.GOOGLE_MAPS_API_KEY;
     const result = await getGoogleMapsRouteData(24.79, 85.01, 24.80, 85.02);
     expect(result).toBeNull();
+  });
+
+  it('BUG-002: rate-limits getGoogleMapsRouteData per trusted IP and skips the billable call', async () => {
+    process.env.VERCEL = '1';
+    try {
+      process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+      const mockFetch = vi.fn();
+      vi.stubGlobal('fetch', mockFetch);
+      mocks.mockRateLimit.mockReturnValueOnce({ allowed: false, remaining: 0 });
+
+      const result = await getGoogleMapsRouteData(24.79, 85.01, 24.80, 85.02);
+
+      expect(result).toBeNull();
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(mocks.mockRateLimit).toHaveBeenCalledWith('gmaps_route_203.0.113.9', 60);
+    } finally {
+      delete process.env.VERCEL;
+    }
+  });
+
+  it('BUG-040: global backstop blocks the billable call when the shared bucket is exhausted', async () => {
+    process.env.VERCEL = '1';
+    try {
+      process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+      const mockFetch = vi.fn();
+      vi.stubGlobal('fetch', mockFetch);
+      mocks.mockRateLimit
+        .mockReturnValueOnce({ allowed: true, remaining: 59 })
+        .mockReturnValueOnce({ allowed: false, remaining: 0 });
+
+      const result = await getGoogleMapsRouteData(24.79, 85.01, 24.80, 85.02);
+
+      expect(result).toBeNull();
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(mocks.mockRateLimit).toHaveBeenCalledWith('gmaps_route_global', 240);
+    } finally {
+      delete process.env.VERCEL;
+    }
+  });
+
+  it('BUG-002: rate-limits getGoogleMapsTripRouteData per trusted IP and skips the billable call', async () => {
+    process.env.VERCEL = '1';
+    try {
+      process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+      const mockFetch = vi.fn();
+      vi.stubGlobal('fetch', mockFetch);
+      mocks.mockRateLimit.mockReturnValueOnce({ allowed: false, remaining: 0 });
+
+      const result = await getGoogleMapsTripRouteData(24.79, 85.01, 24.8, 85.02, 24.81, 85.03);
+
+      expect(result).toBeNull();
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(mocks.mockRateLimit).toHaveBeenCalledWith('gmaps_trip_203.0.113.9', 30);
+    } finally {
+      delete process.env.VERCEL;
+    }
+  });
+
+  it('BUG-002: uses distinct rate-limit buckets for route and trip lookups', async () => {
+    process.env.VERCEL = '1';
+    try {
+      process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        json: () => Promise.resolve({
+          routes: [{ distanceMeters: 2500, duration: '180s' }],
+        }),
+      }));
+
+      await getGoogleMapsRouteData(24.79, 85.01, 24.80, 85.02);
+      await getGoogleMapsTripRouteData(24.79, 85.01, 24.8, 85.02, 24.81, 85.03);
+
+      expect(mocks.mockRateLimit).toHaveBeenCalledWith('gmaps_route_203.0.113.9', 60);
+      expect(mocks.mockRateLimit).toHaveBeenCalledWith('gmaps_trip_203.0.113.9', 30);
+    } finally {
+      delete process.env.VERCEL;
+    }
   });
 
   it('should parse valid route response', async () => {

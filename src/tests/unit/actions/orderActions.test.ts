@@ -171,7 +171,7 @@ authMocks.verifyCustomerSession.mockReset();
 
     mocks.mockIn.mockImplementation(() => {
       if (currentTable === 'menu_items') {
-        return Promise.resolve({ data: [{ id: 'item1', price: 200 }], error: null });
+        return Promise.resolve({ data: [{ id: 'item1', price: 200, name: 'Pizza' }], error: null });
       }
       return chain;
     });
@@ -262,6 +262,25 @@ authMocks.verifyCustomerSession.mockReset();
       });
       expect(result.success).toBe(false);
       expect(result.error).toBe('Invalid menu items: Test Burger');
+    });
+
+    it('F18: orders.items snapshot uses DB name/price, not client-supplied values', async () => {
+      mocks.mockIn.mockResolvedValueOnce({
+        data: [{ id: 'item1', price: 200, name: 'DB Menu Pizza' }],
+        error: null,
+      });
+
+      const result = await createOrder({
+        ...validInput,
+        items: [{ id: 'item1', name: 'TAMPERED NAME', price: 999999, quantity: 1 }],
+      });
+
+      expect(result.success).toBe(true);
+      const rpcPayload = mocks.mockRpc.mock.calls[0][1];
+      expect(rpcPayload.p_order.items).toEqual([
+        expect.objectContaining({ name: 'DB Menu Pizza', price: 200, quantity: 1 }),
+      ]);
+      expect(rpcPayload.p_items[0].price_at_order).toBe(200);
     });
 
     it('should return error on DB failure', async () => {
@@ -1072,6 +1091,44 @@ authMocks.verifyCustomerSession.mockReset();
       const result = await updateRefundStatus('order-1', 'refunded');
       expect(authMocks.verifyAdminSession).toHaveBeenCalled();
       expect(result.success).toBe(true);
+    });
+
+    it('marks refunded: writes both refund_status and payment_status when provider state allows (F4)', async () => {
+      authMocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: { id: 'order-1', order_status: 'cancelled', payment_status: 'requires_refund' }, error: null })
+        .mockResolvedValueOnce({ data: { id: 'order-1', refund_status: 'refunded', payment_status: 'refunded' }, error: null, count: 1 });
+
+      const result = await updateRefundStatus('order-1', 'refunded');
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        { refund_status: 'refunded', payment_status: 'refunded' },
+        { count: 'exact' }
+      );
+      expect(mocks.mockEq).toHaveBeenCalledWith('order_status', 'cancelled');
+    });
+
+    it('marks refunded on a COD order: payment_status untouched (F4)', async () => {
+      authMocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: { id: 'order-1', order_status: 'cancelled', payment_status: 'pending' }, error: null })
+        .mockResolvedValueOnce({ data: { id: 'order-1', refund_status: 'refunded' }, error: null, count: 1 });
+
+      await updateRefundStatus('order-1', 'refunded');
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ refund_status: 'refunded' }, { count: 'exact' });
+    });
+
+    it('marking pending on a paid order moves payment_status to requires_refund (F4)', async () => {
+      authMocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: { id: 'order-1', order_status: 'cancelled', payment_status: 'paid' }, error: null })
+        .mockResolvedValueOnce({ data: { id: 'order-1', refund_status: 'pending', payment_status: 'requires_refund' }, error: null, count: 1 });
+
+      await updateRefundStatus('order-1', 'pending');
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        { refund_status: 'pending', payment_status: 'requires_refund' },
+        { count: 'exact' }
+      );
     });
   });
 

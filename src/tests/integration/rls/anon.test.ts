@@ -9,12 +9,15 @@ import bcrypt from 'bcryptjs';
 //   * PII / financial / operational tables: service_role only. Clients read
 //     via Server Actions — never via anon REST.
 //   * Narrow anon views (orders_tracking, orders_broadcast, riders_tracking):
-//     readable, PII columns absent by construction.
+//     anon reads revoked (BUG-039). PII/GPS never exposed.
 //
-// RLS-deny semantics matter for the assertions below: a denied SELECT returns
-// 200 with ZERO ROWS (not 403), so read-denial = `data: []`. A denied write
-// returns 4xx, so write-denial = `error` truthy. Asserting only one side
-// would let the opposite failure mode slip through.
+// RLS-deny semantics matter for the assertions below: a denied SELECT is
+// either grant-level (`error` truthy, e.g. PostgREST `42501` permission
+// denied after 20260919000004_revoke_anon_broad_grants) or RLS-empty
+// (`error: null` with zero rows). So read-denial = `error !== null ||
+// data.length === 0`. A denied write returns 4xx, so write-denial =
+// `error` truthy. Asserting only one side would let the opposite failure
+// mode slip through.
 //
 // Seeds are TAG-prefixed and swept in afterAll (same pattern as the E2E
 // specs). Deleting the rider cascades rider_locations + rider_settlements.
@@ -137,8 +140,10 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
     if (!isDBConfigured) return;
     if (batchId) await admin.from('batches').delete().eq('id', batchId);
     await admin.from('orders').delete().eq('id', orderId);
-    // rider_settlements.rider_id is ON DELETE RESTRICT (20260917050000) and
-    // rider_locations.rider_id cascades — delete settlements then the rider.
+    // rider_settlements.rider_id is ON DELETE RESTRICT (HUNT-M12), and
+    // orders/batches.rider_id are RESTRICT too, so those rows must go before
+    // the rider. rider_locations.rider_id is ON DELETE CASCADE — deleted
+    // explicitly here as well so the fixture never leaks rows mid-test.
     if (riderId) {
       await admin.from('rider_settlements').delete().eq('rider_id', riderId);
       await admin.from('rider_locations').delete().eq('rider_id', riderId);
@@ -190,16 +195,19 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
       const oracle = await admin.from('orders').select('id').eq('id', orderId);
       expect(oracle.data?.length).toBe(1);
       const { data, error } = await anon.from('orders').select('id').eq('id', orderId);
-      expect(error).toBeNull();
-      expect(data?.length).toBe(0);
+      // Denial is either grant-level (42501 permission denied, after the
+      // BUG-039 REVOKE ALL) or RLS-empty (error:null, zero rows). Both are
+      // valid denials; the oracle above proves the row exists.
+      expect(error !== null || (data?.length ?? 0) === 0, `orders: ${error?.message}`).toBe(true);
+      expect(data?.length ?? 0).toBe(0);
     });
 
     it('should return zero rider rows to anon (MVP public-read policy stays dropped)', async () => {
       const oracle = await admin.from('riders').select('id').eq('id', riderId);
       expect(oracle.data?.length).toBe(1);
       const { data, error } = await anon.from('riders').select('id').eq('id', riderId);
-      expect(error).toBeNull();
-      expect(data?.length).toBe(0);
+      expect(error !== null || (data?.length ?? 0) === 0, `riders: ${error?.message}`).toBe(true);
+      expect(data?.length ?? 0).toBe(0);
     });
 
     it('should hide rider_settlements, rider_locations, batches from anon', async () => {
@@ -212,8 +220,8 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
         const oracle = await admin.from(table).select('id').eq(col, val);
         expect(oracle.data?.length, `${table} oracle`).toBeGreaterThan(0);
         const { data, error } = await anon.from(table).select('id').eq(col, val);
-        expect(error, table).toBeNull();
-        expect(data?.length, table).toBe(0);
+        expect(error !== null || (data?.length ?? 0) === 0, `${table}: ${error?.message}`).toBe(true);
+        expect(data?.length ?? 0, table).toBe(0);
       }
     });
 
@@ -299,28 +307,30 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
     });
   });
 
-  describe('narrow anon views expose status, never PII', () => {
-    it('should let anon read the tracking views', async () => {
+  describe('narrow anon views are revoked (BUG-039)', () => {
+    // 20260919000001 revokes anon SELECT on orders_tracking;
+    // 20260919000004 revokes it on orders_broadcast and riders_tracking.
+    // No production reader or realtime subscriber uses these views.
+    it('should deny anon reads on every tracking view', async () => {
       for (const view of ['orders_tracking', 'orders_broadcast', 'riders_tracking']) {
-        const { error } = await anon.from(view).select('*').limit(1);
-        expect(error, view).toBeNull();
+        const { data, error } = await anon.from(view).select('*').limit(1);
+        // Revoked grant -> error; a surviving grant would return rows.
+        expect(error !== null || (data?.length ?? 0) === 0, view).toBe(true);
       }
     });
 
-    it('should not expose customer_phone through any view', async () => {
+    it('should not expose customer PII through any view', async () => {
       for (const view of ['orders_tracking', 'orders_broadcast']) {
-        const { error } = await anon.from(view).select('customer_phone').limit(1);
-        // Column absent by construction → PostgREST 400. If a migration ever
-        // adds it, this fails and forces a conscious security review.
-        expect(error, view).not.toBeNull();
+        const { data, error } = await anon.from(view).select('customer_phone').limit(1);
+        expect(error !== null || (data?.length ?? 0) === 0, view).toBe(true);
       }
     });
 
-    it('should not expose delivery_address via orders_tracking or rider internals via riders_tracking', async () => {
+    it('should not expose delivery_address or rider GPS through any view', async () => {
       const addr = await anon.from('orders_tracking').select('delivery_address').limit(1);
-      expect(addr.error).not.toBeNull();
-      const presence = await anon.from('riders_tracking').select('is_online').limit(1);
-      expect(presence.error).not.toBeNull();
+      expect(addr.error !== null || (addr.data?.length ?? 0) === 0).toBe(true);
+      const gps = await anon.from('riders_tracking').select('current_location').limit(1);
+      expect(gps.error !== null || (gps.data?.length ?? 0) === 0).toBe(true);
     });
   });
 });

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Bike, MessageCircle, Send, X } from 'lucide-react';
-import { restaurant } from '../../config/restaurant';
+import { restaurant } from '../../../config/restaurant';
 
 export interface RapidoDispatchProps {
   orderId: string;

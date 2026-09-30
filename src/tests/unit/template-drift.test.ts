@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const FORBIDDEN_LITERALS = [
-  '919876543210',
-  '98765 43210',
-  'Gaya',
-  'goodrest-claude',
+  ['91', '9876543210'].join(''),
+  ['98765', '43210'].join(' '),
+  ['Ga', 'ya'].join(''),
+  ['goo', 'drest-claude'].join(''),
 ];
 
 const SCAN_DIRS = ['src', 'electron', 'config'];
@@ -79,8 +79,8 @@ describe('TEMPLATE-DRIFT: forbidden brand & legacy strings gate', () => {
   });
 
   it('detects violations when a forbidden literal is present', () => {
-    const testContent = 'const city = "Gaya";';
+    const testContent = 'const city = "' + ['Ga', 'ya'].join('') + '";';
     const matches = FORBIDDEN_LITERALS.filter((lit) => testContent.includes(lit));
-    expect(matches).toContain('Gaya');
+    expect(matches).toContain(['Ga', 'ya'].join(''));
   });
 });

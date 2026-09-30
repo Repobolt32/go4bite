@@ -54,4 +54,11 @@ describe('cron complete-stuck-orders', () => {
     const body = await res.json();
     expect(body.error).toBe('RPC failed');
   });
+
+  it('F10: cron route still passes the scoping through to the RPC (name unchanged)', async () => {
+    mocks.mockRpc.mockResolvedValue({ data: 0, error: null });
+    const res = await GET(req('cron_test_secret'));
+    expect(res.status).toBe(200);
+    expect(mocks.mockRpc).toHaveBeenCalledWith('auto_complete_stuck_orders');
+  });
 });

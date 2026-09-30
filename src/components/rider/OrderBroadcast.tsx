@@ -243,12 +243,14 @@ export default function OrderBroadcast({
 
             <div className="flex gap-4">
               <button
+                data-testid="broadcast-accept-btn"
                 onClick={handleAccept}
                 className="flex-1 py-4 bg-[#3AB757] hover:bg-[#2b9241] text-white rounded-xl font-semibold uppercase tracking-wider text-xs flex items-center justify-center gap-2 hover:scale-105 active:scale-95 transition-all shadow-lg shadow-[#3AB757]/20"
               >
                 <Check size={18} /> Accept
               </button>
               <button
+                data-testid="broadcast-reject-btn"
                 onClick={handleReject}
                 className="flex-1 py-4 bg-[#2C2C2C] border border-[#363636] text-[#9C9C9C] rounded-xl font-semibold uppercase tracking-wider text-xs flex items-center justify-center gap-2 hover:scale-105 active:scale-95 transition-all"
               >

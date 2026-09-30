@@ -67,6 +67,7 @@ vi.mock('@/app/actions/distanceActions', () => ({
 
 import { createOrder, verifyPaymentSignature } from '@/app/actions/orderActions';
 import { acceptOrder, updateLocation, getRiderStats } from '@/app/actions/riderActions';
+import { getOrderById, getOrdersByPhone, getRiderLocationForOrder } from '@/app/actions/trackActions';
 
 type Row = Record<string, unknown>;
 
@@ -195,6 +196,10 @@ beforeEach(() => {
     success: true,
     session: { id: VALID_RIDER_ID, name: 'Test Rider', phone: '9999999999' },
   });
+  // HUNT-022: verifyRiderExists now gates on admin-or-rider session. Default to
+  // no-admin (production: no admin cookie) so rider-token flows pass the gate.
+  auth.verifyAdminSession.mockReset();
+  auth.verifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
   sigVerify.validate.mockReset();
   sigVerify.validate.mockReturnValue(true);
   process.env.NEXT_PUBLIC_RESTO_LAT = '24.795';
@@ -410,3 +415,126 @@ describe('3.2 payment succeeds but confirmation lost (idempotency)', () => {
     expect(updateSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('2.6 stale or expired tracking link / session access rejection', () => {
+  it('expired customer session rejects order lookup and tracking details', async () => {
+    auth.verifyCustomerSession.mockResolvedValue({
+      success: false,
+      error: 'Session expired',
+    });
+
+    const order = await getOrderById(VALID_ORDER_ID);
+    expect(order).toBeNull();
+
+    const orders = await getOrdersByPhone('1234567890');
+    expect(orders).toEqual([]);
+
+    const location = await getRiderLocationForOrder(VALID_ORDER_ID);
+    expect(location).toBeNull();
+  });
+
+  it('valid session for different order rejects unauthorized order tracking', async () => {
+    auth.verifyCustomerSession.mockResolvedValue({
+      success: true,
+      session: { phone: '1234567890', orderIds: ['different-order-uuid'] },
+    });
+    currentOrder = {
+      id: VALID_ORDER_ID,
+      customer_phone: '1234567890',
+      total_amount: 500,
+      order_status: 'preparing',
+    };
+
+    const order = await getOrderById(VALID_ORDER_ID);
+    expect(order).toBeNull();
+
+    const location = await getRiderLocationForOrder(VALID_ORDER_ID);
+    expect(location).toBeNull();
+  });
+});
+
+describe('3.1 network dies specifically during online payment', () => {
+  it('payment network drop leaves order in pending/reconcilable state without premature failure', async () => {
+    // 1. Order is created and initialized for payment
+    currentMenuItems = [{ id: 'item1', name: 'Paneer Tikka', price: 200, is_available: true }];
+    const input = orderInput({ payment_method: 'online' });
+    const createRes = await createOrder(input);
+    expect(createRes.success).toBe(true);
+
+    const createdOrder = rpcOrderData[0];
+    expect(createdOrder.payment_status).toBe('pending');
+    expect(createdOrder.order_status).toBe('created');
+
+    // 2. Client network dies during payment: no signature verification was received yet.
+    // Assert state in DB remains pending/created (NOT failed, NOT cancelled).
+    expect(createdOrder.payment_status).not.toBe('failed');
+    expect(createdOrder.order_status).not.toBe('cancelled');
+
+    // 3. Network recovers and signature verification succeeds: order confirms cleanly
+    currentOrder = {
+      id: createRes.data!.id,
+      payment_status: 'pending',
+      order_status: 'created',
+      total_amount: 200,
+    };
+    sigVerify.validate.mockReturnValue(true);
+    razorpayPkg.fetch.mockResolvedValue({ id: 'pay_netdrop31', status: 'captured', amount: 20000, amount_refunded: 0 });
+
+    let capturedUpdate: Row | null = null;
+    db.from.mockImplementation((table: string) => {
+      const q = tableChain(table);
+      if (table === 'orders') {
+        q.update = vi.fn().mockImplementation((payload: Row) => {
+          capturedUpdate = payload;
+          currentOrder = { ...currentOrder, ...payload };
+          return q;
+        });
+      }
+      return q;
+    });
+
+    const verifyRes = await verifyPaymentSignature({
+      razorpay_order_id: 'rzp_netdrop31',
+      razorpay_payment_id: 'pay_netdrop31',
+      razorpay_signature: 'sig_valid',
+    });
+
+    expect(verifyRes.success).toBe(true);
+    expect(capturedUpdate).toMatchObject({
+      payment_status: 'paid',
+      order_status: 'confirmed',
+    });
+  });
+});
+
+describe('6.1 rider goes offline after accepting', () => {
+  it('rider going offline after accept retains assignment and blocks duplicate reassignment', async () => {
+    // 1. Order was accepted by Rider 1
+    currentOrder = {
+      id: VALID_ORDER_ID,
+      order_status: 'preparing',
+      rider_id: VALID_RIDER_ID,
+      batch_id: null,
+    };
+    currentRider = {
+      id: VALID_RIDER_ID,
+      phone: '9999999999',
+      is_online: false, // Rider went offline after accepting
+      is_active: true,
+    };
+
+    // 2. Rider 2 attempts to accept the order: must be rejected
+    auth.verifyRiderToken.mockResolvedValue({
+      success: true,
+      session: { id: VALID_RIDER_2, name: 'Rider Two', phone: '8888888888' },
+    });
+
+    const acceptRes = await acceptOrder('token-rider-2', VALID_ORDER_ID, VALID_RIDER_2);
+    expect(acceptRes.success).toBe(false);
+    expect(acceptRes.error ?? '').toMatch(/already taken|no longer available/i);
+
+    // 3. Verify order remains assigned to Rider 1 (no reassignment / no duplicate)
+    expect(currentOrder.rider_id).toBe(VALID_RIDER_ID);
+  });
+});
+

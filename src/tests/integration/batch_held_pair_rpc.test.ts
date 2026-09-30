@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 
-// B5 verification: the RPC ITSELF raises on bad geometry / detour via direct
+// B5 verification: the RPC ITSELF raises on bad delay-gate inputs via direct
 // service-role calls. Vitest mocks cover the app layer only — these prove the
 // SQL second gate. Skip-if-no-DB like the other integration suites.
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -40,7 +40,7 @@ describe.skipIf(!isDBConfigured)('Batch RPC guards: join_batch_held_pair', () =>
       .from('riders')
       .insert({
         name: `TEST B5 ${tag} ${suffix}`,
-        phone: `90000${suffix}`,
+        phone: `90000${suffix}-${tag}`,
         username: `test_b5_${tag}_${suffix}`,
         password_hash: 'x',
         is_active: true,
@@ -74,6 +74,8 @@ describe.skipIf(!isDBConfigured)('Batch RPC guards: join_batch_held_pair', () =>
         lat,
         lng,
         distance_km: distKm,
+        duration_seconds: 300,
+        prep_deadline: '2099-01-01T00:00:00.000Z',
         friendly_id: `TEST-${tag}-${suffix}`,
       })
       .select('id')
@@ -93,36 +95,13 @@ describe.skipIf(!isDBConfigured)('Batch RPC guards: join_batch_held_pair', () =>
       p_earning_a: 20,
       p_earning_b: 25,
       p_trip_km: tripKm,
+      p_batched_eta_min_stop2: 10,
+      p_solo_eta_min_stop2: 5,
+      p_promise_min_stop2: 15,
       p_trip_dead_miles: 2,
       p_created_by: 'b5-test',
     };
   }
-
-  it('raises on ~180° opposite-direction geometry (95° guard)', async () => {
-    const riderId = await makeRider('51');
-    const a = await makeOrder(riderId, 'A51', 24.81, 85.03, 2.0);
-    const b = await makeOrder(riderId, 'B51', 24.785, 84.995, 2.0);
-
-    const { error } = await admin.rpc(
-      'join_batch_held_pair',
-      rpcArgs(randomUUID(), a, b, riderId, 1.0),
-    );
-    expect(error).not.toBeNull();
-    expect(error!.message).toMatch(/direction mismatch/);
-  });
-
-  it('raises on 2.0x detour (trip 2.0 km vs 1.0 km solo legs)', async () => {
-    const riderId = await makeRider('52');
-    const a = await makeOrder(riderId, 'A52', 24.8, 85.02, 1.0);
-    const b = await makeOrder(riderId, 'B52', 24.801, 85.021, 1.0);
-
-    const { error } = await admin.rpc(
-      'join_batch_held_pair',
-      rpcArgs(randomUUID(), a, b, riderId, 2.0),
-    );
-    expect(error).not.toBeNull();
-    expect(error!.message).toMatch(/detour guard/);
-  });
 
   it('merges an eligible same-direction pair with shared batch_id + audit row', async () => {
     const riderId = await makeRider('53');
@@ -146,5 +125,29 @@ describe.skipIf(!isDBConfigured)('Batch RPC guards: join_batch_held_pair', () =>
 
     const { data: audit } = await admin.from('batches').select('id').eq('id', batchId);
     expect(audit).toHaveLength(1);
+  });
+
+  it('raises on NULL delay-gate input (fail closed)', async () => {
+    const riderId = await makeRider('54');
+    const a = await makeOrder(riderId, 'A54', 24.8, 85.02, 1.5);
+    const b = await makeOrder(riderId, 'B54', 24.806, 85.026, 2.2);
+    const { error } = await admin.rpc('join_batch_held_pair', {
+      ...rpcArgs(randomUUID(), a, b, riderId, 2.0),
+      p_batched_eta_min_stop2: null,
+    });
+    expect(error).not.toBeNull();
+    expect(error!.message).toMatch(/batch_delay_rule_failed: missing delay-gate inputs/);
+  });
+
+  it('raises when stop-2 misses promise', async () => {
+    const riderId = await makeRider('55');
+    const a = await makeOrder(riderId, 'A55', 24.8, 85.02, 1.5);
+    const b = await makeOrder(riderId, 'B55', 24.806, 85.026, 2.2);
+    const { error } = await admin.rpc(
+      'join_batch_held_pair',
+      { ...rpcArgs(randomUUID(), a, b, riderId, 2.0), p_promise_min_stop2: 8 },
+    );
+    expect(error).not.toBeNull();
+    expect(error!.message).toMatch(/batch_delay_rule_failed: stop-2 misses promise/);
   });
 });

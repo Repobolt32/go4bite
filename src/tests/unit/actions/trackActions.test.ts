@@ -68,22 +68,35 @@ describe('trackActions', () => {
       expect(result).toEqual([]);
     });
 
-    it('should return empty array when session has no authorized order ids', async () => {
-      authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: [] } });
-      let capturedIds: string[] = [];
-      mocks.mockSelect.mockReturnValue({ eq: () => ({ in: (_col: string, ids: string[]) => { capturedIds = ids; return { order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }; } }) });
+    it('BUG-041: a raw phone number alone is not a credential', async () => {
+      authMocks.verifyCustomerSession.mockResolvedValue({ success: false, session: null });
 
       const result = await getOrdersByPhone('1234567890');
       expect(result).toEqual([]);
-      // A sentinel id is used instead of an empty array, since some PostgREST
-      // versions treat `.in('id', [])` as "no filter" rather than "no rows".
-      expect(capturedIds).toEqual(['00000000-0000-0000-0000-000000000000']);
+      expect(mocks.mockSelect).not.toHaveBeenCalled();
+    });
+
+    it('BUG-041: a signed session for a different phone cannot enumerate orders', async () => {
+      authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9999999999', orderIds: ['order-1'] } });
+
+      const result = await getOrdersByPhone('1234567890');
+      expect(result).toEqual([]);
+      expect(mocks.mockSelect).not.toHaveBeenCalled();
+    });
+
+    it('BUG-048: returns empty array early when session has no authorized order ids', async () => {
+      authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: [] } });
+
+      const result = await getOrdersByPhone('1234567890');
+      expect(result).toEqual([]);
+      // No phantom zero-UUID sentinel query is issued at all.
+      expect(mocks.mockSelect).not.toHaveBeenCalled();
     });
   });
 
   describe('getOrderById', () => {
     it('should return order for valid id with matching session phone', async () => {
-      const mockData = { id: 'order-1', friendly_id: 'F001', order_status: 'placed', total_amount: 200, customer_phone: '1234567890', items: '[{"name":"Pizza","quantity":1}]' };
+      const mockData = { id: 'order-1', friendly_id: 'F001', order_status: 'created', total_amount: 200, customer_phone: '1234567890', items: '[{"name":"Pizza","quantity":1}]' };
       mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
 
       const result = await getOrderById('order-1');
@@ -100,7 +113,7 @@ describe('trackActions', () => {
 
     it('should reject access when session phone does not match order customer_phone', async () => {
       authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9999999999', orderIds: ['order-1'] } });
-      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'placed', total_amount: 200, items: '[]' };
+      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'created', total_amount: 200, items: '[]' };
       mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
 
       const result = await getOrderById('order-1');
@@ -109,7 +122,7 @@ describe('trackActions', () => {
 
     it('should reject access when order id is not in the session, even with a matching phone', async () => {
       authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['some-other-order'] } });
-      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'placed', total_amount: 200, items: '[]' };
+      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'created', total_amount: 200, items: '[]' };
       mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
 
       const result = await getOrderById('order-1');
@@ -124,7 +137,7 @@ describe('trackActions', () => {
     });
 
     it('should not expose internal columns (batch_id, deleted_at, razorpay_payment_id)', async () => {
-      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'placed', total_amount: 200, items: '[]' };
+      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'created', total_amount: 200, items: '[]' };
       mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
 
       await getOrderById('order-1');

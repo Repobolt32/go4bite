@@ -60,7 +60,6 @@ const mergeAlert: LostBatchAlert = {
   riderName: 'Rider X',
   orderAId: '11111111-2222-3333-4444-555555555555',
   orderBId: '22222222-3333-4444-5555-666666666666',
-  angularDiffDeg: 12,
   tripKm: 2.0,
   soloA: 34,
   soloB: 39,
@@ -105,7 +104,7 @@ describe('OrderCard merge banner (post-hoc merge)', () => {
     expect(screen.getByText(/Solo ₹34\+₹39 → Trip ₹65/)).toBeDefined();
   });
 
-  it('shows the direction reason and the Start-Riding window note', () => {
+  it('shows the Start-Riding window note', () => {
     const order = toOrderRecord(heldSoloRow({}));
     render(
       <OrderCard
@@ -118,7 +117,6 @@ describe('OrderCard merge banner (post-hoc merge)', () => {
         onMerge={noop}
       />,
     );
-    expect(screen.getByText(/same direction \(12°\)/)).toBeDefined();
     expect(screen.getByText(/window closes when rider taps Start Riding/)).toBeDefined();
   });
 

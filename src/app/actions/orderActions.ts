@@ -167,7 +167,6 @@ export async function createOrder(input: OrderInput) {
 
     // Build price and name lookup
     priceMap = new Map(menuItems.map(m => [m.id, m.price]));
-    const nameMap = new Map(menuItems.map(m => [m.id, m.name]));
 
     // Recalculate total server-side
     for (const item of input.items) {

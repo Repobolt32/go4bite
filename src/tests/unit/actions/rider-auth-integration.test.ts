@@ -146,8 +146,10 @@ describe('BUG-14 FIX: Real token round-trip — loginRider → acceptOrder', () 
     mocks.mockUpdate.mockReturnValue({
       eq: vi.fn().mockReturnValue({
         is: vi.fn().mockReturnValue({
-          in: vi.fn().mockReturnValue({
-            select: vi.fn().mockResolvedValue({ data: [{ id: ORDER_ID }], error: null }),
+          is: vi.fn().mockReturnValue({
+            in: vi.fn().mockReturnValue({
+              select: vi.fn().mockResolvedValue({ data: [{ id: ORDER_ID }], error: null }),
+            }),
           }),
         }),
       }),

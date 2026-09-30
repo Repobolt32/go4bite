@@ -174,9 +174,9 @@ describe('dispatchOrder offline refusal', () => {
         }),
       }),
       update: () => ({
-        eq: () => ({
+        in: () => ({
           eq: () => ({
-            select: () => ({ single: () => Promise.resolve({ data: updated, error: null }) }),
+            select: () => Promise.resolve({ data: [updated], error: null }),
           }),
         }),
       }),

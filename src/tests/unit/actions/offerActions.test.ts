@@ -279,6 +279,21 @@ describe('offerActions', () => {
       const result = await toggleOffer(validId, true);
       expect(result.success).toBe(false);
     });
+
+    it('BUG-042: maps 23505 on activation to the friendly overlap message', async () => {
+      const validId = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: { type: 'discount_percent' }, error: null }) // SELECT type
+        .mockResolvedValueOnce({
+          data: null,
+          error: { code: '23505', message: 'duplicate key value violates unique constraint "offers_one_active_per_type_key"' },
+        }); // UPDATE loses a concurrent-enable race
+      mocks.mockNeq.mockResolvedValueOnce({ data: [], error: null }); // overlap pre-check passes
+
+      const result = await toggleOffer(validId, true);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('An active offer of type discount_percent already exists. Disable it first.');
+    });
   });
 
   describe('deleteOffer', () => {

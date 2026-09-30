@@ -43,7 +43,7 @@ import {
   type CustomerCachePayload,
 } from '@/lib/customerCache';
 
-// Versioned customer cache key: 'goodrest_customer_v1'
+// Versioned customer cache key: 'resto_customer_v1'
 export {
   CUSTOMER_CACHE_KEY,
   LEGACY_PHONE_KEY,
@@ -180,6 +180,12 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   const [offersLoading, setOffersLoading] = useState(false);
   const [isRazorpayReady, setIsRazorpayReady] = useState(false);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined' && typeof window.Razorpay !== 'undefined') {
+      setIsRazorpayReady(true);
+    }
+  }, []);
+
   const fetchOffers = useCallback(async () => {
     setOffersLoading(true);
     try {
@@ -227,6 +233,9 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
               message: 'Using your last delivery location — tap Detect Location to re-check or drag the pin',
             });
             setDeliveryFee(0);
+            // Saved location was confirmed by the customer when it was cached
+            // — hydrating it does not require a fresh pin drag.
+            setLocationConfirmed(true);
           }
         }
       } catch (err) {

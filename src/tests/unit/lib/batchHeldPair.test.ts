@@ -1,19 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import {
-  isHeldPairBatchable,
   findLostBatchPairs,
   estimateOwnerSaving,
+  isDelayBatchable,
   type BatchableOrder,
 } from '@/lib/batch';
 
-const RESTO = { lat: 24.79, lng: 85.01 };
 const RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 const OTHER_RIDER_ID = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
 
-// Same-direction stops (northeast of resto, a few hundred metres apart).
+// Same-direction stops (northeast of resto)
 const STOP_A = { lat: 24.8, lng: 85.02 };
 const STOP_B = { lat: 24.806, lng: 85.026 };
-// Opposite-direction stop (southwest of resto).
+// Opposite-direction stop (southwest of resto) — no longer gated by angle
 const STOP_OPPOSITE = { lat: 24.78, lng: 85.0 };
 
 function heldSolo(
@@ -32,118 +31,83 @@ function heldSolo(
   };
 }
 
-describe('isHeldPairBatchable', () => {
-  it('accepts an eligible same-rider preparing|ready pair', () => {
-    const result = isHeldPairBatchable({
-      orderA: heldSolo({ id: 'order-a', order_status: 'preparing', ...STOP_A }),
-      orderB: heldSolo({ id: 'order-b', order_status: 'ready', ...STOP_B }),
-      resto: RESTO,
-    });
-    expect(result.eligible).toBe(true);
-  });
-
-  it('rejects opposite-direction pairs (>90° angular diff)', () => {
-    const result = isHeldPairBatchable({
-      orderA: heldSolo({ id: 'order-a', ...STOP_A }),
-      orderB: heldSolo({ id: 'order-b', ...STOP_OPPOSITE }),
-      resto: RESTO,
-    });
-    expect(result.eligible).toBe(false);
-    expect(result.reason).toMatch(/direction mismatch/);
-  });
-
-  it('rejects pairs held by different riders', () => {
-    const result = isHeldPairBatchable({
-      orderA: heldSolo({ id: 'order-a', ...STOP_A }),
-      orderB: heldSolo({
-        id: 'order-b',
-        rider_id: OTHER_RIDER_ID,
-        ...STOP_B,
-      }),
-      resto: RESTO,
-    });
-    expect(result.eligible).toBe(false);
-  });
-
-  it('rejects when either order is out for delivery', () => {
-    const ofdA = isHeldPairBatchable({
-      orderA: heldSolo({ id: 'order-a', order_status: 'out_for_delivery', ...STOP_A }),
-      orderB: heldSolo({ id: 'order-b', ...STOP_B }),
-      resto: RESTO,
-    });
-    expect(ofdA.eligible).toBe(false);
-
-    const ofdB = isHeldPairBatchable({
-      orderA: heldSolo({ id: 'order-a', ...STOP_A }),
-      orderB: heldSolo({ id: 'order-b', order_status: 'out_for_delivery', ...STOP_B }),
-      resto: RESTO,
-    });
-    expect(ofdB.eligible).toBe(false);
-  });
-
-  it('blocks pairs with missing stop coordinates', () => {
-    const result = isHeldPairBatchable({
-      orderA: heldSolo({ id: 'order-a', ...STOP_A }),
-      orderB: heldSolo({ id: 'order-b', lat: null, lng: null }),
-      resto: RESTO,
-    });
-    expect(result.eligible).toBe(false);
-    expect(result.reason).toMatch(/missing stop coordinates/);
-  });
-
-  it('rejects already-batched orders', () => {
-    const result = isHeldPairBatchable({
-      orderA: heldSolo({ id: 'order-a', ...STOP_A }),
-      orderB: heldSolo({ id: 'order-b', batch_id: 'some-batch', ...STOP_B }),
-      resto: RESTO,
-    });
-    expect(result.eligible).toBe(false);
-  });
-});
-
-describe('findLostBatchPairs', () => {
+describe('findLostBatchPairs (simplified rule)', () => {
   it('finds the eligible pair among one rider\'s held solos', () => {
-    const pairs = findLostBatchPairs(
-      [
-        heldSolo({ id: 'order-a', order_status: 'preparing', ...STOP_A }),
-        heldSolo({ id: 'order-b', order_status: 'ready', ...STOP_B }),
-      ],
-      RESTO,
-    );
+    const pairs = findLostBatchPairs([
+      heldSolo({ id: 'order-a', order_status: 'preparing', ...STOP_A }),
+      heldSolo({ id: 'order-b', order_status: 'ready', ...STOP_B }),
+    ]);
     expect(pairs).toHaveLength(1);
-    expect(pairs[0]).toMatchObject({
-      riderId: RIDER_ID,
-      orderAId: 'order-a',
-      orderBId: 'order-b',
-    });
-    expect(pairs[0].lostSaving).toBe(
-      estimateOwnerSaving(
-        heldSolo({ id: 'order-a', order_status: 'preparing', ...STOP_A }),
-        heldSolo({ id: 'order-b', order_status: 'ready', ...STOP_B }),
-        RESTO,
-      ),
-    );
+    expect(pairs[0].riderId).toBe(RIDER_ID);
+    expect(pairs[0].orderA.id).toBe('order-a');
+    expect(pairs[0].orderB.id).toBe('order-b');
   });
 
   it('returns no pairs across different riders', () => {
-    const pairs = findLostBatchPairs(
-      [
-        heldSolo({ id: 'order-a', ...STOP_A }),
-        heldSolo({ id: 'order-b', rider_id: OTHER_RIDER_ID, ...STOP_B }),
-      ],
-      RESTO,
-    );
+    const pairs = findLostBatchPairs([
+      heldSolo({ id: 'order-a', ...STOP_A }),
+      heldSolo({ id: 'order-b', rider_id: OTHER_RIDER_ID, ...STOP_B }),
+    ]);
     expect(pairs).toEqual([]);
   });
 
-  it('returns no pairs for opposite-direction held solos', () => {
-    const pairs = findLostBatchPairs(
-      [
-        heldSolo({ id: 'order-a', ...STOP_A }),
-        heldSolo({ id: 'order-b', ...STOP_OPPOSITE }),
-      ],
-      RESTO,
-    );
+  it('includes opposite-direction held solos (no angular gate)', () => {
+    const pairs = findLostBatchPairs([
+      heldSolo({ id: 'order-a', ...STOP_A }),
+      heldSolo({ id: 'order-b', ...STOP_OPPOSITE }),
+    ]);
+    // No geometry gate in findLostBatchPairs — route check happens in ownerActions
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].orderA.id).toBe('order-a');
+    expect(pairs[0].orderB.id).toBe('order-b');
+  });
+
+  it('rejects pairs with missing stop coordinates', () => {
+    const pairs = findLostBatchPairs([
+      heldSolo({ id: 'order-a', ...STOP_A }),
+      heldSolo({ id: 'order-b', lat: null, lng: null }),
+    ]);
     expect(pairs).toEqual([]);
+  });
+
+  it('rejects already-batched orders', () => {
+    const pairs = findLostBatchPairs([
+      heldSolo({ id: 'order-a', ...STOP_A }),
+      heldSolo({ id: 'order-b', batch_id: 'some-batch', ...STOP_B }),
+    ]);
+    expect(pairs).toEqual([]);
+  });
+
+  it('rejects out_for_delivery orders', () => {
+    const pairsA = findLostBatchPairs([
+      heldSolo({ id: 'order-a', order_status: 'out_for_delivery', ...STOP_A }),
+      heldSolo({ id: 'order-b', ...STOP_B }),
+    ]);
+    expect(pairsA).toEqual([]);
+    const pairsB = findLostBatchPairs([
+      heldSolo({ id: 'order-a', ...STOP_A }),
+      heldSolo({ id: 'order-b', order_status: 'out_for_delivery', ...STOP_B }),
+    ]);
+    expect(pairsB).toEqual([]);
+  });
+
+  it('rejects when rider_id is null', () => {
+    const pairs = findLostBatchPairs([
+      heldSolo({ id: 'order-a', rider_id: null, ...STOP_A }),
+      heldSolo({ id: 'order-b', ...STOP_B }),
+    ]);
+    expect(pairs).toEqual([]);
+  });
+
+  it('owner saving uses ceil math and stays >=0', () => {
+    expect(estimateOwnerSaving(2.2, 2.2, 4.3)).toBe(2 * (3 + 3 - 5));
+    expect(estimateOwnerSaving(3, 4, 7)).toBe(0);
+    expect(estimateOwnerSaving(1, 1, 5)).toBe(0);
+  });
+
+  it('isDelayBatchable allows within buffer+promise, blocks beyond', () => {
+    expect(isDelayBatchable(13, 10, 25)).toBe(true);
+    expect(isDelayBatchable(21, 10, 25)).toBe(false);
+    expect(isDelayBatchable(10, 5, 9)).toBe(false);
   });
 });
