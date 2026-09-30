@@ -61,6 +61,26 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsTripRouteData: vi.fn(),
 }));
 
+const credMocks = vi.hoisted(() => ({
+  getDeploymentTenantId: vi.fn(async (): Promise<string | null> => null),
+  resolveRazorpayCredentials: vi.fn(async () => ({
+    keyId: 'rzp_test_unit',
+    keySecret: 'test_secret',
+    webhookSecret: 'whsec_test',
+  })),
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  PaymentTenantError: class PaymentTenantError extends Error {
+    constructor(m: string) {
+      super(m);
+      this.name = 'PaymentTenantError';
+    }
+  },
+  getDeploymentTenantId: credMocks.getDeploymentTenantId,
+  resolveRazorpayCredentials: credMocks.resolveRazorpayCredentials,
+}));
+
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
 
 function queryLink(result: { data?: unknown; error?: { message: string } | null }) {

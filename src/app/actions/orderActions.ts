@@ -24,7 +24,11 @@ import {
 import { logger } from '@/lib/logger';
 import { applyOffers } from '@/lib/offers';
 import { getLicenseState } from '@/lib/license';
-import { getDeploymentTenantId, PaymentTenantError } from '@/lib/razorpayCredentials';
+import {
+  getDeploymentTenantId,
+  resolveRazorpayCredentials,
+  PaymentTenantError,
+} from '@/lib/razorpayCredentials';
 
 function sanitizeString(str: string): string {
   return str
@@ -378,10 +382,6 @@ export async function createOrder(input: OrderInput) {
  */
 export async function generateRazorpayOrder(orderId: string) {
   logger.log(`[generateRazorpayOrder] ENTRY: Generating RP order for order ${orderId}`);
-  const isTestKey = process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_');
-  if (isTestKey) {
-    logger.warn('[generateRazorpayOrder] WARNING: Using RAZORPAY TEST KEY. Real UPI apps will not work for scanning.');
-  }
   try {
     const customerSession = await verifyCustomerSession();
     if (!customerSession.success || !customerSession.session) {
@@ -410,13 +410,34 @@ export async function generateRazorpayOrder(orderId: string) {
       return { success: false, error: 'Unauthorized' };
     }
 
+    const tenantId: string | null = order.restaurant_id ?? null;
+
+    let keyId = '';
+    let rzpClient: Awaited<ReturnType<typeof import('@/lib/razorpay')['getRazorpayClient']>>;
+    try {
+      ({ keyId } = await resolveRazorpayCredentials(tenantId));
+      const { getRazorpayClient } = await import('@/lib/razorpay');
+      rzpClient = await getRazorpayClient(tenantId);
+    } catch (err) {
+      if (err instanceof PaymentTenantError) {
+        logger.error('[generateRazorpayOrder] tenant resolution failed:', err);
+        return { success: false, error: err.message };
+      }
+      throw err;
+    }
+
+    if (keyId.startsWith('rzp_test_')) {
+      logger.warn(
+        '[generateRazorpayOrder] WARNING: Using RAZORPAY TEST KEY. Real UPI apps will not work for scanning.'
+      );
+    }
+
     // Idempotency Guard: If we already created a Razorpay order for this DB order, reuse it.
     // BUG-032: Razorpay holds the authoritative amount. If an admin edits
     // total_amount after RP creation, returning the recomputed DB amount would
     // let the customer pay a different sum than the RP order expects.
     if (order.razorpay_order_id) {
       logger.log(`[generateRazorpayOrder] IDEMPOTENCY: Reusing existing RP ID ${order.razorpay_order_id} for order ${orderId}`);
-      const { razorpay: rzpClient } = await import('@/lib/razorpay');
       try {
         const rzpOrder = await rzpClient.orders.fetch(order.razorpay_order_id);
         const heldAmount = Number(rzpOrder.amount);
@@ -429,6 +450,7 @@ export async function generateRazorpayOrder(orderId: string) {
           razorpayOrderId: order.razorpay_order_id,
           amount: heldAmount,
           currency: 'INR',
+          keyId,
         };
       } catch (rzpErr) {
         logger.error(`[generateRazorpayOrder] RP FETCH FAILURE: Could not fetch held amount for ${order.razorpay_order_id}:`, rzpErr);
@@ -440,12 +462,7 @@ export async function generateRazorpayOrder(orderId: string) {
     const amountInPaise = Math.round(Number(order.total_amount) * 100);
     logger.log(`[generateRazorpayOrder] RP: Creating new RP order for ${amountInPaise} paise...`);
 
-    // Lazily loaded: @/lib/razorpay throws at module scope when keys are absent.
-    // A static import would take down every export in this file, including
-    // createOrder and cancelOrder, which do not touch Razorpay at all.
-    const { razorpay } = await import('@/lib/razorpay');
-
-    const rzpOrder = await razorpay.orders.create({
+    const rzpOrder = await rzpClient.orders.create({
       amount: amountInPaise,
       currency: 'INR',
       receipt: `receipt_${order.id.slice(0, 20)}`, // receipt max 40 chars
@@ -478,7 +495,6 @@ export async function generateRazorpayOrder(orderId: string) {
 
       if (fresh?.razorpay_order_id) {
         logger.warn(`[generateRazorpayOrder] RACE: reusing concurrent RP ID ${fresh.razorpay_order_id} for order ${orderId}`);
-        const { razorpay: rzpClient } = await import('@/lib/razorpay');
         try {
           const rzpExisting = await rzpClient.orders.fetch(fresh.razorpay_order_id);
           const heldAmount = Number(rzpExisting.amount);
@@ -488,6 +504,7 @@ export async function generateRazorpayOrder(orderId: string) {
               razorpayOrderId: fresh.razorpay_order_id,
               amount: heldAmount,
               currency: 'INR',
+              keyId,
             };
           }
         } catch (rzpErr) {
@@ -507,8 +524,13 @@ export async function generateRazorpayOrder(orderId: string) {
       razorpayOrderId: rzpOrder.id,
       amount: amountInPaise,
       currency: 'INR',
+      keyId,
     };
   } catch (err) {
+    if (err instanceof PaymentTenantError) {
+      logger.error('[generateRazorpayOrder] tenant/credentials error:', err);
+      return { success: false, error: err.message };
+    }
     logger.error('[generateRazorpayOrder] CRITICAL ERROR:', err);
     return { success: false, error: 'Failed to generate payment link' };
   }
@@ -522,15 +544,25 @@ export async function generateRazorpayOrder(orderId: string) {
 export async function verifyPaymentSignature(response: RazorpayPaymentCallback) {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = response;
-    
+
     logger.log(`[verifyPaymentSignature] Starting verification for payment_id: ${razorpay_payment_id}, order_id: ${razorpay_order_id}`);
 
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    logger.log(`[verifyPaymentSignature] Looking up order in DB by razorpay_order_id: ${razorpay_order_id}`);
 
-    if (!keySecret) {
-      logger.error('[verifyPaymentSignature] CRITICAL FAILURE: RAZORPAY_KEY_SECRET is not configured in .env');
-      return { success: false, error: 'Server configuration error' };
+    const { data: order, error: fetchError } = await supabaseAdmin
+      .from('orders')
+      .select('id, payment_status, order_status, cancelled_by, total_amount, restaurant_id')
+      .eq('razorpay_order_id', razorpay_order_id)
+      .single();
+
+    if (fetchError || !order) {
+      logger.error(`[verifyPaymentSignature] FAILURE: Order trace failed for RP order: ${razorpay_order_id}. Error: ${fetchError?.message || 'Not found'}`);
+      return { success: false, error: 'Order trace failed' };
     }
+
+    logger.log(`[verifyPaymentSignature] Found order: ${order.id}, current payment_status: ${order.payment_status}`);
+
+    const { keySecret } = await resolveRazorpayCredentials(order.restaurant_id ?? null);
 
     // Standard Razorpay Payment Verification (Context7: validatePaymentVerification)
     const isValid = validatePaymentVerification(
@@ -545,22 +577,6 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
     }
     logger.log(`[verifyPaymentSignature] SUCCESS: SDK verified signature for: ${razorpay_payment_id}`);
 
-    logger.log(`[verifyPaymentSignature] Looking up order in DB by razorpay_order_id: ${razorpay_order_id}`);
-
-    // Idempotency Check: Don't double-update an already paid order
-    const { data: order, error: fetchError } = await supabaseAdmin
-      .from('orders')
-      .select('id, payment_status, order_status, cancelled_by, total_amount')
-      .eq('razorpay_order_id', razorpay_order_id)
-      .single();
-
-    if (fetchError || !order) {
-      logger.error(`[verifyPaymentSignature] FAILURE: Order trace failed for RP order: ${razorpay_order_id}. Error: ${fetchError?.message || 'Not found'}`);
-      return { success: false, error: 'Order trace failed' };
-    }
-
-    logger.log(`[verifyPaymentSignature] Found order: ${order.id}, current payment_status: ${order.payment_status}`);
-
     if (order.payment_status === 'paid') {
       logger.log(`[verifyPaymentSignature] Order ${order.id} already paid — idempotent response.`);
       return { success: true, message: 'Already processed' };
@@ -570,7 +586,8 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
     // that money was captured for the right amount. Fetch the provider payment
     // and verify captured status + exact amount before marking anything paid.
     try {
-      const { razorpay: rzpClient } = await import('@/lib/razorpay');
+      const { getRazorpayClient } = await import('@/lib/razorpay');
+      const rzpClient = await getRazorpayClient(order.restaurant_id ?? null);
       const { verifyProviderCapture } = await import('@/lib/paymentVerify');
       const capture = await verifyProviderCapture(
         rzpClient,
@@ -688,6 +705,9 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
     logger.log(`[verifyPaymentSignature] SUCCESS: Order ${order.id} marked as paid in DB.`);
     return { success: true };
   } catch (err) {
+    if (err instanceof PaymentTenantError) {
+      return { success: false, error: err.message };
+    }
     logger.error('[verifyPaymentSignature] FAILURE: Unexpected error:', err);
     return { success: false, error: 'Payment verification failed' };
   }

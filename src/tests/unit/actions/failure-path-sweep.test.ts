@@ -284,6 +284,15 @@ describe('2.3 two customers order the same last item', () => {
 describe('3.4 payment failed (bank decline)', () => {
   it('invalid signature leaves the order unpaid', async () => {
     sigVerify.validate.mockReturnValue(false);
+    currentOrder = {
+      id: 'order-1',
+      payment_status: 'pending',
+      order_status: 'created',
+      cancelled_by: null,
+      total_amount: 450,
+      restaurant_id: null,
+      razorpay_order_id: 'rzp_fail',
+    };
     const updateSpy = vi.fn();
     db.from.mockImplementation((table: string) => {
       const q = tableChain(table);
