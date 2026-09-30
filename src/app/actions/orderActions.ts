@@ -24,6 +24,7 @@ import {
 import { logger } from '@/lib/logger';
 import { applyOffers } from '@/lib/offers';
 import { getLicenseState } from '@/lib/license';
+import { getDeploymentTenantId, PaymentTenantError } from '@/lib/razorpayCredentials';
 
 function sanitizeString(str: string): string {
   return str
@@ -72,6 +73,20 @@ function normalizeOrderItems(
  * Saves the order in Supabase BEFORE any payment is initialized.
  */
 export async function createOrder(input: OrderInput) {
+  let restaurantId: string | null = null;
+  try {
+    restaurantId = await getDeploymentTenantId();
+  } catch (err) {
+    logger.error('[createOrder] deployment tenant resolution failed:', err);
+    return {
+      success: false,
+      error:
+        err instanceof PaymentTenantError
+          ? err.message
+          : 'Payment tenant not configured',
+    };
+  }
+
   logger.log(`[createOrder] ENTRY: Starting order, total: ${input.total_amount}`);
   try {
     if (!input.customer_name || input.customer_name.trim().length < 2) {
@@ -299,6 +314,7 @@ export async function createOrder(input: OrderInput) {
       delivery_fee: deliveryFee,
       applied_offers: offerResult.appliedOffers.length > 0 ? offerResult.appliedOffers : null,
       idempotency_key: input.idempotency_key?.trim() || null,
+      restaurant_id: restaurantId,
     };
 
     const orderItemsData = normalized.map(item => ({

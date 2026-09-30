@@ -64,6 +64,26 @@ vi.mock('next/headers', () => ({
   cookies: vi.fn().mockResolvedValue({ set: vi.fn(), get: vi.fn(), delete: vi.fn() }),
 }));
 
+const credMocks = vi.hoisted(() => ({
+  getDeploymentTenantId: vi.fn(async (): Promise<string | null> => null),
+  resolveRazorpayCredentials: vi.fn(async () => ({
+    keyId: 'rzp_test_unit',
+    keySecret: 'test_secret',
+    webhookSecret: 'whsec_test',
+  })),
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  PaymentTenantError: class PaymentTenantError extends Error {
+    constructor(m: string) {
+      super(m);
+      this.name = 'PaymentTenantError';
+    }
+  },
+  getDeploymentTenantId: credMocks.getDeploymentTenantId,
+  resolveRazorpayCredentials: credMocks.resolveRazorpayCredentials,
+}));
+
 vi.mock('@/lib/rateLimit', () => ({
   rateLimit: vi.fn(() => ({ allowed: true, remaining: 9 })),
 }));

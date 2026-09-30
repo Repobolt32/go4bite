@@ -50,6 +50,26 @@ vi.mock('jose', () => ({
   jwtVerify: vi.fn(() => Promise.resolve()),
 }));
 
+const credMocks = vi.hoisted(() => ({
+  getDeploymentTenantId: vi.fn(async (): Promise<string | null> => null),
+  resolveRazorpayCredentials: vi.fn(async () => ({
+    keyId: 'rzp_test_unit',
+    keySecret: 'test_secret',
+    webhookSecret: 'whsec_test',
+  })),
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  PaymentTenantError: class PaymentTenantError extends Error {
+    constructor(m: string) {
+      super(m);
+      this.name = 'PaymentTenantError';
+    }
+  },
+  getDeploymentTenantId: credMocks.getDeploymentTenantId,
+  resolveRazorpayCredentials: credMocks.resolveRazorpayCredentials,
+}));
+
 vi.mock('@/lib/razorpay', () => ({
   razorpay: {
     orders: {
@@ -99,6 +119,7 @@ import {
 } from '@/app/actions/orderActions';
 import { getLicenseState } from '@/lib/license';
 import { redactPhone } from '@/lib/redaction';
+import { PaymentTenantError } from '@/lib/razorpayCredentials';
 
 describe('orderActions', () => {
   let currentTable = '';
@@ -486,6 +507,32 @@ authMocks.verifyCustomerSession.mockReset();
       expect(rpcCall.p_order.discount_amount).toBe(40);
       expect(rpcCall.p_order.delivery_fee).toBe(0);
       expect(rpcCall.p_order.applied_offers).toHaveLength(2);
+    });
+
+    it('stamps the deployment tenant into p_order (VC-5: env resolves)', async () => {
+      credMocks.getDeploymentTenantId.mockResolvedValueOnce('tenant-A');
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(true);
+      expect(mocks.mockRpc.mock.calls[0][1].p_order.restaurant_id).toBe('tenant-A');
+    });
+
+    it('stamps null when the deployment tenant is unset (VC-5: env unset)', async () => {
+      credMocks.getDeploymentTenantId.mockResolvedValueOnce(null);
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(true);
+      expect(mocks.mockRpc.mock.calls[0][1].p_order.restaurant_id).toBeNull();
+    });
+
+    it('fails with an actionable error when env set but no restaurants row (VC-5)', async () => {
+      credMocks.getDeploymentTenantId.mockRejectedValueOnce(
+        new PaymentTenantError(
+          'NEXT_PUBLIC_RESTO_ID=resto-x has no matching restaurants row. Run docs/clone-config.sql step 3.'
+        )
+      );
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('clone-config.sql step 3');
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
   });
 
