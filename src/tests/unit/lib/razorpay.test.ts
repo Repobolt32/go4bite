@@ -17,9 +17,31 @@ vi.mock('@/lib/razorpayCredentials', () => {
   };
 });
 
-describe('getRazorpayClient (tenant factory)', () => {
+describe('razorpay factory (tenant-scoped)', () => {
+  const ORIGINAL_KEY_ID = process.env.RAZORPAY_KEY_ID;
+  const ORIGINAL_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+
   beforeEach(() => {
     vi.resetModules();
+    delete process.env.RAZORPAY_KEY_ID;
+    delete process.env.RAZORPAY_KEY_SECRET;
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_KEY_ID === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = ORIGINAL_KEY_ID;
+    if (ORIGINAL_KEY_SECRET === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = ORIGINAL_KEY_SECRET;
+  });
+
+  it('imports without env keys — no module-scope throw (VC-2)', async () => {
+    await expect(import('@/lib/razorpay')).resolves.toBeDefined();
+  });
+
+  it('exports getRazorpayClient and no razorpay singleton (VC-2)', async () => {
+    const mod = await import('@/lib/razorpay');
+    expect(typeof mod.getRazorpayClient).toBe('function');
+    expect('razorpay' in mod).toBe(false);
   });
 
   it('returns the same SDK instance for the same tenant', async () => {
@@ -36,46 +58,8 @@ describe('getRazorpayClient (tenant factory)', () => {
     expect(a).not.toBe(b);
   });
 
-  it('rejects when the resolver rejects (null tenant)', async () => {
+  it('rejects when the tenant is null (resolver fail-closed)', async () => {
     const { getRazorpayClient } = await import('@/lib/razorpay');
     await expect(getRazorpayClient(null)).rejects.toThrow(/Payment tenant not configured/);
-  });
-});
-
-describe('razorpay', () => {
-  const ORIGINAL_KEY_ID = process.env.RAZORPAY_KEY_ID;
-  const ORIGINAL_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
-
-  afterEach(() => {
-    process.env.RAZORPAY_KEY_ID = ORIGINAL_KEY_ID;
-    process.env.RAZORPAY_KEY_SECRET = ORIGINAL_KEY_SECRET;
-    vi.resetModules();
-  });
-
-  it('should export razorpay instance when env vars are set', { timeout: 15000 }, async () => {
-    process.env.RAZORPAY_KEY_ID = 'rzp_test_xxx';
-    process.env.RAZORPAY_KEY_SECRET = 'test_secret';
-
-    const { razorpay } = await import('@/lib/razorpay');
-    expect(razorpay).toBeDefined();
-    expect(razorpay.orders).toBeDefined();
-  });
-
-  it('should throw if RAZORPAY_KEY_ID is missing', async () => {
-    delete process.env.RAZORPAY_KEY_ID;
-    process.env.RAZORPAY_KEY_SECRET = 'test_secret';
-
-    await expect(import('@/lib/razorpay')).rejects.toThrow(
-      'RAZORPAY_KEY_ID is not defined'
-    );
-  });
-
-  it('should throw if RAZORPAY_KEY_SECRET is missing', async () => {
-    process.env.RAZORPAY_KEY_ID = 'rzp_test_xxx';
-    delete process.env.RAZORPAY_KEY_SECRET;
-
-    await expect(import('@/lib/razorpay')).rejects.toThrow(
-      'RAZORPAY_KEY_SECRET is not defined'
-    );
   });
 });
