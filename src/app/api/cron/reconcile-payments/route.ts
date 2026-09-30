@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
         try {
           const client = await loadTenantClient(o.restaurant_id ?? null);
           if (client) {
-            provider = (await client.payments.fetch(o.razorpay_payment_id)) as typeof provider;
+            provider = (await client.payments.fetch(o.razorpay_payment_id)) as ProviderPayment;
           }
         } catch (err) {
           logger.error(`[cron/reconcile-payments] provider fetch failed for ${o.id}:`, err);
