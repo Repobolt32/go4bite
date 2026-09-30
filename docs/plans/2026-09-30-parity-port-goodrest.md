@@ -1,7 +1,11 @@
 # Parity Port: goodrest → go4bite (template clone)
 
-**Status:** PLANNED — not started. This file is the living checklist AND the session handoff
+**Status:** IN PROGRESS — S0 ✅ S1 ✅. This file is the living checklist AND the session handoff
 document. Work happens only inside stages S1–S6 below; tick `[x]` + write evidence after each.
+
+- goodrest fetched into go4bite-new as `refs/goodrest/*` (remote `goodrest` = local mirror
+  `/home/ubuntu/Goodrest`, plus GitHub `Repobolt32/Goodrest`); source-of-truth tip = `8fd2621`
+  on `refs/goodrest/security/client-priv-lockdown`. goodrest mirror repo itself never written (V12).
 
 - **Source of truth:** `E:\desktop\goodrest-claude` @ `8fd2621` (branch `security/client-priv-lockdown`), remote `Repobolt32/Goodrest`.
 - **Target:** this repo @ `af7ec08` (branch `fix/known-bugs-round-2`), remote `Repobolt32/go4bite-new`.
@@ -57,8 +61,20 @@ dual-drift `database.types.ts`.
 
 ### Stage checklist
 
-- [ ] **S0** scope confirmed with user (A or B)
-- [ ] **S1** baseline S pinned: `S = ____` (hash) + marker asserts recorded here
+- [x] **S0** scope confirmed with user (A or B) — **Option A**; user directive 2026-09-30:
+      "do it. and only stop till varificagion criteria met" = proceed with recommended scope,
+      no clarifying stop.
+- [x] **S1** baseline S pinned: `S = 251c04e` (`feat(db): RLS/RPC lockdown, wave-G hardening,
+      batch merge guards + rider fixes`, 2026-09-18) + marker asserts recorded here
+      **(session 1, 2026-09-30)**
+      - Min tree-diff over goodrest 09-18…09-22 vs HEAD (`src supabase electron config`):
+        `251c04e` 159 files/+7222/−915 beats `a77c3c1` 163, `611ba64` 165, `e9366b8` 190/+7060/−3161;
+        also min over a widened 09-10…09-23 scan. Dual-touched in-scope at S = **63** (plan ~65 ✓).
+      - Pre-S present in go4bite ✓: `cleanupBatchSurvivors` (adminActions.ts:43),
+        `20260914000000_batch_rpc_guards.sql`, `20260917*_wave_g_*`, `20260915000000_rider_token_version.sql`.
+      - Post-S absent pre-merge ✓ (0 hits in go4bite root): `isDelayBatchable`, `tripRouteCache` /
+        `TRIP_CACHE_TTL_MS` / `fetchTripRouteCached` (F1), `handlePriceConsent` / `price-confirm` (F3);
+        same greps hit goodrest tip (6/1/1 files) and 0 files at S — markers are genuinely post-S.
 - [ ] **S2** `docs/plans/parity-conflict-table.md` written, all rows resolved or scheduled
 - [ ] **S3** migrations bucketed; missing deltas copied or proven folded into baseline (grep evidence);
       `00000000000000_baseline.sql` untouched; new names in test-runner allowlist; fresh apply clean
