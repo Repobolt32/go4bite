@@ -1,7 +1,7 @@
 # Design: Tenant-Scoped Razorpay Payments (Model A)
 
 Date: 2026-09-30
-Status: ready for review — includes verification criteria (§9) + cross-session handoff (§10)
+Status: APPROVED by user 2026-09-30 (incl. §7 behavior changes) — ready for writing-plans
 Preceded by: `docs/RAZORPAY-RESEARCH.md` (Razorpay docs research + references)
 
 ## 1. Goal & Constraints
@@ -138,7 +138,7 @@ Tenant never comes from request payloads — always from the DB order row (resea
 
 ## 7. Behavior Changes (flagged for review)
 
-1. **Online payment now requires a configured tenant**: `NEXT_PUBLIC_RESTO_ID` + matching local `restaurants` row. Today only Razorpay keys are needed. Rationale: without tenant identity the multi-tenant contract can't be honored; production clones must run clone-config anyway (coords already required for checkout). COD unaffected when env is set; when env is unset, orders stamp `tenant=null` and **online payment fails loudly** at `generateRazorpayOrder` (was: worked with keys alone). — *This is the one user-visible change; confirm acceptable.*
+1. **Online payment now requires a configured tenant**: `NEXT_PUBLIC_RESTO_ID` + matching local `restaurants` row. Today only Razorpay keys are needed. Rationale: without tenant identity the multi-tenant contract can't be honored; production clones must run clone-config anyway (coords already required for checkout). COD unaffected when env is set; when env is unset, orders stamp `tenant=null` and **online payment fails loudly** at `generateRazorpayOrder` (was: worked with keys alone). — **APPROVED by user 2026-09-30.**
 2. `createOrder` fails (actionable error) when `NEXT_PUBLIC_RESTO_ID` is set but no local restaurants row exists — turns silent misconfiguration into a loud, documented one.
 3. Module-scope throw in `razorpay.ts` disappears — importing the module without keys no longer throws (behavior moves to first payment call).
 
@@ -211,5 +211,5 @@ Instructions for the next session:
 2. Background (only if needed): `docs/RAZORPAY-RESEARCH.md`.
 3. Invoke the `writing-plans` skill and produce the implementation plan from §4 (components) + §6 (testing) + §9 (VCs as acceptance criteria per task).
 4. Do **not** re-research Razorpay — research is complete and cited in `docs/RAZORPAY-RESEARCH.md`.
-5. Pending user confirmation at time of writing: §7 item 1 (online payment requires configured tenant). Treat as approved only after user confirms; otherwise pause.
+5. §7 behavior changes are **approved** (user confirmed 2026-09-30) — no pause needed.
 6. Plan tasks must each map to VCs so the goal session can verify mechanically (VC-13…16 run per task-batch, VC-17/18 at the end).
