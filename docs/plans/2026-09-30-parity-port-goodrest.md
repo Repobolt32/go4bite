@@ -1,8 +1,8 @@
 # Parity Port: goodrest → go4bite (template clone)
 
-**Status:** IN PROGRESS — S0–S5 ✅ (session 2, 2026-09-30), S6 push pending. This file is the living
-checklist AND the session handoff document. Work happens only inside stages S1–S6 below; tick
-`[x]` + write evidence after each.
+**Status:** COMPLETE — S0–S6 ✅ (session 1 + session 2, 2026-09-30); V1–V12 green, pushed to
+`origin/fix/known-bugs-round-2`. This file is the living checklist AND the session handoff
+document. Work happens only inside stages S1–S6 below; tick `[x]` + write evidence after each.
 
 - goodrest fetched into go4bite-new as `refs/goodrest/*` (remote `goodrest` = local mirror
   `/home/ubuntu/Goodrest`, plus GitHub `Repobolt32/Goodrest`); source-of-truth tip = `8fd2621`
@@ -120,7 +120,11 @@ dual-drift `database.types.ts`.
       - V8 `grep -riE "gaya|919876543210|98765 43210|goodrest" src electron config
         supabase/migrations` → 0 hits (rg absent; grep used)
       - V9/V10 re-verified present (plans/usage/license files, all F-markers)
-- [ ] **S6** grouped commits pushed to `go4bite-new` — evidence: ____ (push result)
+- [x] **S6** grouped commits pushed to `go4bite-new` — evidence (session 2, 2026-09-30):
+      push #1 `3ae274a..7626c18 → origin/fix/known-bugs-round-2` (8 commits: `6896643`
+      S0+S1, `aa73e53` S2, `22aa417` S3, `2bcf850` S4a, `7a46af0` S4b, `4115b43` S4c,
+      `918e4b9` carry-over, `7626c18` docs S4a–S5); push #2 = this S6 checkbox commit.
+      Working tree clean; V12: goodrest mirror still at `ad995f2`, `git status` clean.
 
 ## Verification criteria (checkable)
 
