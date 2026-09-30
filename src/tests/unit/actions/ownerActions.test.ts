@@ -44,8 +44,10 @@ const razorpayMocks = vi.hoisted(() => ({
   },
 }));
 
+const rzpFactory = vi.hoisted(() => ({ getRazorpayClient: vi.fn() }));
+
 vi.mock('@/lib/razorpay', () => ({
-  razorpay: razorpayMocks,
+  getRazorpayClient: rzpFactory.getRazorpayClient,
 }));
 
 const tripMocks = vi.hoisted(() => ({
@@ -67,6 +69,7 @@ describe('ownerActions', () => {
     vi.clearAllMocks();
     clearTripRouteCaches();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+    rzpFactory.getRazorpayClient.mockResolvedValue(razorpayMocks);
 
     const chain = {
       select: mocks.mockSelect,
@@ -1743,6 +1746,31 @@ describe('ownerActions', () => {
       expect(result.error).toBe('Refund status unclear — recovery sweep will retry');
       // no third from call should have happened with paid
       expect(mocks.mockFrom).toHaveBeenCalledTimes(2);
+    });
+
+    it('threads the order-row tenant into the refund client (VC-10)', async () => {
+      const orderFetch = orderFetchChain({ ...orderRow, restaurant_id: 'tenant-a' }, null);
+      const claim = claimChain({ id: ORDER_ID }, null);
+      const verification = refundedUpdateChain();
+
+      mocks.mockFrom
+        .mockReturnValueOnce(orderFetch as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(claim as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(verification as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      razorpayMocks.payments.fetch
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 0 })
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 40000 });
+      razorpayMocks.payments.refund.mockRejectedValueOnce(new Error('timeout'));
+
+      const result = await initiateRefund(ORDER_ID);
+
+      expect(result.success).toBe(true);
+      expect(rzpFactory.getRazorpayClient).toHaveBeenCalledWith('tenant-a');
+      expect(verification.spy).toHaveBeenCalledWith(
+        { payment_status: 'refunded' },
+        { count: 'exact' }
+      );
     });
   });
 

@@ -29,19 +29,17 @@ import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderS
 import { logger } from '@/lib/logger';
 import { Database } from '@/types/database.types';
 
-/**
- * Razorpay is loaded lazily because @/lib/razorpay throws at module scope when
- * keys are absent. A static import would take down every export in this file —
- * the entire owner dashboard — on a deployment with no payment keys configured.
- */
-type RazorpayClient = typeof import('@/lib/razorpay')['razorpay'];
+// Razorpay access is tenant-scoped: every call resolves the order row's
+// restaurant_id (credentials live in src/lib/razorpayCredentials.ts — no
+// module-scope singleton).
+type RazorpayClient = Awaited<ReturnType<typeof import('@/lib/razorpay')['getRazorpayClient']>>;
 
-async function loadRazorpay(): Promise<RazorpayClient | null> {
+async function loadRazorpay(tenantId: string | null): Promise<RazorpayClient | null> {
   try {
-    const mod = await import('@/lib/razorpay');
-    return mod.razorpay;
+    const { getRazorpayClient } = await import('@/lib/razorpay');
+    return await getRazorpayClient(tenantId);
   } catch (err) {
-    logger.error('[ownerActions] Razorpay is not configured:', err);
+    logger.error('[ownerActions] Razorpay unavailable for tenant:', err);
     return null;
   }
 }
@@ -1296,7 +1294,7 @@ export async function initiateRefund(orderId: string) {
 
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, payment_status, razorpay_payment_id')
+    .select('id, payment_status, razorpay_payment_id, restaurant_id')
     .eq('id', orderId)
     .single();
 
@@ -1308,7 +1306,7 @@ export async function initiateRefund(orderId: string) {
     return { success: false, error: 'No Razorpay payment ID found' };
   }
 
-  const razorpay = await loadRazorpay();
+  const razorpay = await loadRazorpay(order.restaurant_id ?? null);
   if (!razorpay) {
     // Provider unavailable — money is captured but no refund can run.
     // Flag it so the sweep (or the owner) picks it up instead of losing it.
@@ -1430,7 +1428,7 @@ function isVerifiedWrite(res: { error: { message?: string } | null; count?: numb
 export async function runRefundRecovery(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number; failed?: number }> {
   const { data: stuckOrders, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, razorpay_payment_id, total_amount')
+    .select('id, razorpay_payment_id, total_amount, restaurant_id')
     .eq('payment_status', 'refund_processing');
 
   if (fetchError) return { success: false, error: fetchError.message };
@@ -1439,12 +1437,16 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
   let reverted = 0;
   let failed = 0;
 
-  const razorpay = await loadRazorpay();
-  if (!razorpay) {
+  if (!process.env.RAZORPAY_KEY_ID) {
     return { success: false, error: 'Payment provider is not configured' };
   }
 
   for (const order of stuckOrders ?? []) {
+    const razorpay = await loadRazorpay(order.restaurant_id ?? null);
+    if (!razorpay) {
+      logger.error(`[recoverStuckRefunds] skipping order ${order.id}: tenant unresolvable`);
+      continue;
+    }
     if (!order.razorpay_payment_id) {
       const revertedRes = await supabaseAdmin
         .from('orders')
@@ -1488,7 +1490,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
   const { data: staleFlagged, error: staleError } = await supabaseAdmin
     .from('orders')
-    .select('id, razorpay_payment_id, total_amount')
+    .select('id, razorpay_payment_id, total_amount, restaurant_id')
     .eq('payment_status', 'requires_refund')
     .lt('updated_at', graceCutoff);
 
@@ -1498,6 +1500,11 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
   }
   if (staleFlagged && staleFlagged.length > 0) {
     for (const order of staleFlagged) {
+      const razorpay = await loadRazorpay(order.restaurant_id ?? null);
+      if (!razorpay) {
+        logger.error(`[recoverStuckRefunds] skipping stale order ${order.id}: tenant unresolvable`);
+        continue;
+      }
       if (!order.razorpay_payment_id) continue;
 
       // Atomic claim: first writer flips requires_refund -> refund_processing
