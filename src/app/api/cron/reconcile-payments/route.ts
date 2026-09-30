@@ -9,17 +9,14 @@ function authorized(req: NextRequest): boolean {
   return req.headers.get('x-cron-secret') === expected;
 }
 
-type RazorpayClient = typeof import('@/lib/razorpay')['razorpay'];
+type RazorpayClient = Awaited<ReturnType<typeof import('@/lib/razorpay')['getRazorpayClient']>>;
 
-async function loadRazorpay(): Promise<RazorpayClient | null> {
-  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
-    return null;
-  }
+async function loadTenantClient(tenantId: string | null): Promise<RazorpayClient | null> {
   try {
-    const mod = await import('@/lib/razorpay');
-    return mod.razorpay;
+    const { getRazorpayClient } = await import('@/lib/razorpay');
+    return await getRazorpayClient(tenantId);
   } catch (err) {
-    logger.error('[cron/reconcile-payments] Razorpay is not configured:', err);
+    logger.error('[cron/reconcile-payments] client unavailable for tenant:', err);
     return null;
   }
 }
@@ -35,8 +32,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const razorpay = await loadRazorpay();
-  if (!razorpay) {
+  if (!process.env.RAZORPAY_KEY_ID) {
     return NextResponse.json({ ok: true, skipped: 'razorpay-not-configured' });
   }
 
@@ -44,7 +40,7 @@ export async function GET(req: NextRequest) {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data: orders, error } = await supabaseAdmin
       .from('orders')
-      .select('id, payment_status, total_amount, razorpay_order_id, razorpay_payment_id')
+      .select('id, payment_status, total_amount, razorpay_order_id, razorpay_payment_id, restaurant_id')
       .not('razorpay_order_id', 'is', null)
       .gte('updated_at', since);
     if (error) {
@@ -68,12 +64,16 @@ export async function GET(req: NextRequest) {
         total_amount: number;
         razorpay_order_id: string;
         razorpay_payment_id: string | null;
+        restaurant_id: string | null;
       };
       summary.checked++;
       let provider: ProviderPayment | null = null;
       if (o.razorpay_payment_id) {
         try {
-          provider = (await razorpay.payments.fetch(o.razorpay_payment_id)) as ProviderPayment;
+          const client = await loadTenantClient(o.restaurant_id ?? null);
+          if (client) {
+            provider = (await client.payments.fetch(o.razorpay_payment_id)) as typeof provider;
+          }
         } catch (err) {
           logger.error(`[cron/reconcile-payments] provider fetch failed for ${o.id}:`, err);
         }

@@ -11,9 +11,10 @@ vi.mock('@/lib/supabaseAdmin', () => ({
 }));
 
 vi.mock('@/lib/razorpay', () => ({
-  razorpay: { payments: { fetch: mocks.mockPaymentsFetch } },
+  getRazorpayClient: vi.fn(async () => ({ payments: { fetch: mocks.mockPaymentsFetch } })),
 }));
 
+import { getRazorpayClient } from '@/lib/razorpay';
 import { GET } from '@/app/api/cron/reconcile-payments/route';
 
 function req(secret?: string) {
@@ -42,6 +43,7 @@ describe('cron reconcile-payments (HUNT-013)', () => {
       total_amount: 450,
       razorpay_order_id: 'rzp_1',
       razorpay_payment_id: 'pay_1',
+      restaurant_id: 'tenant-1',
     };
     const mockGte = vi.fn().mockResolvedValue({ data: [order], error: null });
     const mockNot = vi.fn().mockReturnValue({ gte: mockGte });
@@ -66,6 +68,7 @@ describe('cron reconcile-payments (HUNT-013)', () => {
       expect.objectContaining({ payment_status: 'paid' }),
       { count: 'exact' }
     );
+    expect(vi.mocked(getRazorpayClient)).toHaveBeenCalledWith('tenant-1');
   });
 
   it('flags amount mismatch for review instead of paying', async () => {
@@ -169,12 +172,26 @@ describe('cron reconcile-payments (HUNT-013)', () => {
     expect(mocks.mockFrom).not.toHaveBeenCalled();
   });
 
-  it('returns 200 with skipped: razorpay-not-configured when RAZORPAY_KEY_SECRET is missing', async () => {
+  it('passes the KEY_ID gate without KEY_SECRET and fails closed per order (VC-10)', async () => {
     delete process.env.RAZORPAY_KEY_SECRET;
+    const order = {
+      id: 'o2',
+      payment_status: 'pending',
+      total_amount: 450,
+      razorpay_order_id: 'rzp_2',
+      razorpay_payment_id: 'pay_2',
+      restaurant_id: 'tenant-1',
+    };
+    const mockGte = vi.fn().mockResolvedValue({ data: [order], error: null });
+    mocks.mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({ not: vi.fn().mockReturnValue({ gte: mockGte }) }),
+    });
+    vi.mocked(getRazorpayClient).mockRejectedValueOnce(new Error('credentials missing'));
+
     const res = await GET(req('cron_test_secret'));
     const body = await res.json();
     expect(res.status).toBe(200);
-    expect(body).toEqual({ ok: true, skipped: 'razorpay-not-configured' });
-    expect(mocks.mockFrom).not.toHaveBeenCalled();
+    expect(body.checked).toBe(1);
+    expect(body.untraceable).toEqual(['o2']);
   });
 });
