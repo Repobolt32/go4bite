@@ -67,6 +67,9 @@ async function main() {
   'supabase/migrations/20261002010000_restaurant_id_unique_arbiter.sql'
 ];
 
+  // Drop old settle_rider_week if return type differed
+  await client.query(`DROP FUNCTION IF EXISTS public.settle_rider_week(uuid,date,date,integer,numeric,numeric,numeric,text);`);
+
   for (const relPath of files) {
     const fullPath = path.resolve(process.cwd(), relPath);
     console.log(`Executing ${relPath}...`);

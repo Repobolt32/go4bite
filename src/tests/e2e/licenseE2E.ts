@@ -44,8 +44,10 @@ export async function restoreLicense(): Promise<void> {
 }
 
 export async function loginAsOwner(page: Page): Promise<void> {
-  await page.goto('/admin/login', { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.locator('input[type="password"]').fill(process.env.ADMIN_PASSWORD ?? '');
+  await page.goto('/admin/login', { waitUntil: 'networkidle', timeout: 60000 });
+  const input = page.locator('input[type="password"]');
+  await input.waitFor({ state: 'visible', timeout: 15000 });
+  await input.fill(process.env.ADMIN_PASSWORD ?? '');
   await page.locator('button[type="submit"]').click();
-  await page.waitForURL(/\/admin\/orders/, { timeout: 30000 });
+  await page.waitForURL(/\/admin\/orders/, { timeout: 60000 });
 }

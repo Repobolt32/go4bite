@@ -33,3 +33,8 @@ Supabase backend. One clone = one restaurant = one Supabase project + one deploy
 - Migrations must stay restaurant-neutral (no baked coordinates, names, URLs).
 - `TEMPLATE-DRIFT` tests fail the suite if brand strings leak back in.
 - `.planning/` is read-only history of the original build; do not edit.
+
+## Rollout notes
+
+- **Rider Android App ID (`com.resto.rider`):** The Rider Android package ID is standardized to lowercase `com.resto.rider`. Any devices with legacy installs (e.g. `com.restoloop.rider` or mixed-case `com.Resto.rider`) require a complete uninstall of the old app before installing the new APK update.
+

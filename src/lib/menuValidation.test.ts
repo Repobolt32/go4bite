@@ -91,6 +91,55 @@ describe('menuValidation', () => {
       }
     });
 
+    it('T-036: preserves is_veg=false, transforms null to undefined, and allows missing is_veg', () => {
+      const items = [
+        {
+          id: '1',
+          name: 'Butter Chicken',
+          price: 350,
+          category: 'Main Course',
+          tags: [],
+          is_available: true,
+          is_veg: false,
+        },
+        {
+          id: '2',
+          name: 'Paneer Tikka',
+          price: 250,
+          category: 'Starters',
+          tags: [],
+          is_available: true,
+          is_veg: true,
+        },
+        {
+          id: '3',
+          name: 'Legacy Dish',
+          price: 100,
+          category: 'Breads',
+          tags: [],
+          is_available: true,
+          is_veg: null,
+        },
+        {
+          id: '4',
+          name: 'Untagged Dish',
+          price: 50,
+          category: 'Beverages',
+          tags: [],
+          is_available: true,
+        },
+      ];
+
+      const result = validateMenuItems(items);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data[0].is_veg).toBe(false);
+        expect(result.data[1].is_veg).toBe(true);
+        expect(result.data[2].is_veg).toBeUndefined();
+        expect(result.data[3].is_veg).toBeUndefined();
+      }
+    });
+
     it('handles empty array', () => {
       const result = validateMenuItems([]);
       expect(result.success).toBe(true);

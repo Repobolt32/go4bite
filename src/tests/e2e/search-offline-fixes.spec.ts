@@ -203,7 +203,7 @@ test.describe.serial('Search + offline-dispatch fixes', () => {
     });
     // Dispatch is disabled up-front for the offline batched trip.
     await expect(
-      card.first().locator('button:has-text("Dispatch Rider")'),
+      card.first().locator('button:has-text("Out for Delivery")'),
     ).toBeDisabled({ timeout: 10000 });
     expect(blockedAlerts).toEqual([]);
   });

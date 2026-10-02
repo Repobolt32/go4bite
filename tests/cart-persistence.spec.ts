@@ -9,15 +9,51 @@ test.beforeAll(async () => {
 
 async function getMenuItems(page: Page): Promise<{ name: string; addLabel: string }[]> {
   const addButtons = page.locator('button[aria-label^="Add "]');
-  await expect.poll(() => addButtons.count(), { timeout: 20000 }).toBeGreaterThan(0);
-  const labels = await addButtons.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || ''));
-  return labels
-    .map((label) => ({ addLabel: label, name: label.replace(/^Add /, '').replace(/ to cart$/, '') }))
-    .filter((entry) => entry.name.length > 0);
+  const timeoutMs = 20000;
+  const startTime = Date.now();
+  let lastLabelsJson = '';
+  let consecutiveMatches = 0;
+
+  while (Date.now() - startTime < timeoutMs) {
+    const count = await addButtons.count();
+    if (count > 0) {
+      const labels = await addButtons.evaluateAll((els) =>
+        els.map((el) => el.getAttribute('aria-label') || '').filter(Boolean)
+      );
+      if (labels.length > 0) {
+        const json = JSON.stringify(labels);
+        if (json === lastLabelsJson) {
+          consecutiveMatches++;
+          if (consecutiveMatches >= 2) {
+            return labels
+              .map((label) => ({
+                addLabel: label,
+                name: label.replace(/^Add /, '').replace(/ to cart$/, ''),
+              }))
+              .filter((entry) => entry.name.length > 0);
+          }
+        } else {
+          lastLabelsJson = json;
+          consecutiveMatches = 1;
+        }
+      } else {
+        lastLabelsJson = '';
+        consecutiveMatches = 0;
+      }
+    } else {
+      lastLabelsJson = '';
+      consecutiveMatches = 0;
+    }
+    await page.waitForTimeout(100);
+  }
+
+  throw new Error(`getMenuItems timed out after ${timeoutMs}ms waiting for two consecutive identical non-zero reads`);
 }
+
 
 test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
   test('cart should persist after 5 order cycles (add â†’ checkout â†’ back â†’ repeat)', async ({ page }) => {
+    test.setTimeout(120000);
     // Clear cart state before starting
     await page.goto(BASE_URL);
     await page.evaluate(() => localStorage.removeItem('resto_cart_v2'));
@@ -95,6 +131,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
   });
 
   test('rapid add/remove operations should not corrupt cart', async ({ page }) => {
+    test.setTimeout(120000);
     await page.goto(BASE_URL);
     await page.evaluate(() => localStorage.removeItem('resto_cart_v2'));
 

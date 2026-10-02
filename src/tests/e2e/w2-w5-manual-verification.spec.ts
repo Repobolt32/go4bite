@@ -317,7 +317,7 @@ test.describe.serial('W2-W5 manual verification', () => {
       await expect(pairCard).toContainText(`Stop 1 of 2 · Order #${TAG}-D1`);
       await expect(pairCard).toContainText(`Stop 2 of 2 · Order #${TAG}-D2`);
 
-      const navigate = pairCard.getByRole('link', { name: /Navigate/ });
+      const navigate = pairCard.getByRole('link', { name: 'Navigate', exact: true });
       const expectedHref = `https://www.google.com/maps/dir/?api=1&destination=${D2_LAT},${D2_LNG}&waypoints=${D1_LAT},${D1_LNG}&travelmode=driving`;
       await expect(navigate).toHaveAttribute('href', expectedHref);
       await riderPage.screenshot({ path: 'artifacts/w-verification/w4-pair-card.png' });

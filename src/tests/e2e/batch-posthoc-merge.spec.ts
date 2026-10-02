@@ -327,7 +327,10 @@ test.describe.serial('Post-hoc merge E2E', () => {
   }) => {
     test.setTimeout(180000);
     // Rider in a fresh context (owner admin cookie lives on `page`).
-    const riderContext = await (browser as Browser).newContext();
+    const riderContext = await (browser as Browser).newContext({
+      permissions: ['geolocation'],
+      geolocation: { latitude: 24.797, longitude: 85.01 },
+    });
     const riderPage = await riderContext.newPage();
     try {
       await riderPage.goto('/rider/login');

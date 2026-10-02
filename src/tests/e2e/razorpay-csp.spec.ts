@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { ensureE2EMenu } from './e2eMenuSeed';
+import { ensureE2EMenu, SEED_MENU_ITEMS, SEED_CATEGORIES } from './e2eMenuSeed';
 
 // Verifies the Razorpay checkout CSP fix end-to-end:
 // 1. checkout.js is no longer blocked by CSP and loads (200)
@@ -50,29 +50,11 @@ async function seedCartAndLocation(page: import('@playwright/test').Page): Promi
 test.beforeAll(async () => {
   await ensureE2EMenu(supabase);
 
-  const { data, error } = await supabase
-    .from('menu_items')
-    .select('id, name, price, is_available, category_id, categories(name)')
-    .eq('is_available', true)
-    .limit(1);
-
-  if (error || !data || data.length === 0) {
-    throw new Error(`E2E pre-condition failed: no available menu_items found. ${error?.message ?? ''}`);
-  }
-
-  const item = data[0] as unknown as {
-    id: string;
-    name: string;
-    price: number;
-    is_available: boolean;
-    categories?: { name?: string } | null;
-  };
-
   cartItem = {
-    id: item.id,
-    name: item.name,
-    price: item.price,
-    category: item.categories?.name ?? 'Main Course',
+    id: SEED_MENU_ITEMS[0].id,
+    name: SEED_MENU_ITEMS[0].name,
+    price: SEED_MENU_ITEMS[0].price,
+    category: SEED_CATEGORIES[0].name,
     tags: [],
     is_available: true,
     quantity: 2,
