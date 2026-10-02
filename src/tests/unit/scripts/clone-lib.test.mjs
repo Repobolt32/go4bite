@@ -40,7 +40,7 @@ describe('composeCloneEnv', () => {
     'CAPACITOR_SERVER_URL=https://old.vercel.app',
   ].join('\n');
   const input = {
-    slug: 'spice-garden', name: 'Spice Garden', tagline: 'Fresh', city: 'Pune', phone: '+919876543210',
+    slug: 'spice-garden', name: 'Spice Garden', tagline: 'Fresh', city: 'Pune', phone: '+919812345678',
     lat: 18.52, lng: 73.85, radiusKm: 7, trialDays: 7, adminPassword: 'pw-12345678',
     supabaseUrl: 'https://abc.supabase.co', supabasePublishableKey: 'pub', supabaseSecretKey: 'sec',
     deployUrl: 'https://spice-garden.vercel.app',

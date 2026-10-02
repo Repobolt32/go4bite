@@ -23,7 +23,7 @@ import { provisionRestaurant } from '@/app/actions/onboardingActions';
 
 const input = {
   slug: 'spice-garden', name: 'Spice Garden', tagline: 'Fresh', city: 'Pune',
-  phone: '+919876543210', lat: 18.52, lng: 73.85, radiusKm: 7, trialDays: 7,
+  phone: '+919812345678', lat: 18.52, lng: 73.85, radiusKm: 7, trialDays: 7,
   adminPassword: 'correct-horse-battery', supabaseUrl: 'https://abc.supabase.co',
   supabasePublishableKey: 'pub', supabaseSecretKey: 'sec',
 };
@@ -91,7 +91,7 @@ describe('provisionRestaurant', () => {
     expect(r.data?.slug).toBe('spice-garden');
     expect(r.data?.cloneCommand).toContain('npm run clone -- spice-garden');
     expect(fsMocks.writeFile).toHaveBeenCalledWith(
-      expect.stringContaining('onboarding/spice-garden.json'),
+      expect.stringMatching(/[\\/]onboarding[\\/]spice-garden\.json$/),
       expect.stringContaining('"slug": "spice-garden"'),
       'utf8'
     );

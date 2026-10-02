@@ -12,7 +12,7 @@ function fillMinimalForm() {
   fireEvent.change(screen.getByLabelText(/restaurant name/i), { target: { value: 'Spice Garden' } });
   fireEvent.change(screen.getByLabelText(/tagline/i), { target: { value: 'Fresh' } });
   fireEvent.change(screen.getByLabelText(/city/i), { target: { value: 'Pune' } });
-  fireEvent.change(screen.getByLabelText(/phone/i), { target: { value: '+919876543210' } });
+  fireEvent.change(screen.getByLabelText(/phone/i), { target: { value: '+919812345678' } });
   fireEvent.change(screen.getByLabelText(/admin password/i), { target: { value: 'correct-horse-battery' } });
   // latitude/longitude via MapPinPicker fallback
   fireEvent.change(screen.getByLabelText(/latitude/i), { target: { value: '18.52' } });

@@ -130,7 +130,7 @@ export default function OnboardingForm({ apiKey }: Props) {
 
       <label className="block text-xs font-bold uppercase text-gray-500">
         Phone
-        <input aria-label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+919876543210" className="w-full mt-1 p-3 bg-white/5 border border-white/10 rounded-xl text-white" required />
+        <input aria-label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+919812345678" className="w-full mt-1 p-3 bg-white/5 border border-white/10 rounded-xl text-white" required />
       </label>
 
       <label className="block text-xs font-bold uppercase text-gray-500">

@@ -3,7 +3,7 @@ import { validateOnboardingInput, slugifyResto } from '@/types/onboarding';
 
 const valid = {
   slug: 'spice-garden', name: 'Spice Garden', tagline: 'Fresh & Fast', city: 'Pune',
-  phone: '+919876543210', lat: 18.52, lng: 73.85, radiusKm: 7, trialDays: 7,
+  phone: '+919812345678', lat: 18.52, lng: 73.85, radiusKm: 7, trialDays: 7,
   adminPassword: 'correct-horse-battery', supabaseUrl: 'https://abc.supabase.co',
   supabasePublishableKey: 'pub', supabaseSecretKey: 'sec',
 };
