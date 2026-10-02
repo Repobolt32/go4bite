@@ -20,7 +20,7 @@ Rather than forcing these heterogeneous concerns into a single monolithic config
 | **1. Public Identity** | `config/restaurant.ts` | Client + Server (Public) | Read `NEXT_PUBLIC_RESTO_*` for customer-facing branding (name, tagline, phone, city, hero image). Safe for client bundles. |
 | **2. Geolocation Bounds** | `src/lib/validation.ts` (`getRestoCoordinates`) | Server + Validated Client | Strictly validates and parses `NEXT_PUBLIC_RESTO_LAT` and `NEXT_PUBLIC_RESTO_LNG`, throwing early if unconfigured to prevent corrupted orders. |
 | **3. Pricing & Economics** | `src/lib/pricing.ts` | Server Logic | Reads `DELIVERY_FEE_*` and `BONUS_*` env vars. Kept server-side to avoid leaking delivery fee algorithms and rider bonus formulas to client bundles. |
-| **4. Operational State** | Database table `restaurant_settings` | Dynamic DB State | Runtime operational state (store open/closed, min order value, manual delivery toggle) updated dynamically by the owner via the admin dashboard without requiring redeployments. |
+| **4. Operational State** | Database table `restaurant_settings` + `app_settings` (row `id='global'`) | Dynamic DB State | `app_settings` (row `id='global'`) holds `delivery_enabled` + `max_delivery_radius` — the single canonical delivery switch (spec 2026-10-02 D1). `restaurant_settings.online_status` is retired from application code; column retained for history. Remaining operational state (prep time, auto-reject, min order, hours) stays in `restaurant_settings` and is updated dynamically without redeploys. |
 
 ## Rationale & Safety
 

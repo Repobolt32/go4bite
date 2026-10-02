@@ -67,10 +67,12 @@ export async function toggleOnlineStatus(online: boolean) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
+  // Spec D1: app_settings.delivery_enabled is the single canonical on/off switch.
+  // restaurant_settings.online_status is retired from app code (column kept).
   const { data, error } = await supabaseAdmin
-    .from('restaurant_settings')
-    .update({ online_status: online, updated_at: new Date().toISOString() })
-    .eq('id', 1)
+    .from('app_settings')
+    .update({ delivery_enabled: online, updated_at: new Date().toISOString() })
+    .eq('id', 'global')
     .select()
     .single();
 

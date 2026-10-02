@@ -211,18 +211,15 @@ export async function createOrder(input: OrderInput) {
       return true;
     }).map(o => ({ id: o.id, type: o.type as 'discount_percent' | 'free_delivery', config: o.config as { percent?: number; max_amount?: number; threshold?: number } }));
 
-    // Check restaurant settings before creating order (online status, min order amount, operating hours)
+    // Check restaurant settings before creating order (operating hours, min order amount).
+    // Spec D1: the on/off gate is delivery_enabled below (single source of truth).
     const { data: settings } = await supabaseAdmin
       .from('restaurant_settings')
-      .select('online_status, min_order_amount, open_time, close_time')
+      .select('min_order_amount, open_time, close_time')
       .eq('id', 1)
       .single();
 
     if (settings) {
-      if (!settings.online_status) {
-        return { success: false, error: 'Restaurant is currently unavailable. Please check back later.' };
-      }
-
       if (!isWithinOperatingHours(settings.open_time, settings.close_time)) {
         return { success: false, error: 'Restaurant is currently closed. Please check operating hours.' };
       }

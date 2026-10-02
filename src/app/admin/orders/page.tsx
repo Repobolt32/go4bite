@@ -41,14 +41,14 @@ export default async function AdminOrdersPage({
     initialOrders = recentOrders || [];
   }
 
-  // Fetch online status
-  const { data: settings } = await supabaseAdmin
-    .from('restaurant_settings')
-    .select('online_status')
-    .eq('id', 1)
+  // Spec D1: canonical delivery toggle lives in app_settings.
+  const { data: appSettings } = await supabaseAdmin
+    .from('app_settings')
+    .select('delivery_enabled')
+    .eq('id', 'global')
     .single();
 
-  const onlineStatus = settings?.online_status ?? true;
+  const onlineStatus = appSettings?.delivery_enabled ?? true;
 
   return (
     <div className="space-y-8">

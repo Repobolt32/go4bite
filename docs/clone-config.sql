@@ -35,6 +35,7 @@ WHERE r.restaurant_id = '<RESTO_ID>'
   AND o.restaurant_id IS NULL;
 
 -- 4. Owner dashboard defaults for this clone.
+-- online_status is retired from app code (spec D1); the canonical switch is app_settings.delivery_enabled above.
 UPDATE public.restaurant_settings
 SET online_status = true, prep_time_minutes = 20, auto_reject_minutes = 5
 WHERE id = 1;

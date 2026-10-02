@@ -49,24 +49,24 @@ describe('COD Integration: Offline Restaurant Rejection', () => {
       await supabase.from('order_items').delete().eq('order_id', testOrderId);
       await supabase.from('orders').delete().eq('id', testOrderId);
     }
-    await supabase.from('restaurant_settings').update({ online_status: true }).eq('id', 1);
+    await supabase.from('app_settings').update({ delivery_enabled: true }).eq('id', 'global');
   });
 
   it('should reject COD order when restaurant is offline', async () => {
     const { error: settingsError } = await supabase
-      .from('restaurant_settings')
-      .update({ online_status: false })
-      .eq('id', 1);
+      .from('app_settings')
+      .update({ delivery_enabled: false })
+      .eq('id', 'global');
 
     expect(settingsError).toBeNull();
 
     const { data: settings } = await supabase
-      .from('restaurant_settings')
-      .select('online_status')
-      .eq('id', 1)
+      .from('app_settings')
+      .select('delivery_enabled')
+      .eq('id', 'global')
       .single();
 
-    expect(settings?.online_status).toBe(false);
+    expect(settings?.delivery_enabled).toBe(false);
 
     const item = testMenuItem!;
     const input = {
@@ -92,14 +92,14 @@ describe('COD Integration: Offline Restaurant Rejection', () => {
 
     const result = await createOrder(input);
     expect(result.success).toBe(false);
-    expect(result.error).toContain('unavailable');
+    expect(result.error).toContain('disabled');
   }, 15000);
 
   it('should allow COD order after restaurant comes back online', async () => {
     const { error: settingsError } = await supabase
-      .from('restaurant_settings')
-      .update({ online_status: true })
-      .eq('id', 1);
+      .from('app_settings')
+      .update({ delivery_enabled: true })
+      .eq('id', 'global');
 
     expect(settingsError).toBeNull();
 

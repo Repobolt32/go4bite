@@ -153,14 +153,14 @@ test.describe('failure-path sweep: customer location & cart', () => {
   test('1.5 restaurant offline mid-checkout rejects, cart preserved', async ({ page, context }) => {
     test.setTimeout(120000);
     const phone = uniqPhone('94');
-    let prevOnline: boolean | null = null;
+    let prevEnabled: boolean | null = null;
     try {
-      const { data: settings } = await supabase
-        .from('restaurant_settings')
-        .select('online_status')
-        .eq('id', 1)
+      const { data: appSettings } = await supabase
+        .from('app_settings')
+        .select('delivery_enabled')
+        .eq('id', 'global')
         .single();
-      prevOnline = settings?.online_status ?? true;
+      prevEnabled = appSettings?.delivery_enabled ?? true;
       await context.grantPermissions(['geolocation']);
       await seedCartCheckout(page);
       await fillContact(page, 'Sweep 1.5', phone);
@@ -168,14 +168,14 @@ test.describe('failure-path sweep: customer location & cart', () => {
       await detectLocation(page);
       await expectLocationVerified(page);
       // Owner goes offline while the cart is full.
-      await supabase.from('restaurant_settings').update({ online_status: false }).eq('id', 1);
+      await supabase.from('app_settings').update({ delivery_enabled: false }).eq('id', 'global');
       await page.locator('button:has-text("Cash on Delivery")').click();
-      await expect(page.locator('div.bg-red-50', { hasText: /currently unavailable/i })).toBeVisible({ timeout: 30000 });
+      await expect(page.locator('div.bg-red-50', { hasText: /currently unavailable|disabled/i })).toBeVisible({ timeout: 30000 });
       expect(page.url()).toContain('/checkout');
       expect(await ordersByPhone(phone)).toHaveLength(0);
       expect(await cartCount(page)).toBeGreaterThan(0);
     } finally {
-      await supabase.from('restaurant_settings').update({ online_status: prevOnline ?? true }).eq('id', 1);
+      await supabase.from('app_settings').update({ delivery_enabled: prevEnabled ?? true }).eq('id', 'global');
       await cleanupOrdersByPhone(phone);
     }
   });
