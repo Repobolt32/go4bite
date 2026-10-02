@@ -20,6 +20,7 @@
     "test:e2e:install": "npx playwright install --with-deps",
     "verify:cod": "npm run lint && npm run build && npm run test:cod:unit && npm run test:cod:integration && npm run test:cod:e2e",
     "verify:clone": "node scripts/verify-clone-names.mjs",
+    "clone": "node scripts/clone.mjs",
     "electron:dev": "wait-on http-get://localhost:3000 && electron .",
     "electron:start": "electron .",
     "electron:build": "electron-builder --win",

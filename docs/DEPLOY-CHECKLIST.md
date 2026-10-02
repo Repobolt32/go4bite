@@ -1,5 +1,13 @@
 # Per-Restaurant Deploy Checklist
 
+## Onboarding pipeline (fast path — spec: docs/superpowers/specs/2026-10-02-five-minute-onboarding.md)
+
+1. Create Supabase project + `npx supabase db push` (schema must exist before the form).
+2. Template repo: set `SETUP_TOKEN` in `.env`, `npm run dev`, open `/setup`, fill the form → Create.
+3. `npm run clone -- <slug>` → `../go4bite-<slug>` (renames + `.env` + install + verify).
+4. Deploy clone to Vercel; smoke-test COD order; hand over links.
+Manual fallback: `docs/clone-config.sql` + hand-editing `.env` still work.
+
 1. Copy template repo → new git repo per restaurant.
 2. Create per-restaurant Supabase project → run `supabase db reset` (which runs `supabase/seed.sql` for starter menu items) or apply migrations and run `supabase/seed.sql` manually. Create `.env.local` from `.env.example` with restaurant values.
 3. Set env vars in Vercel: `NEXT_PUBLIC_RESTO_NAME/CITY/PHONE/LAT/LNG/ID`, `NEXT_PUBLIC_ALLOWED_ORIGINS`, Supabase creds, `ADMIN_PASSWORD`, `JWT_SECRET`.

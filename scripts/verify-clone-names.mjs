@@ -38,8 +38,28 @@ if (fs.existsSync(stringsPath)) {
 
 // 3. Validation summary
 const isTemplateDefault = pkgName === 'Resto' || appId === 'com.Resto.dashboard' || appName === 'Resto Rider';
-if (process.env.STRICT_CLONE_CHECK === 'true' && isTemplateDefault) {
-  console.error('\n❌ STRICT_CLONE_CHECK failed: template defaults detected for production clone deployment.');
+
+// 4. .env sanity (onboarding pipeline, spec §7)
+const envPath = path.join(root, '.env');
+let envProblems = [];
+if (fs.existsSync(envPath)) {
+  const env = Object.fromEntries(
+    fs.readFileSync(envPath, 'utf8').split(/\r?\n/)
+      .filter(l => l.includes('=') && !l.trimStart().startsWith('#'))
+      .map(l => { const i = l.indexOf('='); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; })
+  );
+  const need = ['NEXT_PUBLIC_RESTO_NAME', 'NEXT_PUBLIC_RESTO_ID', 'NEXT_PUBLIC_RESTO_LAT', 'NEXT_PUBLIC_RESTO_LNG', 'ADMIN_PASSWORD', 'NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SECRET_KEY'];
+  for (const k of need) if (!env[k] || /your-|<RESTO|admin-password-here/.test(env[k])) envProblems.push(`${k} missing or placeholder`);
+  if (env.NEXT_PUBLIC_RESTO_ID && !/^[a-z0-9-]{3,40}$/.test(env.NEXT_PUBLIC_RESTO_ID)) envProblems.push('NEXT_PUBLIC_RESTO_ID not slug-shaped');
+  if (env.NEXT_PUBLIC_RESTO_NAME && env.NEXT_PUBLIC_RESTO_NAME !== pkgName) { /* informational only */ }
+  console.log(`• .env: ${envProblems.length ? '❌ ' + envProblems.join('; ') : 'OK'}`);
+} else {
+  envProblems.push('.env not found');
+}
+
+const failed = envProblems.length > 0;
+if (process.env.STRICT_CLONE_CHECK === 'true' && (isTemplateDefault || failed)) {
+  console.error('\n❌ STRICT_CLONE_CHECK failed:', failed ? envProblems.join('; ') : 'template defaults detected');
   process.exit(1);
 }
 
