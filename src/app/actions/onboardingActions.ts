@@ -114,7 +114,8 @@ export async function provisionRestaurant(
     // 7. central license registration
     const central = createClient(licenseUrl, centralKey, { auth: { persistSession: false } });
     const { error: licErr } = await central.from('restaurants').upsert({
-      restaurant_id: input.slug, active: true, plan_expiry: expiryDate,
+      restaurant_id: input.slug, name: input.name, phone: input.phone,
+      active: true, plan_expiry: expiryDate,
       plan_id: 'starter', included_orders: 250, overage_rate: 2.50,
     }, { onConflict: 'restaurant_id' });
     if (licErr) {
