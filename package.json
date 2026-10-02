@@ -23,6 +23,7 @@
     "clone": "node scripts/clone.mjs",
     "electron:dev": "wait-on http-get://localhost:3000 && electron .",
     "electron:start": "electron .",
+    "preelectron:build": "node scripts/build-standalone.mjs",
     "electron:build": "electron-builder --win",
     "electron:icons": "node scripts/generate-icons.js",
     "tunnel": "node scripts/start-tunnel.mjs"
@@ -89,7 +90,9 @@
       "electron/.next/standalone/**/*",
       "!**/.env*"
     ],
-    "extraResources": [],
+    "extraResources": [
+      { "from": ".env", "to": ".env" }
+    ],
     "win": {
       "target": "nsis",
       "icon": "electron/assets/icon.png"

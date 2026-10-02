@@ -1,8 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { login } from '@/app/actions/authActions';
+import { getPublicLicenseState } from '@/app/actions/licenseActions';
+import RenewalCard from '@/components/admin/RenewalCard';
 import { motion } from 'framer-motion';
 import { Lock, Loader2, ArrowRight, Pizza, Eye, EyeOff } from 'lucide-react';
 import { restaurant } from '../../../../config/restaurant';
@@ -12,7 +14,12 @@ export default function AdminLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [locked, setLocked] = useState<boolean | null>(null);
   const router = useRouter();
+
+  useEffect(() => {
+    getPublicLicenseState().then(s => setLocked(s.locked)).catch(() => setLocked(false));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,23 +70,30 @@ export default function AdminLoginPage() {
           <p className="text-gray-500 font-medium tracking-wide">Enter the secret key to access the terminal.</p>
         </div>
 
-        <div className="bg-white/[0.03] backdrop-blur-2xl border border-white/10 p-8 rounded-[2.5rem] shadow-2xl">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-2">
-              <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-500 ml-1">
-                Security Password
-              </label>
-              <div className="relative group">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
-                <input
-                  autoFocus
-                  type={inputType}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-12 pr-12 py-4 bg-white/[0.02] border border-white/5 rounded-2xl text-white placeholder:text-gray-700 outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all font-mono"
-                  required
-                />
+        {locked === true ? (
+          <RenewalCard
+            upiId={process.env.NEXT_PUBLIC_RENEWAL_UPI || ''}
+            platformWhatsApp={process.env.NEXT_PUBLIC_PLATFORM_WHATSAPP || ''}
+          />
+        ) : (
+          <div className="bg-white/[0.03] backdrop-blur-2xl border border-white/10 p-8 rounded-[2.5rem] shadow-2xl">
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <div className="space-y-2">
+                <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-500 ml-1">
+                  Security Password
+                </label>
+                <div className="relative group">
+                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
+                  <input
+                    autoFocus
+                    aria-label="Security Password"
+                    type={inputType}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full pl-12 pr-12 py-4 bg-white/[0.02] border border-white/5 rounded-2xl text-white placeholder:text-gray-700 outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all font-mono"
+                    required
+                  />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
@@ -119,6 +133,7 @@ export default function AdminLoginPage() {
             </motion.button>
           </form>
         </div>
+        )}
         
         <p className="text-center mt-12 text-gray-600 text-xs font-bold tracking-widest uppercase opacity-40">
           {`${restaurant.name} Secure Protocol`}
