@@ -84,6 +84,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+onboarding/*.json
 env
 node_modules/
 .next/
