@@ -20,8 +20,10 @@
     "test:e2e:install": "npx playwright install --with-deps",
     "verify:cod": "npm run lint && npm run build && npm run test:cod:unit && npm run test:cod:integration && npm run test:cod:e2e",
     "verify:clone": "node scripts/verify-clone-names.mjs",
+    "clone": "node scripts/clone.mjs",
     "electron:dev": "wait-on http-get://localhost:3000 && electron .",
     "electron:start": "electron .",
+    "preelectron:build": "node scripts/build-standalone.mjs",
     "electron:build": "electron-builder --win",
     "electron:icons": "node scripts/generate-icons.js",
     "tunnel": "node scripts/start-tunnel.mjs"
@@ -88,7 +90,9 @@
       "electron/.next/standalone/**/*",
       "!**/.env*"
     ],
-    "extraResources": [],
+    "extraResources": [
+      { "from": ".env", "to": ".env" }
+    ],
     "win": {
       "target": "nsis",
       "icon": "electron/assets/icon.png"

@@ -26,7 +26,7 @@ All owner dashboard UI is implemented and working. These files are DONE:
 | OrderCard | `src/components/owner/OrderCard.tsx` | Single order card. Accept/Food Ready/Dispatch buttons. |
 | PrepTimer | `src/components/owner/PrepTimer.tsx` | Countdown MM:SS until prep_deadline. Urgent styling <5min. |
 | RiderPanel | `src/components/owner/RiderPanel.tsx` | Rider assignment status. Realtime listener. |
-| OnlineToggle | `src/components/owner/OnlineToggle.tsx` | ON/OFF toggle for restaurant_settings.online_status. |
+| OnlineToggle | `src/components/owner/OnlineToggle.tsx` | ON/OFF toggle for app_settings.delivery_enabled. |
 | ownerActions | `src/app/actions/ownerActions.ts` | Server actions: acceptOrder, markFoodReady, dispatchOrder, toggleOnlineStatus, etc. |
 | settingsActions | `src/app/actions/settingsActions.ts` | Server actions: getAppSettings, updateAppSettings. |
 | authActions | `src/app/actions/authActions.ts` | Server actions: login (passwordâ†’JWTâ†’cookie), logout. |

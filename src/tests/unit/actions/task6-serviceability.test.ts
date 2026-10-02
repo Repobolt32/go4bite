@@ -40,8 +40,28 @@ vi.mock('jose', () => ({
   jwtVerify: vi.fn(() => Promise.resolve()),
 }));
 
+const credMocks = vi.hoisted(() => ({
+  getDeploymentTenantId: vi.fn(async (): Promise<string | null> => null),
+  resolveRazorpayCredentials: vi.fn(async () => ({
+    keyId: 'rzp_test_unit',
+    keySecret: 'test_secret',
+    webhookSecret: 'whsec_test',
+  })),
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  PaymentTenantError: class PaymentTenantError extends Error {
+    constructor(m: string) {
+      super(m);
+      this.name = 'PaymentTenantError';
+    }
+  },
+  getDeploymentTenantId: credMocks.getDeploymentTenantId,
+  resolveRazorpayCredentials: credMocks.resolveRazorpayCredentials,
+}));
+
 vi.mock('@/lib/razorpay', () => ({
-  razorpay: { orders: { create: vi.fn() } },
+  getRazorpayClient: vi.fn(async () => ({ orders: { create: vi.fn() } })),
 }));
 
 vi.mock('razorpay/dist/utils/razorpay-utils', () => ({

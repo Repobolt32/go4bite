@@ -50,16 +50,34 @@ vi.mock('jose', () => ({
   jwtVerify: vi.fn(() => Promise.resolve()),
 }));
 
+const credMocks = vi.hoisted(() => ({
+  getDeploymentTenantId: vi.fn(async (): Promise<string | null> => null),
+  resolveRazorpayCredentials: vi.fn(async () => ({
+    keyId: 'rzp_test_unit',
+    keySecret: 'test_secret',
+    webhookSecret: 'whsec_test',
+  })),
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  PaymentTenantError: class PaymentTenantError extends Error {
+    constructor(m: string) {
+      super(m);
+      this.name = 'PaymentTenantError';
+    }
+  },
+  getDeploymentTenantId: credMocks.getDeploymentTenantId,
+  resolveRazorpayCredentials: credMocks.resolveRazorpayCredentials,
+}));
+
 vi.mock('@/lib/razorpay', () => ({
-  razorpay: {
+  getRazorpayClient: vi.fn(async () => ({
     orders: {
       create: rzpMocks.razorpayOrdersCreate,
       fetch: rzpMocks.razorpayOrdersFetch,
     },
-    payments: {
-      fetch: rzpMocks.razorpayPaymentsFetch,
-    },
-  },
+    payments: { fetch: rzpMocks.razorpayPaymentsFetch },
+  })),
 }));
 
 vi.mock('razorpay/dist/utils/razorpay-utils', () => ({
@@ -90,6 +108,7 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
 }));
 
+import { getRazorpayClient } from '@/lib/razorpay'; // module is vi.mock'd above
 import {
   createOrder,
   generateRazorpayOrder,
@@ -99,6 +118,7 @@ import {
 } from '@/app/actions/orderActions';
 import { getLicenseState } from '@/lib/license';
 import { redactPhone } from '@/lib/redaction';
+import { PaymentTenantError } from '@/lib/razorpayCredentials';
 
 describe('orderActions', () => {
   let currentTable = '';
@@ -140,6 +160,14 @@ describe('orderActions', () => {
     rzpMocks.razorpayOrdersCreate.mockReset();
     rzpMocks.razorpayOrdersFetch.mockReset();
     rzpMocks.validatePaymentVerification.mockReset();
+    rzpMocks.razorpayPaymentsFetch.mockReset();
+    rzpMocks.razorpayPaymentsFetch.mockResolvedValue({ id: 'pay_test_abc', status: 'captured', amount: 40000, amount_refunded: 0 });
+    credMocks.resolveRazorpayCredentials.mockReset();
+    credMocks.resolveRazorpayCredentials.mockResolvedValue({ keyId: 'rzp_test_unit', keySecret: 'test_secret', webhookSecret: 'whsec_test' });
+    credMocks.getDeploymentTenantId.mockReset();
+    credMocks.getDeploymentTenantId.mockResolvedValue(null);
+    vi.mocked(getRazorpayClient).mockReset();
+    vi.mocked(getRazorpayClient).mockResolvedValue({ orders: { create: rzpMocks.razorpayOrdersCreate, fetch: rzpMocks.razorpayOrdersFetch }, payments: { fetch: rzpMocks.razorpayPaymentsFetch } } as unknown as Awaited<ReturnType<typeof getRazorpayClient>>);
     distanceMocks.getGoogleMapsRouteData.mockReset();
     distanceMocks.getGoogleMapsRouteData.mockResolvedValue({ distanceKm: 2.5, durationSeconds: 300 });
         vi.mocked(getLicenseState).mockReset();
@@ -487,6 +515,32 @@ authMocks.verifyCustomerSession.mockReset();
       expect(rpcCall.p_order.delivery_fee).toBe(0);
       expect(rpcCall.p_order.applied_offers).toHaveLength(2);
     });
+
+    it('stamps the deployment tenant into p_order (VC-5: env resolves)', async () => {
+      credMocks.getDeploymentTenantId.mockResolvedValueOnce('tenant-A');
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(true);
+      expect(mocks.mockRpc.mock.calls[0][1].p_order.restaurant_id).toBe('tenant-A');
+    });
+
+    it('stamps null when the deployment tenant is unset (VC-5: env unset)', async () => {
+      credMocks.getDeploymentTenantId.mockResolvedValueOnce(null);
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(true);
+      expect(mocks.mockRpc.mock.calls[0][1].p_order.restaurant_id).toBeNull();
+    });
+
+    it('fails with an actionable error when env set but no restaurants row (VC-5)', async () => {
+      credMocks.getDeploymentTenantId.mockRejectedValueOnce(
+        new PaymentTenantError(
+          'NEXT_PUBLIC_RESTO_ID=resto-x has no matching restaurants row. Run docs/clone-config.sql step 3.'
+        )
+      );
+      const result = await createOrder(validInput);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('clone-config.sql step 3');
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
+    });
   });
 
   describe('createOrder license gate', () => {
@@ -636,6 +690,82 @@ authMocks.verifyCustomerSession.mockReset();
         expect.objectContaining({ amount: 25050, currency: 'INR' })
       );
     });
+
+    it('returns the tenant keyId on the fresh-create path (VC-7)', async () => {
+      const res = await generateRazorpayOrder('order-1');
+      expect(res.success).toBe(true);
+      expect(res.keyId).toBe('rzp_test_unit');
+    });
+
+    it('returns the tenant keyId on the idempotent-reuse path (VC-7)', async () => {
+      rzpMocks.razorpayOrdersFetch.mockResolvedValueOnce({
+        id: 'order_rzp_1',
+        amount: 40000,
+        status: 'created',
+      });
+      mocks.mockSingle.mockImplementationOnce(async () => ({
+        data: {
+          id: 'order-1',
+          online_status: true,
+          payment_status: 'pending',
+          total_amount: 400,
+          razorpay_order_id: 'order_rzp_1',
+          customer_phone: '1234567890',
+          order_status: 'confirmed',
+          restaurant_id: 'tenant-9',
+        },
+        error: null,
+      }));
+      const res = await generateRazorpayOrder('order-1');
+      expect(res.success).toBe(true);
+      expect(res.razorpayOrderId).toBe('order_rzp_1');
+      expect(res.keyId).toBe('rzp_test_unit');
+    });
+
+    it('resolves credentials + client with the DB order row tenant (VC-7)', async () => {
+      mocks.mockSingle.mockImplementationOnce(async () => ({
+        data: {
+          id: 'order-1',
+          online_status: true,
+          payment_status: 'pending',
+          total_amount: 400,
+          razorpay_order_id: null,
+          customer_phone: '1234567890',
+          order_status: 'confirmed',
+          restaurant_id: 'tenant-9',
+        },
+        error: null,
+      }));
+      const res = await generateRazorpayOrder('order-1');
+      expect(res.success).toBe(true);
+      expect(credMocks.resolveRazorpayCredentials).toHaveBeenCalledWith('tenant-9');
+      expect(vi.mocked(getRazorpayClient)).toHaveBeenCalledWith('tenant-9');
+    });
+
+    it('fails loudly with an actionable error when the order has no tenant (VC-18)', async () => {
+      mocks.mockSingle.mockImplementationOnce(async () => ({
+        data: {
+          id: 'order-1',
+          online_status: true,
+          payment_status: 'pending',
+          total_amount: 400,
+          razorpay_order_id: null,
+          customer_phone: '1234567890',
+          order_status: 'confirmed',
+          restaurant_id: null,
+        },
+        error: null,
+      }));
+      credMocks.resolveRazorpayCredentials.mockRejectedValueOnce(
+        new PaymentTenantError(
+          'Payment tenant not configured. Set NEXT_PUBLIC_RESTO_ID and run docs/clone-config.sql step 3.'
+        )
+      );
+      const res = await generateRazorpayOrder('order-1');
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('Payment tenant not configured');
+      expect(rzpMocks.razorpayOrdersCreate).not.toHaveBeenCalled();
+    });
   });
 
   describe('verifyPaymentSignature', () => {
@@ -665,7 +795,6 @@ authMocks.verifyCustomerSession.mockReset();
       rzpMocks.validatePaymentVerification.mockReturnValue(false);
 
       process.env.E2E_MODE = 'false';
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
 
       const result = await verifyPaymentSignature(mockCallback);
       expect(result.success).toBe(false);
@@ -676,7 +805,6 @@ authMocks.verifyCustomerSession.mockReset();
       // CRITICAL: E2E_MODE must not bypass real signature verification
       process.env.E2E_MODE = 'true';
       process.env.NODE_ENV = 'development'; // not production
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
       rzpMocks.validatePaymentVerification.mockReturnValue(false);
 
       const testCallback = {
@@ -711,7 +839,6 @@ authMocks.verifyCustomerSession.mockReset();
     it('should verify payment with valid HMAC in normal (non-E2E) mode', async () => {
       const ORIGINAL_E2E = process.env.E2E_MODE;
       process.env.E2E_MODE = 'false';
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
       rzpMocks.validatePaymentVerification.mockReturnValue(true);
 
       try {
@@ -732,7 +859,6 @@ authMocks.verifyCustomerSession.mockReset();
     });
 
     it('HUNT-012: rejects when provider amount does not match the order total', async () => {
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
       rzpMocks.validatePaymentVerification.mockReturnValue(true);
       rzpMocks.razorpayPaymentsFetch.mockResolvedValueOnce({
         id: 'pay_test_abc', status: 'captured', amount: 39000, amount_refunded: 0,
@@ -748,7 +874,6 @@ authMocks.verifyCustomerSession.mockReset();
     });
 
     it('HUNT-012: fails closed when the provider is unreachable', async () => {
-      process.env.RAZORPAY_KEY_SECRET = 'test_secret';
       rzpMocks.validatePaymentVerification.mockReturnValue(true);
       rzpMocks.razorpayPaymentsFetch.mockRejectedValueOnce(new Error('provider down'));
       mocks.mockSingle.mockResolvedValueOnce({
@@ -877,20 +1002,58 @@ authMocks.verifyCustomerSession.mockReset();
       }
     });
 
-    it('should return error when RAZORPAY_KEY_SECRET is not configured', async () => {
-      const ORIGINAL_E2E = process.env.E2E_MODE;
-      const ORIGINAL_SECRET = process.env.RAZORPAY_KEY_SECRET;
-      process.env.E2E_MODE = 'false';
-      delete process.env.RAZORPAY_KEY_SECRET;
+    it('returns an actionable error when tenant credentials cannot be resolved', async () => {
+      credMocks.resolveRazorpayCredentials.mockRejectedValueOnce(
+        new PaymentTenantError('RAZORPAY_KEY_SECRET is not configured in environment variables')
+      );
+      const res = await verifyPaymentSignature({
+        razorpay_order_id: 'order_rzp_1',
+        razorpay_payment_id: 'pay_1',
+        razorpay_signature: 'sig',
+      });
+      expect(res.success).toBe(false);
+      expect(res.error).toContain('RAZORPAY_KEY_SECRET');
+    });
 
-      try {
-        const result = await verifyPaymentSignature(mockCallback);
-        expect(result.success).toBe(false);
-        expect(result.error).toBe('Server configuration error');
-      } finally {
-        process.env.E2E_MODE = ORIGINAL_E2E;
-        if (ORIGINAL_SECRET) process.env.RAZORPAY_KEY_SECRET = ORIGINAL_SECRET;
-      }
+    it('validates the signature with the tenant from the DB order row (VC-8)', async () => {
+      mocks.mockSingle.mockImplementationOnce(async () => ({
+        data: {
+          id: 'order-1',
+          payment_status: 'pending',
+          order_status: 'confirmed',
+          cancelled_by: null,
+          total_amount: 400,
+          razorpay_order_id: 'order_rzp_1',
+          restaurant_id: 'tenant-9',
+        },
+        error: null,
+      }));
+      rzpMocks.validatePaymentVerification.mockReturnValueOnce(true);
+      rzpMocks.razorpayPaymentsFetch.mockResolvedValue({
+        id: 'pay_1',
+        status: 'captured',
+        amount: 40000,
+        amount_refunded: 0,
+      });
+      const res = await verifyPaymentSignature({
+        razorpay_order_id: 'order_rzp_1',
+        razorpay_payment_id: 'pay_1',
+        razorpay_signature: 'sig',
+      });
+      expect(credMocks.resolveRazorpayCredentials).toHaveBeenCalledWith('tenant-9');
+      expect(res.success).toBe(true);
+    });
+
+    it('loads the order row before validating the signature (VC-8 ordering)', async () => {
+      mocks.mockSingle.mockResolvedValueOnce({ data: null, error: { message: 'not found' } });
+      const res = await verifyPaymentSignature({
+        razorpay_order_id: 'order_missing',
+        razorpay_payment_id: 'pay_1',
+        razorpay_signature: 'sig',
+      });
+      expect(res.success).toBe(false);
+      expect(res.error).toBe('Order trace failed');
+      expect(rzpMocks.validatePaymentVerification).not.toHaveBeenCalled();
     });
   });
 

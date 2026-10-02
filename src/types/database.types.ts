@@ -126,18 +126,24 @@ export type Database = {
           delivery_enabled: boolean | null
           id: string
           max_delivery_radius: number | null
+          resto_lat: number | null
+          resto_lng: number | null
           updated_at: string | null
         }
         Insert: {
           delivery_enabled?: boolean | null
           id?: string
           max_delivery_radius?: number | null
+          resto_lat?: number | null
+          resto_lng?: number | null
           updated_at?: string | null
         }
         Update: {
           delivery_enabled?: boolean | null
           id?: string
           max_delivery_radius?: number | null
+          resto_lat?: number | null
+          resto_lng?: number | null
           updated_at?: string | null
         }
         Relationships: []
@@ -222,7 +228,7 @@ export type Database = {
         Insert: {
           created_at?: string | null
           display_order?: number | null
-          id: string
+          id?: string
           is_active?: boolean | null
           name: string
         }
@@ -342,9 +348,11 @@ export type Database = {
           category?: string
           category_id: string | null
           created_at: string | null
+          description: string | null
           id: string
           image_url: string | null
           is_available: boolean | null
+          is_veg: boolean | null
           name: string
           price: number
           tags: Json | null
@@ -354,9 +362,11 @@ export type Database = {
           category?: string
           category_id?: string | null
           created_at?: string | null
+          description?: string | null
           id?: string
           image_url?: string | null
           is_available?: boolean | null
+          is_veg?: boolean | null
           name: string
           price: number
           tags?: Json | null
@@ -366,9 +376,11 @@ export type Database = {
           category?: string
           category_id?: string | null
           created_at?: string | null
+          description?: string | null
           id?: string
           image_url?: string | null
           is_available?: boolean | null
+          is_veg?: boolean | null
           name?: string
           price?: number
           tags?: Json | null
@@ -497,6 +509,7 @@ export type Database = {
           prep_deadline: string | null
           razorpay_order_id: string | null
           razorpay_payment_id: string | null
+          restaurant_id: string | null
           rider_accepted_at: string | null
           rider_earning: number | null
           rider_id: string | null
@@ -548,6 +561,7 @@ export type Database = {
           prep_deadline?: string | null
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          restaurant_id?: string | null
           rider_accepted_at?: string | null
           rider_earning?: number | null
           rider_id?: string | null
@@ -599,6 +613,7 @@ export type Database = {
           prep_deadline?: string | null
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          restaurant_id?: string | null
           rider_accepted_at?: string | null
           rider_earning?: number | null
           rider_id?: string | null
@@ -617,6 +632,13 @@ export type Database = {
           auto_completed_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "orders_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "orders_rider_id_fkey"
             columns: ["rider_id"]
@@ -700,36 +722,54 @@ export type Database = {
       }
       restaurants: {
         Row: {
+          active: boolean | null
           address: string | null
           created_at: string
           id: string
+          included_orders: number | null
           is_open: boolean
           latitude: number | null
           longitude: number | null
           name: string
+          overage_rate: number | null
           phone: string | null
+          plan_expiry: string | null
+          plan_id: string | null
+          restaurant_id: string | null
           updated_at: string
         }
         Insert: {
+          active?: boolean | null
           address?: string | null
           created_at?: string
           id?: string
+          included_orders?: number | null
           is_open?: boolean
           latitude?: number | null
           longitude?: number | null
           name: string
+          overage_rate?: number | null
           phone?: string | null
+          plan_expiry?: string | null
+          plan_id?: string | null
+          restaurant_id?: string | null
           updated_at?: string
         }
         Update: {
+          active?: boolean | null
           address?: string | null
           created_at?: string
           id?: string
+          included_orders?: number | null
           is_open?: boolean
           latitude?: number | null
           longitude?: number | null
           name?: string
+          overage_rate?: number | null
           phone?: string | null
+          plan_expiry?: string | null
+          plan_id?: string | null
+          restaurant_id?: string | null
           updated_at?: string
         }
         Relationships: []

@@ -20,6 +20,8 @@ function toHttpsOrigin(origin: string): string {
 }
 
 const nextConfig: NextConfig = {
+  // Spec D9: electron packaging needs the standalone server bundle; Vercel builds stay default.
+  ...(process.env.NEXT_OUTPUT === 'standalone' ? { output: 'standalone' as const } : {}),
   allowedDevOrigins: ['localhost:3000'],
   // T-033: E2E runs a second (keyless) dev server on :3001 in the same project
   // dir. Next refuses two `next dev` processes sharing one dist dir, so the

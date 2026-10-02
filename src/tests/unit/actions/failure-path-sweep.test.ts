@@ -57,6 +57,26 @@ vi.mock('next/headers', () => ({
   cookies: vi.fn().mockResolvedValue({ set: vi.fn(), get: vi.fn(), delete: vi.fn() }),
 }));
 
+const credMocks = vi.hoisted(() => ({
+  getDeploymentTenantId: vi.fn(async (): Promise<string | null> => null),
+  resolveRazorpayCredentials: vi.fn(async () => ({
+    keyId: 'rzp_test_unit',
+    keySecret: 'test_secret',
+    webhookSecret: 'whsec_test',
+  })),
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  PaymentTenantError: class PaymentTenantError extends Error {
+    constructor(m: string) {
+      super(m);
+      this.name = 'PaymentTenantError';
+    }
+  },
+  getDeploymentTenantId: credMocks.getDeploymentTenantId,
+  resolveRazorpayCredentials: credMocks.resolveRazorpayCredentials,
+}));
+
 vi.mock('@/lib/rateLimit', () => ({
   rateLimit: vi.fn(() => ({ allowed: true, remaining: 9 })),
 }));
@@ -169,7 +189,7 @@ beforeEach(() => {
   currentRider = null;
   currentMenuItems = [];
   currentOffers = [];
-  currentSettings = { online_status: true };
+  currentSettings = { min_order_amount: 0, open_time: null, close_time: null };
   currentAppSettings = { delivery_enabled: true, max_delivery_radius: 10 };
   rpcOrderData = [];
   rpcNextId = 0;
@@ -204,7 +224,6 @@ beforeEach(() => {
   sigVerify.validate.mockReturnValue(true);
   process.env.NEXT_PUBLIC_RESTO_LAT = '24.795';
   process.env.NEXT_PUBLIC_RESTO_LNG = '85.007';
-  process.env.RAZORPAY_KEY_SECRET = 'test_secret';
 });
 
 describe('2.2 price changed while in cart', () => {
@@ -264,6 +283,15 @@ describe('2.3 two customers order the same last item', () => {
 describe('3.4 payment failed (bank decline)', () => {
   it('invalid signature leaves the order unpaid', async () => {
     sigVerify.validate.mockReturnValue(false);
+    currentOrder = {
+      id: 'order-1',
+      payment_status: 'pending',
+      order_status: 'created',
+      cancelled_by: null,
+      total_amount: 450,
+      restaurant_id: null,
+      razorpay_order_id: 'rzp_fail',
+    };
     const updateSpy = vi.fn();
     db.from.mockImplementation((table: string) => {
       const q = tableChain(table);

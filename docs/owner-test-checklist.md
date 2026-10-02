@@ -83,3 +83,11 @@ Use this checklist to verify all owner-side features of a Resto clone. Mark each
 - [ ] **Double Refund Lock**: While the refund is processing, try to click the button again. Verify it fails with: *"Refund already in progress or completed"*.
 - [ ] **Unpaid Order Guard**: Ensure that "Initiate Refund" is not available or returns an error for COD/unpaid orders.
 - [ ] **Refund Failure Rollback**: (Simulate a failure in Razorpay). Verify that if Razorpay returns an error, the database payment status automatically reverts back to `paid` instead of getting stuck in `refund_processing`.
+
+---
+
+## Trial lock (spec D8)
+1. Set your central license plan_expiry to yesterday-5 → open /admin/login → "Trial ended" card with ₹999 UPI + WhatsApp (no password form).
+2. Customer link shows the existing lock/call-us screen.
+3. Restore plan_expiry = today+30 → /admin/login works again immediately (no cache wait > TTL; hard-refresh).
+Decision: no "days left" badge — expiry-only ops + master tracker (spec D8).

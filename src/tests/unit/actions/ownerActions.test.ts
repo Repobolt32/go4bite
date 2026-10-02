@@ -44,8 +44,10 @@ const razorpayMocks = vi.hoisted(() => ({
   },
 }));
 
+const rzpFactory = vi.hoisted(() => ({ getRazorpayClient: vi.fn() }));
+
 vi.mock('@/lib/razorpay', () => ({
-  razorpay: razorpayMocks,
+  getRazorpayClient: rzpFactory.getRazorpayClient,
 }));
 
 const tripMocks = vi.hoisted(() => ({
@@ -67,6 +69,7 @@ describe('ownerActions', () => {
     vi.clearAllMocks();
     clearTripRouteCaches();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+    rzpFactory.getRazorpayClient.mockResolvedValue(razorpayMocks);
 
     const chain = {
       select: mocks.mockSelect,
@@ -323,25 +326,30 @@ describe('ownerActions', () => {
   });
 
   describe('toggleOnlineStatus', () => {
-    it('should update online status to true', async () => {
-      mocks.mockSingle.mockResolvedValueOnce({ data: { online_status: true }, error: null });
-
+    it('writes delivery_enabled on app_settings (canonical toggle, spec D1)', async () => {
+      mocks.mockSingle.mockResolvedValueOnce({ data: { delivery_enabled: true }, error: null });
       const result = await toggleOnlineStatus(true);
       expect(result.success).toBe(true);
-      expect(mocks.mockFrom).toHaveBeenCalledWith('restaurant_settings');
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({ online_status: true })
+        expect.objectContaining({ delivery_enabled: true })
       );
+      expect(mocks.mockEq).toHaveBeenCalledWith('id', 'global');
     });
 
-    it('should update online status to false', async () => {
-      mocks.mockSingle.mockResolvedValueOnce({ data: { online_status: false }, error: null });
-
+    it('turns delivery off', async () => {
+      mocks.mockSingle.mockResolvedValueOnce({ data: { delivery_enabled: false }, error: null });
       const result = await toggleOnlineStatus(false);
       expect(result.success).toBe(true);
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({ online_status: false })
+        expect.objectContaining({ delivery_enabled: false })
       );
+    });
+
+    it('rejects unauthenticated', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      const result = await toggleOnlineStatus(true);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Unauthorized');
     });
 
     it('should return error on DB failure', async () => {
@@ -1743,6 +1751,31 @@ describe('ownerActions', () => {
       expect(result.error).toBe('Refund status unclear — recovery sweep will retry');
       // no third from call should have happened with paid
       expect(mocks.mockFrom).toHaveBeenCalledTimes(2);
+    });
+
+    it('threads the order-row tenant into the refund client (VC-10)', async () => {
+      const orderFetch = orderFetchChain({ ...orderRow, restaurant_id: 'tenant-a' }, null);
+      const claim = claimChain({ id: ORDER_ID }, null);
+      const verification = refundedUpdateChain();
+
+      mocks.mockFrom
+        .mockReturnValueOnce(orderFetch as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(claim as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(verification as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      razorpayMocks.payments.fetch
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 0 })
+        .mockResolvedValueOnce({ amount: 40000, amount_refunded: 40000 });
+      razorpayMocks.payments.refund.mockRejectedValueOnce(new Error('timeout'));
+
+      const result = await initiateRefund(ORDER_ID);
+
+      expect(result.success).toBe(true);
+      expect(rzpFactory.getRazorpayClient).toHaveBeenCalledWith('tenant-a');
+      expect(verification.spy).toHaveBeenCalledWith(
+        { payment_status: 'refunded' },
+        { count: 'exact' }
+      );
     });
   });
 

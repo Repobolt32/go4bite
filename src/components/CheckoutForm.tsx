@@ -546,7 +546,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     let modalOpenedInner = false;
     try {
       const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+        key: rzpData.keyId ?? process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
         amount: rzpData.amount,
         currency: rzpData.currency,
         name: restaurant.name,

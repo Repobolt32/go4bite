@@ -1,5 +1,13 @@
 # Per-Restaurant Deploy Checklist
 
+## Onboarding pipeline (fast path — spec: docs/superpowers/specs/2026-10-02-five-minute-onboarding.md)
+
+1. Create Supabase project + `npx supabase db push` (schema must exist before the form).
+2. Template repo: set `SETUP_TOKEN` in `.env`, `npm run dev`, open `/setup`, fill the form → Create.
+3. `npm run clone -- <slug>` → `../go4bite-<slug>` (renames + `.env` + install + verify).
+4. Deploy clone to Vercel; smoke-test COD order; hand over links.
+Manual fallback: `docs/clone-config.sql` + hand-editing `.env` still work.
+
 1. Copy template repo → new git repo per restaurant.
 2. Create per-restaurant Supabase project → run `supabase db reset` (which runs `supabase/seed.sql` for starter menu items) or apply migrations and run `supabase/seed.sql` manually. Create `.env.local` from `.env.example` with restaurant values.
 3. Set env vars in Vercel: `NEXT_PUBLIC_RESTO_NAME/CITY/PHONE/LAT/LNG/ID`, `NEXT_PUBLIC_ALLOWED_ORIGINS`, Supabase creds, `ADMIN_PASSWORD`, `JWT_SECRET`.
@@ -8,6 +16,13 @@
 6. Register the restaurant in the CENTRAL license Supabase: row in `restaurants` (`restaurant_id`, `plan_expiry`, `active=true`). Note: `src/lib/license.ts` queries the central license DB via `NEXT_PUBLIC_LICENSE_URL`; any row in the clone's local DB is for local foreign keys only.
 7. Rider APK: set `CAPACITOR_APP_ID` + `CAPACITOR_SERVER_URL` → `npm run cap:sync` → build APK.
 8. License drill: set `active=false` in central table → verify admin login blocked and customer lock screen appears → set back `true`.
+
+## Rider APK (per clone)
+1. Clone must have `.env` with `CAPACITOR_SERVER_URL=https://<deploy>` (written by `npm run clone` if deployUrl was supplied — otherwise set it now).
+2. `npm run build && npm run cap:sync`
+3. `cd android && ./gradlew assembleRelease` (Windows: `.\gradlew.bat`)
+4. Verify label: aapt dump badging → `<Restaurant> Rider`; package stays `com.resto.rider` (spec D5).
+5. Sideload to the rider's phone; uninstall/reinstall if a previous restaurant's APK used the same package id.
 
 ## Local development
 

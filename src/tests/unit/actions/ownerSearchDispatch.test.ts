@@ -28,7 +28,7 @@ vi.mock('@/lib/validation', () => ({
 }));
 
 vi.mock('@/lib/razorpay', () => ({
-  razorpay: { payments: { fetch: vi.fn() } },
+  getRazorpayClient: vi.fn(async () => ({ payments: { fetch: vi.fn() } })),
 }));
 
 vi.mock('@/app/actions/distanceActions', () => ({
