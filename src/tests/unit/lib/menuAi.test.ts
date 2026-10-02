@@ -1,5 +1,37 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { buildMenuPrompt, parseGeminiMenu, normalizeGeminiItems, extractMenuFromPhotos } from '@/lib/menuAi';
+import { resetVertexTokenCache } from '@/lib/gcpVertex';
+
+const ENV_KEYS = ['GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS'] as const;
+let savedEnv: Record<string, string | undefined>;
+let adcDir: string | null = null;
+
+beforeEach(() => {
+  savedEnv = {};
+  for (const k of ENV_KEYS) { savedEnv[k] = process.env[k]; delete process.env[k]; }
+  resetVertexTokenCache();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const k of ENV_KEYS) {
+    if (savedEnv[k] === undefined) delete process.env[k];
+    else process.env[k] = savedEnv[k];
+  }
+  if (adcDir) { rmSync(adcDir, { recursive: true, force: true }); adcDir = null; }
+});
+
+function writeAdc(): void {
+  adcDir = mkdtempSync(path.join(tmpdir(), 'menuai-adc-'));
+  const file = path.join(adcDir, 'adc.json');
+  writeFileSync(file, JSON.stringify({
+    type: 'authorized_user', client_id: 'cid', client_secret: 'csec', refresh_token: 'rtok', quota_project_id: 'quota-proj',
+  }));
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = file;
+}
 
 describe('buildMenuPrompt', () => {
   it('demands strict JSON with price/category/veg fields', () => {
@@ -47,8 +79,6 @@ describe('normalizeGeminiItems', () => {
 });
 
 describe('extractMenuFromPhotos', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it('posts inline_data parts + parses the candidate text', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -79,5 +109,35 @@ describe('extractMenuFromPhotos', () => {
   it('returns [] when the model returns no candidates', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ candidates: [] }) }));
     expect(await extractMenuFromPhotos({ apiKey: 'k', images: [{ mimeType: 'image/jpeg', base64: 'A' }] })).toEqual([]);
+  });
+
+  it('throws when no API key is given and Vertex is not enabled', async () => {
+    await expect(extractMenuFromPhotos({ images: [{ mimeType: 'image/jpeg', base64: 'A' }] }))
+      .rejects.toThrow(/GEMINI_API_KEY/);
+  });
+
+  it('posts to Vertex AI with an OAuth bearer token when Vertex is enabled', async () => {
+    process.env.GOOGLE_GENAI_USE_VERTEXAI = 'true';
+    process.env.GOOGLE_CLOUD_PROJECT = 'proj-v';
+    process.env.GOOGLE_CLOUD_LOCATION = 'europe-west4';
+    writeAdc();
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'va', expires_in: 3600 }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [{ name: 'Dosa', price: 80, category: 'Main', isVeg: true }] }) }] } }],
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const out = await extractMenuFromPhotos({ images: [{ mimeType: 'image/jpeg', base64: 'AAA' }] });
+
+    expect(out[0]).toMatchObject({ name: 'Dosa', price: 80 });
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('https://europe-west4-aiplatform.googleapis.com/v1/projects/proj-v/locations/europe-west4/publishers/google/models/gemini-2.5-flash-lite:generateContent');
+    expect(init.headers.Authorization).toBe('Bearer va');
+    expect(JSON.parse(init.body).contents[0].role).toBe('user');
   });
 });

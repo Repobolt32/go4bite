@@ -1,8 +1,29 @@
 import type { MenuDraftItem } from '@/types/onboarding';
+import { isVertexConfigured, resolveVertexAuth } from '@/lib/gcpVertex';
 
 export const GEMINI_MODEL = process.env.GEMINI_MENU_MODEL || 'gemini-2.5-flash-lite';
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MAX_ITEMS = 500;
+
+interface Endpoint {
+  url: string;
+  headers: Record<string, string>;
+}
+
+export async function resolveMenuAiEndpoint(model: string, apiKey?: string): Promise<Endpoint> {
+  if (isVertexConfigured()) {
+    const { token, project, location } = await resolveVertexAuth();
+    return {
+      url: `https://${location}-aiplatform.googleapis.com/v1/projects/${project}/locations/${location}/publishers/google/models/${model}:generateContent`,
+      headers: { Authorization: `Bearer ${token}` },
+    };
+  }
+  if (!apiKey) throw new Error('GEMINI_API_KEY is not set on this machine.');
+  return {
+    url: `${API_BASE}/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    headers: {},
+  };
+}
 
 export function buildMenuPrompt(): string {
   return [
@@ -45,20 +66,21 @@ export function normalizeGeminiItems(raw: unknown): MenuDraftItem[] {
 }
 
 export async function extractMenuFromPhotos(opts: {
-  apiKey: string;
+  apiKey?: string;
   model?: string;
   images: { mimeType: string; base64: string }[];
 }): Promise<MenuDraftItem[]> {
   const model = opts.model || GEMINI_MODEL;
+  const { url, headers } = await resolveMenuAiEndpoint(model, opts.apiKey);
   const parts: unknown[] = [{ text: buildMenuPrompt() }, ...opts.images.map((img) => ({
     inline_data: { mime_type: img.mimeType, data: img.base64 },
   }))];
 
-  const res = await fetch(`${API_BASE}/${model}:generateContent?key=${encodeURIComponent(opts.apiKey)}`, {
+  const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify({
-      contents: [{ parts }],
+      contents: [{ role: 'user', parts }],
       generationConfig: {
         responseMimeType: 'application/json',
         responseSchema: {
