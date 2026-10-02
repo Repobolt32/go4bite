@@ -21,6 +21,22 @@
 
 ---
 
+## Task → Verification Criteria Map
+
+VCs are defined in spec §9 (`docs/superpowers/specs/2026-10-02-five-minute-onboarding.md`).
+Full gates VC-21…VC-24 run at the end of every task; Task 5 sweeps the remaining live
+criteria and records the evidence table.
+
+| Task | VCs verified |
+|------|--------------|
+| 1 | VC-17 |
+| 2 | VC-18 (consumes VC-10/VC-11 clone renames from the onboarding-pipeline plan) |
+| 3 | VC-19 |
+| 4 | VC-20 (live drill — `npm run test:license` against the central license DB) |
+| 5 | VC-21…VC-27 sweep; evidence table for VC-1…VC-27 |
+
+---
+
 ### Task 1: Electron — turn on standalone packaging + wire the copy step
 
 **Files:**

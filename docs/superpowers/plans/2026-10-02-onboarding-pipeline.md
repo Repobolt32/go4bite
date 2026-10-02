@@ -22,6 +22,23 @@
 
 ---
 
+## Task → Verification Criteria Map
+
+VCs are defined in spec §9 (`docs/superpowers/specs/2026-10-02-five-minute-onboarding.md`).
+Full gates VC-21…VC-24 (`build && test && lint` + TEMPLATE-DRIFT) run at the end of every
+task; the rows below are the task-specific criteria each task proves before moving on.
+
+| Task | VCs verified |
+|------|--------------|
+| 1 | VC-5, VC-6 (ADR + `clone-config.sql` doc lines are part of VC-5) |
+| 2 | VC-1 (gate core: `setupGate.ts`), VC-3, VC-4 |
+| 3 | VC-2, VC-7, VC-8, VC-9 |
+| 4 | VC-1 (page-level refusal), VC-3 (live form validation), VC-8 (success-card payload) |
+| 5 | VC-10, VC-11 |
+| 6 | VC-12, runbook doc groundwork for VC-25 |
+
+---
+
 ### Task 1: Unify the delivery toggle (spec D1 — fixes P0 settings bug)
 
 **Files:**

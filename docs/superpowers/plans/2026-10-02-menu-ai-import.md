@@ -21,6 +21,21 @@
 
 ---
 
+## Task → Verification Criteria Map
+
+VCs are defined in spec §9 (`docs/superpowers/specs/2026-10-02-five-minute-onboarding.md`).
+Full gates VC-21…VC-24 run at the end of every task; VC-1/VC-2 (setup gate, action
+contract) come from the onboarding-pipeline plan this plan depends on.
+
+| Task | VCs verified |
+|------|--------------|
+| 1 | VC-13 |
+| 2 | VC-14 (runs behind the VC-1 gate; rate-limit + no-persist proven here) |
+| 3 | VC-15 (+ `input.menuDraft` consumed by pipeline Task 3 / VC-8) |
+| 4 | VC-16 (live — needs `GEMINI_API_KEY`; record evidence in the plan) |
+
+---
+
 ### Task 1: Gemini client + response parser (pure core)
 
 **Files:**
