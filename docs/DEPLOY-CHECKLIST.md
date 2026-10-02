@@ -17,6 +17,13 @@ Manual fallback: `docs/clone-config.sql` + hand-editing `.env` still work.
 7. Rider APK: set `CAPACITOR_APP_ID` + `CAPACITOR_SERVER_URL` → `npm run cap:sync` → build APK.
 8. License drill: set `active=false` in central table → verify admin login blocked and customer lock screen appears → set back `true`.
 
+## Rider APK (per clone)
+1. Clone must have `.env` with `CAPACITOR_SERVER_URL=https://<deploy>` (written by `npm run clone` if deployUrl was supplied — otherwise set it now).
+2. `npm run build && npm run cap:sync`
+3. `cd android && ./gradlew assembleRelease` (Windows: `.\gradlew.bat`)
+4. Verify label: aapt dump badging → `<Restaurant> Rider`; package stays `com.resto.rider` (spec D5).
+5. Sideload to the rider's phone; uninstall/reinstall if a previous restaurant's APK used the same package id.
+
 ## Local development
 
 - `supabase init && supabase start` (Docker Desktop required) â†’ put local URL/keys in `.env.local`.
