@@ -32,6 +32,21 @@
   --color-z-red-light: #F9E5E7;
   --color-z-green: #3AB757;
   --color-z-gold: #F3C117;
+
+  --color-store-bg: #f1f1f2;
+  --color-store-card: #ffffff;
+  --color-store-ink: #2b2622;
+  --color-store-muted: #8a857e;
+  --color-store-accent: #c1440e;
+  --color-store-pill: #363028;
+
+  --radius-store-sm: 12px;
+  --radius-store-md: 14px;
+  --radius-store-lg: 16px;
+  --radius-store-pill: 999px;
+
+  --font-display: var(--font-fraunces), serif;
+  --font-body: var(--font-jakarta), sans-serif;
 }
 
 :root {
