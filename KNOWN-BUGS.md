@@ -101,7 +101,6 @@ the shared baseline: `npm run lint` (0 errors / 5 warnings) + `npm run test`
   require consecutive identical non-zero labels (byte-identical 42-line copies;
   still duplicated, extraction candidate). Specs green at 4 workers in runA
   (stronger than the --workers=1 ask).
-### Verification criteria
 
 - [ ] Remnant 3 contained: full suite (`npx playwright test`) run twice
   back-to-back with NO manual DB reset → both green; after each run
