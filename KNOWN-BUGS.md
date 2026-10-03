@@ -13,7 +13,7 @@ T-026 mitigated (documented design) — cleared from table.
 
 | ID | Severity | Title | Status |
 |---|---|---|---|
-| T-021 | HIGH | Full E2E suite has never finished green in one run | OPEN (runA 2026-10-03: 55/62 ✓, 2 test-bug flakes identified) |
+| T-021 | HIGH | Full E2E suite has never finished green in one run | OPEN (runA 55/62; both flaky specs hardened `1fe4f4b` + targeted green ×2 2026-10-03; full-suite ×2 pending) |
 | T-027 | MEDIUM | Four specs non-hermetic — remnants after self-seeding fix | PARTLY FIXED (remnants = gh issue #4) |
 | T-029 | LOW | Android app id renamed — sidesteps update path; id case mismatch | NOTE (casing FIXED 2026-10-03; CI proof pending) |
 | T-034 | MEDIUM | `useMenu` mount double-fetch flicker + cart-spec menu-read race | FIXED 2026-10-03 (code-verified; E2E green in runA) |
@@ -49,7 +49,24 @@ the shared baseline: `npm run lint` (0 errors / 5 warnings) + `npm run test`
   **T-034's 3 persistent failures are GONE** (all cart specs ✓ at 4 workers).
   Second run (`e2e-t021-runB.log`) killed mid-run — no summary; left
   `.playwright-artifacts-*` junk in `test-results/`.
-- Next: harden the 2 specs above → run full suite TWICE back-to-back →
+- Hardened 2026-10-03 (commit `1fe4f4b`), targeted verification green ×2:
+  - `batch-posthoc-merge.spec.ts` — the fixed `waitForTimeout(8000)` before the
+    merge DB-read is now `expect.poll` on `orders.batch_id` (30s) that fails
+    fast with the real error when `combineHeldPair` surfaces one (dialog list
+    or the "Failed to merge" error toast). A THIRD flake surfaced during
+    verification (Case 1 failed once at `:259` — banner visible but the
+    merge-alert figures not yet rendered, that map refreshes separately and
+    flaps mid-read) → disclosure figures are now polled too.
+  - `cod-happy-path.spec.ts` — order_status poll 10s → 30s; both `page.on
+    ('dialog')` handlers (~:113 and ~:238) now feed the same `alerts` list,
+    which is asserted empty after the owner "Accept Order" click and after the
+    rider "Accept" click, and re-checked inside both DB polls so a late dialog
+    fails with its message instead of a bare timeout.
+  - Proof: `npx playwright test batch-posthoc-merge.spec.ts
+    cod-happy-path.spec.ts --workers=1` green ×2 back-to-back (7/7 each, 2.4m
+    + 3.2m, exit 0); `npm run lint` 0 errors / 5 warnings. No criteria ticked —
+    every T-021 box still requires the two full-suite runs below.
+- Next: harden step DONE (`1fe4f4b`) → run full suite TWICE back-to-back →
   green ×2 closes T-021 → gh issue #3.
 
 ### Verification criteria
