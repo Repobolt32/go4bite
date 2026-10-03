@@ -36,104 +36,145 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
         filter: "brightness(1.05)"
       }}
       transition={{ type: "spring", stiffness: 300, damping: 20 }}
-      className="bento-card relative bg-white rounded-bento overflow-hidden border-2 border-gray-100 flex flex-col h-full group"
+      className="bento-card relative bg-store-card rounded-store-lg overflow-hidden border border-store-muted/10 flex flex-row gap-4 p-4 h-full group text-left"
     >
-      {/* Image Container */}
-      {item.image_url && (
-        <div className="relative aspect-[4/3] w-full bg-gray-50 overflow-hidden">
-          {!imgError ? (
-            <Image
-              src={imageSrc}
-              alt={item.name}
-              fill
-              className="object-cover transition-transform duration-700 group-hover:scale-110"
-              sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-              unoptimized={true}
-              onError={() => setImgError(true)}
-            />
-          ) : (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-50 text-slate-300">
-               <ImageOff size={40} strokeWidth={1} />
-               <span className="text-[10px] uppercase tracking-widest font-black mt-2">Image Not Available</span>
-            </div>
-          )}
-          
-          {/* Bestseller Tag (Replacing Featured) */}
-          {isBestseller && (
-            <div className="absolute top-4 left-4">
-              <div className="bg-primary text-white px-3 py-1.5 rounded-full text-[10px] font-semibold uppercase tracking-[0.1em] flex items-center gap-1.5 shadow-xl">
-                <span role="img" aria-label="Bestseller Logo">🔥</span>
-                Bestseller
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Left column — text-left, all content stacked in specified order */}
+      <div className="flex flex-1 flex-col text-left min-w-0">
+        {/* Bestseller badge — restyled to store accent */}
+        {isBestseller && (
+          <div className="inline-flex self-start bg-store-accent text-white px-2.5 py-1 rounded-store-pill text-[10px] font-semibold uppercase tracking-[0.08em] items-center gap-1 shadow-sm mb-2 font-body">
+            <span role="img" aria-label="Bestseller Logo">🔥</span>
+            Bestseller
+          </div>
+        )}
 
-      {/* Content Area */}
-      <div className="p-5 flex flex-col flex-grow">
-        <div className="flex items-start gap-2 mb-1">
-          {/* Veg/Non-Veg Indicator */}
-          <div className={`mt-1.5 w-3 h-3 rounded-sm border-[1px] ${isVeg ? 'border-green-600' : 'border-red-600'} flex items-center justify-center`}>
+        {/* Veg dot + name row */}
+        <div className="flex items-start gap-2">
+          <div className={`mt-1.5 w-3 h-3 rounded-sm border-[1px] ${isVeg ? 'border-green-600' : 'border-red-600'} flex items-center justify-center shrink-0`}>
             <div className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-green-600' : 'bg-red-600'}`} />
           </div>
-          
-          <div className="flex flex-col">
-            <h3 className="font-semibold text-lg leading-tight text-gray-900 tracking-tight" style={{ textWrap: 'balance' }}>
+          <div className="flex flex-col min-w-0">
+            <h3 className="font-display font-semibold text-[17px] leading-tight text-store-ink tracking-tight" style={{ textWrap: 'balance' }}>
               {item.name}
             </h3>
-            {/* Social Proof / Order Count (Selective) */}
-            {showOrderCount && (
-              <p className="text-[10px] font-medium text-slate-400 uppercase tracking-widest mt-1">
-                120+ orders this week
-              </p>
-            )}
-            <p className="text-gray-400 text-[10px] font-medium mt-1 uppercase tracking-wider">{item.category}</p>
           </div>
         </div>
 
-        {/* Action Row */}
-        <div className="mt-auto pt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-50">
-          <span className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tighter">
+        {/* Description — if present on item (optional, not in typed schema but may exist at runtime) */}
+        {(item as unknown as { description?: string }).description && (
+          <p className="font-body text-[13px] leading-5 text-store-muted mt-1 line-clamp-2">
+            {(item as unknown as { description?: string }).description}
+          </p>
+        )}
+
+        {/* Social Proof / Order Count (Selective) */}
+        {showOrderCount && (
+          <p className="font-body text-[10px] font-medium text-store-muted uppercase tracking-widest mt-1">
+            120+ orders this week
+          </p>
+        )}
+
+        {/* Category line */}
+        <p className="font-body text-store-muted text-[10px] font-medium mt-1 uppercase tracking-wider">{item.category}</p>
+
+        {/* Price row — anchored to bottom */}
+        <div className="mt-auto pt-3 flex items-center gap-3">
+          <span className="font-display text-lg sm:text-xl font-bold text-store-ink tracking-tight">
             Rs {item.price}
           </span>
-          
-          <div className="flex items-center min-w-[100px] justify-end">
+          {/* Fallback CTA when no thumb exists — keep action accessible */}
+          {!item.image_url && (
+            <div className="ml-auto">
+              {quantity > 0 ? (
+                <div className="flex items-center bg-white rounded-store-pill p-0.5 border border-store-muted/15 shadow-sm overflow-hidden">
+                  <button
+                    onClick={onRemove}
+                    aria-label={`Remove one ${item.name}`}
+                    className="p-1.5 sm:p-2 hover:bg-store-bg rounded-full text-store-ink transition-colors"
+                  >
+                    <Minus size={16} strokeWidth={3} aria-hidden="true" />
+                  </button>
+                  <span className="w-8 text-center font-bold text-sm text-store-ink font-body" aria-label={`Quantity: ${quantity}`}>{quantity}</span>
+                  <button
+                    onClick={onAdd}
+                    aria-label={`Add one more ${item.name}`}
+                    className="p-1.5 sm:p-2 bg-store-accent text-white rounded-full shadow-md hover:opacity-90 transition-all"
+                  >
+                    <Plus size={16} strokeWidth={3} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={onAdd}
+                  aria-label={`Add ${item.name} to cart`}
+                  className="bg-store-pill text-white rounded-store-pill px-5 py-2 text-xs font-semibold shadow-md hover:opacity-90 transition-all active:scale-95 flex items-center gap-1.5 font-body"
+                >
+                  Add <Plus size={14} strokeWidth={3} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Right thumb — exactly 80×80, rounded-store-md, CTA absolutely positioned */}
+      {item.image_url && (
+        <div className="relative shrink-0 self-start">
+          <div className="w-20 h-20 rounded-store-md overflow-hidden relative bg-store-bg">
+            {!imgError ? (
+              <Image
+                src={imageSrc}
+                alt={item.name}
+                fill
+                className="object-cover transition-transform duration-700 group-hover:scale-110"
+                sizes="80px"
+                unoptimized={true}
+                onError={() => setImgError(true)}
+              />
+            ) : (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-50 text-slate-300">
+                 <ImageOff size={28} strokeWidth={1.5} />
+                 <span className="text-[8px] uppercase tracking-widest font-black mt-1">Image Not Available</span>
+              </div>
+            )}
+          </div>
+
+          {/* CTA — pill at qty 0, round stepper at qty > 0, anchored over thumb bottom */}
+          <div className="absolute -bottom-3 left-1/2 -translate-x-1/2">
             {quantity > 0 ? (
               <motion.div 
                 initial={{ scale: 0.8, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                className="flex items-center bg-gray-50 rounded-2xl p-1 border-2 border-gray-200 shadow-inner overflow-hidden"
+                className="flex items-center bg-white rounded-store-pill p-0.5 border border-store-muted/15 shadow-lg overflow-hidden"
               >
                 <button
                   onClick={onRemove}
                   aria-label={`Remove one ${item.name}`}
-                  className="p-2 hover:bg-white rounded-xl text-gray-900 transition-colors shadow-sm"
+                  className="p-1.5 hover:bg-store-bg rounded-full text-store-ink transition-colors"
                 >
-                  <Minus size={18} strokeWidth={3} aria-hidden="true" />
+                  <Minus size={14} strokeWidth={3} aria-hidden="true" />
                 </button>
-                <span className="w-10 text-center font-bold text-lg text-gray-900" aria-label={`Quantity: ${quantity}`}>{quantity}</span>
+                <span className="w-7 text-center font-bold text-sm text-store-ink font-body" aria-label={`Quantity: ${quantity}`}>{quantity}</span>
                 <button
                   onClick={onAdd}
                   aria-label={`Add one more ${item.name}`}
-                  className="p-2 bg-primary text-white rounded-xl shadow-lg hover:shadow-primary/30 transition-all hover:scale-105"
+                  className="p-1.5 bg-store-accent text-white rounded-full shadow-sm hover:opacity-90 transition-all"
                 >
-                  <Plus size={18} strokeWidth={3} aria-hidden="true" />
+                  <Plus size={14} strokeWidth={3} aria-hidden="true" />
                 </button>
               </motion.div>
             ) : (
               <button
                 onClick={onAdd}
                 aria-label={`Add ${item.name} to cart`}
-                className="btn-strong px-6 sm:px-8 py-3 bg-primary text-white rounded-2xl text-[14px] sm:text-[15px] font-semibold shadow-lg shadow-primary/20 hover:shadow-primary/40 transition-all hover:scale-105 active:scale-95 flex items-center gap-2"
-                style={{ letterSpacing: "0.5px" }}
+                className="bg-store-pill text-white rounded-store-pill px-4 py-1.5 text-xs font-semibold shadow-lg hover:opacity-90 transition-all active:scale-95 flex items-center gap-1 whitespace-nowrap font-body"
               >
-                Add <Plus size={16} strokeWidth={3} aria-hidden="true" />
+                Add <Plus size={12} strokeWidth={3} aria-hidden="true" />
               </button>
             )}
           </div>
         </div>
-      </div>
+      )}
     </motion.div>
   );
 }
