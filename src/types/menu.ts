@@ -7,6 +7,7 @@ export interface MenuItem {
   category: Category;
   category_id?: string;
   image_url?: string;
+  description?: string;
   tags: string[];
   is_available: boolean;
   is_veg?: boolean;

@@ -36,7 +36,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
         filter: "brightness(1.05)"
       }}
       transition={{ type: "spring", stiffness: 300, damping: 20 }}
-      className="bento-card relative bg-store-card rounded-store-lg overflow-hidden border border-store-muted/10 flex flex-row gap-4 p-4 h-full group text-left"
+      className="bento-card relative bg-store-card rounded-store-lg border border-store-muted/10 flex flex-row gap-4 p-4 h-full group text-left"
     >
       {/* Left column — text-left, all content stacked in specified order */}
       <div className="flex flex-1 flex-col text-left min-w-0">
@@ -54,16 +54,16 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
             <div className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-green-600' : 'bg-red-600'}`} />
           </div>
           <div className="flex flex-col min-w-0">
-            <h3 className="font-display font-semibold text-[17px] leading-tight text-store-ink tracking-tight" style={{ textWrap: 'balance' }}>
+            <h3 className="font-display font-semibold text-[17px] leading-tight text-store-ink tracking-tight [text-wrap:balance]">
               {item.name}
             </h3>
           </div>
         </div>
 
-        {/* Description — if present on item (optional, not in typed schema but may exist at runtime) */}
-        {(item as unknown as { description?: string }).description && (
+        {/* Description — if present on item */}
+        {item.description && (
           <p className="font-body text-[13px] leading-5 text-store-muted mt-1 line-clamp-2">
-            {(item as unknown as { description?: string }).description}
+            {item.description}
           </p>
         )}
 
@@ -78,19 +78,19 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
         <p className="font-body text-store-muted text-[10px] font-medium mt-1 uppercase tracking-wider">{item.category}</p>
 
         {/* Price row — anchored to bottom */}
-        <div className="mt-auto pt-3 flex items-center gap-3">
-          <span className="font-display text-lg sm:text-xl font-bold text-store-ink tracking-tight">
+        <div className="mt-auto pt-3 flex flex-wrap items-center gap-3">
+          <span className="font-display text-lg sm:text-xl font-bold text-store-ink tracking-tight min-w-0">
             Rs {item.price}
           </span>
           {/* Fallback CTA when no thumb exists — keep action accessible */}
           {!item.image_url && (
-            <div className="ml-auto">
+            <div className="ml-auto min-w-0">
               {quantity > 0 ? (
                 <div className="flex items-center bg-white rounded-store-pill p-0.5 border border-store-muted/15 shadow-sm overflow-hidden">
                   <button
                     onClick={onRemove}
                     aria-label={`Remove one ${item.name}`}
-                    className="p-1.5 sm:p-2 hover:bg-store-bg rounded-full text-store-ink transition-colors"
+                    className="p-1.5 sm:p-2 hover:bg-store-bg rounded-full text-store-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-store-accent focus-visible:ring-offset-2"
                   >
                     <Minus size={16} strokeWidth={3} aria-hidden="true" />
                   </button>
@@ -98,7 +98,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
                   <button
                     onClick={onAdd}
                     aria-label={`Add one more ${item.name}`}
-                    className="p-1.5 sm:p-2 bg-store-accent text-white rounded-full shadow-md hover:opacity-90 transition-all"
+                    className="p-1.5 sm:p-2 bg-store-accent text-white rounded-full shadow-md hover:opacity-90 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-store-accent focus-visible:ring-offset-2"
                   >
                     <Plus size={16} strokeWidth={3} aria-hidden="true" />
                   </button>
@@ -107,7 +107,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
                 <button
                   onClick={onAdd}
                   aria-label={`Add ${item.name} to cart`}
-                  className="bg-store-pill text-white rounded-store-pill px-5 py-2 text-xs font-semibold shadow-md hover:opacity-90 transition-all active:scale-95 flex items-center gap-1.5 font-body"
+                  className="bg-store-pill text-white rounded-store-pill px-5 py-2 text-xs font-semibold shadow-md hover:opacity-90 transition-all active:scale-95 flex items-center gap-1.5 font-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-store-accent focus-visible:ring-offset-2"
                 >
                   Add <Plus size={14} strokeWidth={3} aria-hidden="true" />
                 </button>
@@ -132,7 +132,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
                 onError={() => setImgError(true)}
               />
             ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-50 text-slate-300">
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-store-bg text-store-muted">
                  <ImageOff size={28} strokeWidth={1.5} />
                  <span className="text-[8px] uppercase tracking-widest font-black mt-1">Image Not Available</span>
               </div>
@@ -140,7 +140,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
           </div>
 
           {/* CTA — pill at qty 0, round stepper at qty > 0, anchored over thumb bottom */}
-          <div className="absolute -bottom-3 left-1/2 -translate-x-1/2">
+          <div className="absolute -bottom-2 left-1/2 -translate-x-1/2">
             {quantity > 0 ? (
               <motion.div 
                 initial={{ scale: 0.8, opacity: 0 }}
@@ -150,7 +150,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
                 <button
                   onClick={onRemove}
                   aria-label={`Remove one ${item.name}`}
-                  className="p-1.5 hover:bg-store-bg rounded-full text-store-ink transition-colors"
+                  className="p-1.5 hover:bg-store-bg rounded-full text-store-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-store-accent focus-visible:ring-offset-2"
                 >
                   <Minus size={14} strokeWidth={3} aria-hidden="true" />
                 </button>
@@ -158,7 +158,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
                 <button
                   onClick={onAdd}
                   aria-label={`Add one more ${item.name}`}
-                  className="p-1.5 bg-store-accent text-white rounded-full shadow-sm hover:opacity-90 transition-all"
+                  className="p-1.5 bg-store-accent text-white rounded-full shadow-sm hover:opacity-90 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-store-accent focus-visible:ring-offset-2"
                 >
                   <Plus size={14} strokeWidth={3} aria-hidden="true" />
                 </button>
@@ -167,7 +167,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
               <button
                 onClick={onAdd}
                 aria-label={`Add ${item.name} to cart`}
-                className="bg-store-pill text-white rounded-store-pill px-4 py-1.5 text-xs font-semibold shadow-lg hover:opacity-90 transition-all active:scale-95 flex items-center gap-1 whitespace-nowrap font-body"
+                className="bg-store-pill text-white rounded-store-pill px-4 py-1.5 text-xs font-semibold shadow-lg hover:opacity-90 transition-all active:scale-95 flex items-center gap-1 whitespace-nowrap font-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-store-accent focus-visible:ring-offset-2"
               >
                 Add <Plus size={12} strokeWidth={3} aria-hidden="true" />
               </button>
