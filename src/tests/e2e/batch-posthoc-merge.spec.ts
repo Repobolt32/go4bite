@@ -251,9 +251,19 @@ test.describe.serial('Post-hoc merge E2E', () => {
     expect(bannerText).toContain(riders.r1.name);
 
     const card = page.locator('.glass-card', { hasText: `${TAG}_M1A` });
-    const figures = (await card.first().innerText()) || '';
-    const soloMatch = figures.match(/Solo ₹(\d+)\+₹(\d+) → Trip ₹(\d+)/);
-    const saveMatch = figures.match(/saves ₹(\d+)/);
+    // Banner and figures share one mergeAlert, but that alert map refreshes
+    // on its own cycle and can flap between the banner read and the figures
+    // read — poll the card for the disclosure figures instead of one read.
+    let soloMatch: RegExpMatchArray | null = null;
+    let saveMatch: RegExpMatchArray | null = null;
+    await expect
+      .poll(async () => {
+        const text = (await card.first().innerText().catch(() => '')) || '';
+        soloMatch = text.match(/Solo ₹(\d+)\+₹(\d+) → Trip ₹(\d+)/);
+        saveMatch = text.match(/saves ₹(\d+)/);
+        return soloMatch !== null && saveMatch !== null;
+      }, { timeout: 30000, intervals: [500] })
+      .toBe(true);
     // Angular gating was removed by 79e0ebb (route-based batching) — no
     // direction figure is rendered anymore.
     expect(soloMatch).not.toBeNull();
@@ -270,9 +280,29 @@ test.describe.serial('Post-hoc merge E2E', () => {
 
     await assertNoDoubleHash(page);
 
-    // Merge — real Maps route call inside combineHeldPair.
+    // Merge — real Maps route call inside combineHeldPair, so latency varies:
+    // poll the DB for the shared batch instead of a fixed sleep. Surface a
+    // combineHeldPair failure immediately (dialog, or the error toast that
+    // ToastProvider shows for 4s) so the test fails with the real error
+    // instead of reading a null batch_id after the timeout.
     await card.first().locator('button:has-text("Merge into 1 trip")').click();
-    await page.waitForTimeout(8000);
+    await expect
+      .poll(
+        async () => {
+          if (mergeFailures.length > 0) throw new Error(mergeFailures.join(' | '));
+          const toast = (await page.locator('div[role="status"]').allInnerTexts()).find((t) =>
+            t.includes('Failed to merge'),
+          );
+          if (toast) throw new Error(`combineHeldPair failed: ${toast}`);
+          const { data } = await supabase
+            .from('orders')
+            .select('id, batch_id')
+            .in('id', [orderIds.M1A, orderIds.M1B]);
+          return (data || []).filter((o) => o.batch_id !== null).length;
+        },
+        { timeout: 30000, intervals: [500] },
+      )
+      .toBe(2);
     expect(mergeFailures).toEqual([]);
 
     // One trip in the DB: shared batch, stored earnings == disclosed trip.

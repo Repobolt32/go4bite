@@ -167,11 +167,17 @@ test.describe('COD Happy Path', () => {
     await page.waitForSelector('[data-testid="new-order-popup"] button:has-text("Accept Order")', { timeout: 40000 });
     await page.click('[data-testid="new-order-popup"] button:has-text("Accept Order")');
 
+    // A failed accept must not be swallowed by the dialog handlers: assert the
+    // captured list is empty, and re-check inside the poll so a dialog that
+    // arrives mid-poll fails with its message instead of a bare timeout.
+    expect(alerts, `dialogs after Accept Order: ${alerts.join(' | ')}`).toEqual([]);
+
     // Verify DB state moved to preparing
     await expect.poll(async () => {
+      if (alerts.length > 0) throw new Error(`dialog after Accept Order: ${alerts.join(' | ')}`);
       const { data } = await supabase.from('orders').select('order_status').eq('id', testOrderId).single();
       return data?.order_status;
-    }, { timeout: 10000 }).toBe('preparing');
+    }, { timeout: 30000 }).toBe('preparing');
 
     // === STEP 3: Rider accepts order via broadcast ===
     // BUG-011 (c): the rider session hydrates from the httpOnly cookie alone
@@ -234,9 +240,11 @@ test.describe('COD Happy Path', () => {
       return modalVisible && isOwnOrder;
     }, { timeout: 30000 }).toBe(true);
     
-    // Add event listener to capture alert messages if accept order fails
+    // Second dialog handler feeds the SAME `alerts` list — an Accept error
+    // must fail the assertions below instead of only reaching the console.
     page.on('dialog', async dialog => {
       console.log('Dialog message:', dialog.message());
+      alerts.push(dialog.message());
       try {
         await dialog.accept();
       } catch (e) {
@@ -250,9 +258,11 @@ test.describe('COD Happy Path', () => {
     
     // We can also poll the database to verify that the Accept has taken place instead of blindly waiting
     await page.click('button:has-text("Accept")', { force: true });
-    
-    // Verify rider assignment in DB
+
+    // Verify rider assignment in DB — same dialog guard as the owner accept.
+    expect(alerts, `dialogs after rider Accept: ${alerts.join(' | ')}`).toEqual([]);
     await expect.poll(async () => {
+      if (alerts.length > 0) throw new Error(`dialog after rider Accept: ${alerts.join(' | ')}`);
       const { data } = await supabase.from('orders').select('rider_id').eq('id', testOrderId).single();
       return data?.rider_id;
     }, { timeout: 15000 }).toBe(testRiderId);
