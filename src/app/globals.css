@@ -2,6 +2,8 @@
 @import "tailwindcss";
 @source not "../node_modules";
 
+@custom-variant desk (@media (min-width: 900px));
+
 @theme {
   --color-primary: #E11D48; /* Hedgehog Red / Rose 600 */
   --color-primary-dark: #BE123C; /* Rose 700 */
