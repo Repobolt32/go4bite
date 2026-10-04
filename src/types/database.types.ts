@@ -940,6 +940,24 @@ export type Database = {
           },
         ]
       }
+      owner_credentials: {
+        Row: {
+          id: string
+          password_hash: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          password_hash: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          password_hash?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       variations: {
         Row: {
           created_at: string
