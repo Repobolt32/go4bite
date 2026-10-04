@@ -75,4 +75,60 @@ describe('MenuItemCard', () => {
     const img = screen.queryByRole('img', { name: /masala chai/i });
     expect(img).not.toBeInTheDocument();
   });
+
+  it('T-036: renders red indicator for non-veg (is_veg: false)', () => {
+    const nonVegItem: MenuItem = {
+      ...mockItem,
+      name: 'Chicken Tikka',
+      is_veg: false,
+    };
+    const { container } = render(
+      <MenuItemCard
+        item={nonVegItem}
+        quantity={0}
+        onAdd={() => {}}
+        onRemove={() => {}}
+      />
+    );
+
+    const redIndicator = container.querySelector('.border-red-600');
+    const greenIndicator = container.querySelector('.border-green-600');
+    expect(redIndicator).toBeInTheDocument();
+    expect(greenIndicator).not.toBeInTheDocument();
+  });
+
+  it('T-036: renders green indicator for veg (is_veg: true) and fallback for missing is_veg', () => {
+    const vegItem: MenuItem = {
+      ...mockItem,
+      name: 'Paneer Tikka',
+      is_veg: true,
+    };
+    const { container: vegContainer } = render(
+      <MenuItemCard
+        item={vegItem}
+        quantity={0}
+        onAdd={() => {}}
+        onRemove={() => {}}
+      />
+    );
+    expect(vegContainer.querySelector('.border-green-600')).toBeInTheDocument();
+    expect(vegContainer.querySelector('.border-red-600')).not.toBeInTheDocument();
+
+    const legacyItem: MenuItem = {
+      ...mockItem,
+      name: 'Roti',
+      is_veg: undefined,
+    };
+    const { container: legacyContainer } = render(
+      <MenuItemCard
+        item={legacyItem}
+        quantity={0}
+        onAdd={() => {}}
+        onRemove={() => {}}
+      />
+    );
+    expect(legacyContainer.querySelector('.border-green-600')).toBeInTheDocument();
+    expect(legacyContainer.querySelector('.border-red-600')).not.toBeInTheDocument();
+  });
 });
+

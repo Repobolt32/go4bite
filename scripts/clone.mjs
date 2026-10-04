@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { assertSlug, renamePackageJson, renameElectronPackage, renameStringsXml, composeCloneEnv, shouldSkipCopy, randomSecret } from './lib/clone-lib.mjs';
 
 const [slug, ...rest] = process.argv.slice(2);
 const dryRun = rest.includes('--dry-run');
 const noInstall = rest.includes('--no-install');
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 if (!slug) { console.error('Usage: npm run clone -- <slug> [--dry-run] [--no-install]'); process.exit(1); }
 assertSlug(slug);

@@ -21,7 +21,8 @@ import {
   History,
   Tag,
   Bike,
-  CreditCard
+  CreditCard,
+  Settings
 } from 'lucide-react';
 import Link from 'next/link';
 import AdminSearchBar from '@/components/admin/AdminSearchBar';
@@ -337,6 +338,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { name: 'Settlements', icon: History, href: '/admin/settlements' },
     { name: 'Offers', icon: Tag, href: '/admin/offers' },
     { name: 'My Plan', icon: CreditCard, href: '/admin/plan' },
+    { name: 'Settings', icon: Settings, href: '/admin/settings' },
   ];
 
   const handleToggleDelivery = async () => {

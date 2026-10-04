@@ -62,8 +62,16 @@ async function main() {
   'supabase/migrations/20260923000001_drop_stale_join_batch_overloads.sql',
   'supabase/migrations/20260926000000_lock_client_privileges.sql',
   'supabase/migrations/20260929000000_rapido_sweep_scoping.sql',
-  'supabase/migrations/20260930000000_orders_restaurant_id.sql'
+  'supabase/migrations/20260930000000_orders_restaurant_id.sql',
+  'supabase/migrations/20261002000000_unify_delivery_toggle.sql',
+  'supabase/migrations/20261002010000_restaurant_id_unique_arbiter.sql',
+  'supabase/migrations/20261004000000_owner_credentials.sql',
+  'supabase/migrations/20261004010000_restaurant_payment_settings.sql',
+  'supabase/migrations/20261004020000_restaurant_profile.sql'
 ];
+
+  // Drop old settle_rider_week if return type differed
+  await client.query(`DROP FUNCTION IF EXISTS public.settle_rider_week(uuid,date,date,integer,numeric,numeric,numeric,text);`);
 
   for (const relPath of files) {
     const fullPath = path.resolve(process.cwd(), relPath);

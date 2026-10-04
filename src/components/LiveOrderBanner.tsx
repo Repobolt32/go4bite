@@ -8,6 +8,7 @@ import { getOrdersByPhone } from '@/app/actions/trackActions';
 import type { OrderSummary } from '@/types/orders';
 import { logger } from '@/lib/logger';
 import { readCustomerCache } from '@/lib/customerCache';
+import { formatFriendlyId } from '@/lib/formatFriendlyId';
 
 export default function LiveOrderBanner() {
     const [activeOrder, setActiveOrder] = useState<OrderSummary | null>(null);
@@ -61,7 +62,7 @@ export default function LiveOrderBanner() {
                             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                             <p className="text-xs font-black uppercase tracking-wider text-gray-400">Order in Progress</p>
                         </div>
-                        <p className="text-sm font-bold text-white">{activeOrder.friendly_id}</p>
+                        <p className="text-sm font-bold text-white">{formatFriendlyId(activeOrder.friendly_id, activeOrder.id)}</p>
                     </div>
                 </div>
 

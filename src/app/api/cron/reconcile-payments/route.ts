@@ -33,7 +33,18 @@ export async function GET(req: NextRequest) {
   }
 
   if (!process.env.RAZORPAY_KEY_ID) {
-    return NextResponse.json({ ok: true, skipped: 'razorpay-not-configured' });
+    // Env not set — fall back to owner-saved dashboard credentials.
+    let dashboardConfigured = false;
+    try {
+      const creds = await import('@/lib/razorpayCredentials');
+      dashboardConfigured =
+        typeof creds.isRazorpayConfigured === 'function' && (await creds.isRazorpayConfigured());
+    } catch {
+      dashboardConfigured = false;
+    }
+    if (!dashboardConfigured) {
+      return NextResponse.json({ ok: true, skipped: 'razorpay-not-configured' });
+    }
   }
 
   try {

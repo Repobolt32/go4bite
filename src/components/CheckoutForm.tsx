@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/hooks/useCart';
 import { createOrder, generateRazorpayOrder, verifyPaymentSignature } from '@/app/actions/orderActions';
+import { getPublicPaymentConfig } from '@/app/actions/paymentSettingsActions';
 import { getActiveOffers } from '@/app/actions/offerActions';
 import { applyOffers, type ActiveOffer, type OfferResult } from '@/lib/offers';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -143,7 +144,28 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   const pendingOrderRef = useRef<{ orderId: string; cartKey: string } | null>(null);
   const [priceConfirm, setPriceConfirm] = useState<{ displayed: number; server: number; orderId: string; cod: boolean } | null>(null);
   const consentRef = useRef<number | null>(null);
-  const isTestMode = typeof window !== 'undefined' && (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.startsWith('rzp_test_') || false);
+  // Online-pay availability + active key id. The initial value mirrors the
+  // build-time env var so first paint (SSR + tests) is unchanged; the
+  // server round-trip then reflects owner-saved dashboard keys too.
+  const [paymentCfg, setPaymentCfg] = useState({
+    enabled: ONLINE_PAY_ENABLED,
+    keyId: RAZORPAY_KEY_ID ?? null,
+  });
+  const isTestMode = paymentCfg.keyId?.startsWith('rzp_test_') ?? false;
+
+  useEffect(() => {
+    let cancelled = false;
+    getPublicPaymentConfig()
+      .then((cfg) => {
+        if (!cancelled) setPaymentCfg({ enabled: cfg.onlinePayEnabled, keyId: cfg.keyId });
+      })
+      .catch(() => {
+        // keep the env-based initial config
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -546,7 +568,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     let modalOpenedInner = false;
     try {
       const options = {
-        key: rzpData.keyId ?? process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+        key: rzpData.keyId ?? paymentCfg.keyId ?? process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
         amount: rzpData.amount,
         currency: rzpData.currency,
         name: restaurant.name,
@@ -615,7 +637,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         } : undefined
       } satisfies RazorpayOptions;
       if (!options.key) {
-        console.error('[CheckoutForm] NEXT_PUBLIC_RAZORPAY_KEY_ID is MISSING. Payment will likely fail.');
+        console.error('[CheckoutForm] Razorpay key is MISSING (env or dashboard). Payment will likely fail.');
         throw new Error('Payment system configuration error (Missing Client Key). Please contact support.');
       }
       const paymentObject = new window.Razorpay(options);
@@ -666,7 +688,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     }
 
     console.log('[CheckoutForm] handleSubmit START: initiating checkout process...');
-    if (!ONLINE_PAY_ENABLED) {
+    if (!paymentCfg.enabled) {
       setError('Online payments are currently unavailable. Please use Cash on Delivery.');
       isSubmittingRef.current = false;
       return;
@@ -1025,7 +1047,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         </div>
       )}
 
-      {ONLINE_PAY_ENABLED && (
+      {paymentCfg.enabled && (
         <motion.button
           whileTap={{ scale: 0.98 }}
           disabled={loading || items.length === 0 || !formData.lat || !formData.lng || !isRazorpayReady}

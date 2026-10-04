@@ -12,8 +12,9 @@ function fillMinimalForm() {
   fireEvent.change(screen.getByLabelText(/restaurant name/i), { target: { value: 'Spice Garden' } });
   fireEvent.change(screen.getByLabelText(/tagline/i), { target: { value: 'Fresh' } });
   fireEvent.change(screen.getByLabelText(/city/i), { target: { value: 'Pune' } });
-  fireEvent.change(screen.getByLabelText(/phone/i), { target: { value: '+919876543210' } });
-  fireEvent.change(screen.getByLabelText(/admin password/i), { target: { value: 'correct-horse-battery' } });
+  fireEvent.change(screen.getByLabelText(/phone/i), { target: { value: '+919812345678' } });
+  fireEvent.change(screen.getByLabelText(/address/i), { target: { value: '12 MG Road, Pune' } });
+  fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'owner@spicegarden.in' } });
   // latitude/longitude via MapPinPicker fallback
   fireEvent.change(screen.getByLabelText(/latitude/i), { target: { value: '18.52' } });
   fireEvent.change(screen.getByLabelText(/longitude/i), { target: { value: '73.85' } });
@@ -33,14 +34,14 @@ describe('OnboardingForm', () => {
   it('submits valid input and shows the success card with the clone command', async () => {
     provision.mockResolvedValue({
       success: true,
-      data: { slug: 'spice-garden', cloneCommand: 'npm run clone -- spice-garden', expiryDate: '2026-10-09', menuItems: 6, adminPassword: 'correct-horse-battery' },
+      data: { slug: 'spice-garden', cloneCommand: 'npm run clone -- spice-garden', expiryDate: '2026-10-09', menuItems: 6, adminPassword: 'generated-pass-1234' },
     });
     render(<OnboardingForm />);
     fillMinimalForm();
     fireEvent.click(screen.getByRole('button', { name: /create/i }));
     await waitFor(() => expect(provision).toHaveBeenCalled());
     expect(await screen.findByText(/npm run clone -- spice-garden/i)).toBeInTheDocument();
-    expect(await screen.findByText(/correct-horse-battery/i)).toBeInTheDocument();
+    expect(await screen.findByText(/generated-pass-1234/i)).toBeInTheDocument();
   });
 
   it('surfaces action errors', async () => {

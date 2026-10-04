@@ -18,34 +18,41 @@ export const useMenu = (category: Category | 'All') => {
     let cancelled = false;
 
     const fetchCategories = async () => {
-      const { data: catData, error: catError } = await supabase
-        .from('categories')
-        .select('id, name, display_order, is_active')
-        .order('display_order')
-        .eq('is_active', true);
-      
-      if (cancelled) return;
-      
-      if (catError) {
-        logger.error('[useMenu] Error fetching categories:', catError);
-        setCategoryMap(new Map());
-        return;
-      }
-
-      if (catData) {
-        const validated = validateCategories(catData);
-        if (validated.success) {
-          setCategories(validated.data.map(c => c.name));
-          const map = new Map<string, string>();
-          validated.data.forEach(c => map.set(c.id, c.name));
-          setCategoryMap(map);
-        } else {
-          logger.error('[useMenu] Invalid category data:', validated.error);
+      try {
+        const { data: catData, error: catError } = await supabase
+          .from('categories')
+          .select('id, name, display_order, is_active')
+          .order('display_order')
+          .eq('is_active', true);
+        
+        if (cancelled) return;
+        
+        if (catError) {
+          logger.error('[useMenu] Error fetching categories:', catError);
           setCategoryMap(new Map());
+          return;
+        }
+
+        if (catData) {
+          const validated = validateCategories(catData);
+          if (validated.success) {
+            setCategories(validated.data.map(c => c.name));
+            const map = new Map<string, string>();
+            validated.data.forEach(c => map.set(c.id, c.name));
+            setCategoryMap(map);
+          } else {
+            logger.error('[useMenu] Invalid category data:', validated.error);
+            setCategoryMap(new Map());
+          }
+        }
+      } catch (err) {
+        logger.error('[useMenu] Unexpected error fetching categories:', err);
+        setCategoryMap(new Map());
+      } finally {
+        if (!cancelled) {
+          setCategoriesLoaded(true);
         }
       }
-
-      setCategoriesLoaded(true);
     };
 
     fetchCategories();
@@ -53,12 +60,14 @@ export const useMenu = (category: Category | 'All') => {
     return () => { cancelled = true; };
   }, []);
 
-  // Fetch menu items when category changes
+  // Fetch menu items when category changes or categories finish loading
   useEffect(() => {
-    if (category !== 'All' && !categoriesLoaded && categoryMap.size === 0) return;
+    // T-034: Defer initial menu fetch until categories are loaded so category names
+    // resolve on first paint without an empty-map fallback or content->skeleton flicker.
+    // BUG-058: Guard specific category queries until categoryMap is populated.
+    if (!categoriesLoaded || (category !== 'All' && categoryMap.size === 0)) return;
     let cancelled = false;
 
-    // Wait for the category map so items are fetched exactly once, with names resolved
     const map = categoryMap;
     if (!map) return;
 

@@ -3,8 +3,12 @@ name: Build Android APK (Capacitor)
 on:
   push:
     branches:
-      - main
+      - master
+      - new
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -17,11 +21,11 @@ jobs:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: Set up Java JDK 17
+      - name: Set up Java JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -51,13 +55,6 @@ jobs:
             npx cap sync android
           fi
 
-      - name: Add Location Permission to AndroidManifest
-        run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          # Add location permissions before the closing </manifest> tag
-          sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />' "$MANIFEST"
-          cat "$MANIFEST"
-
       - name: Build Android App (Assemble Debug)
         run: |
           cd android
@@ -81,6 +78,10 @@ jobs:
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         id: sign_app
         uses: r0adkll/sign-android-release@v1
+        env:
+          # The action defaults to build-tools 29.0.3, which is not installed
+          # on ubuntu-24.04 runners (they ship 34.0.0+). Pick a preinstalled one.
+          BUILD_TOOLS_VERSION: "34.0.0"
         with:
           releaseDirectory: android/app/build/outputs/apk/release
           signingKeyBase64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -95,3 +96,26 @@ jobs:
           name: app-release-apk
           path: ${{ steps.sign_app.outputs.signedReleaseFile }}
           retention-days: 7
+
+      # Artifacts expire after 7 days; publish to a rolling release so APK
+      # download links stay valid forever (repo is private -> link works for
+      # authenticated clone owners, not anonymous visitors).
+      - name: Publish APKs to rolling GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_RELEASE_PATH: ${{ steps.sign_app.outputs.signedReleaseFile }}
+        run: |
+          set -euo pipefail
+          TAG="apk-latest"
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Latest APK" \
+              --prerelease \
+              --notes "Rolling release: latest APK built from main (run ${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::7}). Replaces artifacts that expire after 7 days. Debug APK is unsigned; release APK is present only when keystore secrets are configured."
+          fi
+          if [ -f "android/app/build/outputs/apk/debug/app-debug.apk" ]; then
+            gh release upload "$TAG" "android/app/build/outputs/apk/debug/app-debug.apk" --clobber
+          fi
+          if [ -n "${SIGNED_RELEASE_PATH:-}" ] && [ -f "$SIGNED_RELEASE_PATH" ]; then
+            gh release upload "$TAG" "$SIGNED_RELEASE_PATH" --clobber
+          fi

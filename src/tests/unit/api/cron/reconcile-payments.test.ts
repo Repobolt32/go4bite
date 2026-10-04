@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({
   mockFrom: vi.fn(),
   mockPaymentsFetch: vi.fn(),
+  mockIsConfigured: vi.fn(async () => false),
 }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
@@ -12,6 +13,10 @@ vi.mock('@/lib/supabaseAdmin', () => ({
 
 vi.mock('@/lib/razorpay', () => ({
   getRazorpayClient: vi.fn(async () => ({ payments: { fetch: mocks.mockPaymentsFetch } })),
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  isRazorpayConfigured: mocks.mockIsConfigured,
 }));
 
 import { getRazorpayClient } from '@/lib/razorpay';
@@ -165,10 +170,12 @@ describe('cron reconcile-payments (HUNT-013)', () => {
 
   it('returns 200 with skipped: razorpay-not-configured when RAZORPAY_KEY_ID is missing', async () => {
     delete process.env.RAZORPAY_KEY_ID;
+    mocks.mockIsConfigured.mockResolvedValueOnce(false);
     const res = await GET(req('cron_test_secret'));
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body).toEqual({ ok: true, skipped: 'razorpay-not-configured' });
+    expect(mocks.mockIsConfigured).toHaveBeenCalled();
     expect(mocks.mockFrom).not.toHaveBeenCalled();
   });
 

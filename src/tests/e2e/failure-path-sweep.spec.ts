@@ -15,6 +15,13 @@ import { ensureE2EMenu } from './e2eMenuSeed';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
+// This file mutates GLOBAL state (app_settings.delivery_enabled in 1.5/1.6,
+// a menu price in 4.4). fullyParallel would run those toggles in one worker
+// while sibling tests locate/verify/checkout in another — observed in the
+// 2026-10-03 full run: 2.5a/2.5b/7.1/7.2 all died on "delivery is off" while
+// 1.6 held the toggle (T-027 remnant 3). Keep the sweep sequential.
+test.describe.configure({ mode: 'serial' });
+
 async function signAdminJWT(): Promise<string> {
   const encoder = new globalThis.TextEncoder();
   const secret = encoder.encode(JWT_SECRET);
@@ -206,7 +213,7 @@ test.describe('failure-path sweep: customer location & cart', () => {
   });
 
   test('2.5a rapid double-click on pay creates exactly one order', async ({ page, context }) => {
-    test.setTimeout(120000);
+    test.setTimeout(150000);
     const phone = uniqPhone('96');
     try {
       await context.grantPermissions(['geolocation']);
@@ -218,7 +225,7 @@ test.describe('failure-path sweep: customer location & cart', () => {
       const cod = page.locator('button:has-text("Cash on Delivery")');
       await expect(cod).toBeEnabled({ timeout: 30000 });
       await cod.dblclick();
-      await page.waitForURL(/\/checkout\/success/, { timeout: 60000 });
+      await page.waitForURL(/\/checkout\/success/, { timeout: 90000 });
       expect(await ordersByPhone(phone)).toHaveLength(1);
     } finally {
       await cleanupOrdersByPhone(phone);

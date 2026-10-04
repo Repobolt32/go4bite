@@ -85,19 +85,27 @@ Before implementing complex features, **ask first**:
 - **`TEMPLATE-DRIFT` tests are gates, not suggestions.** If a change needs a
   hardcoded brand string, the design is wrong — make it env-driven instead.
 
-## Verification Protocol (MANDATORY)
+## Verification Protocol (MANDATORY, TIERED)
 
-**Every task must end with proof, not claims.**
+**Every task must end with proof, not claims — but match the tier to the change.
+Running the full suite on every small edit wastes time; run the smallest tier
+that proves the change.**
 
-| Task | Run This | Before Claiming Done |
-|------|----------|---------------------|
-| Any code change | `npm run build` | Must pass |
-| Logic change | `npm run test` | Must pass |
-| Code change | `npm run lint` | Must pass |
-| Bug fix | `npm run build && npm run test` | Both must pass |
-| Pre-deploy | `python .opencode/scripts/checklist.py` | Must pass |
+| Tier | When | Run This | Cost |
+|------|------|----------|------|
+| 1 — Targeted | Any code change | `npm run lint` + `npx vitest run <touched test files>` | seconds |
+| 2 — Component | Logic/behavior change | Tier 1 + `npm run build` | ~2-3 min |
+| 3 — Milestone | Pre-commit of a batch, after merging fixes, session end | `npm run lint && npm run test && npm run build` | ~3-5 min |
+| 4 — Pre-deploy | Before release / pushing main | `npm run verify:predeploy` (lint + full unit + build + full E2E) or `python .opencode/scripts/checklist.py` | ~15 min |
 
-**Rule: "Done" means tests pass, build passes, no regressions. Not "I think it works."**
+E2E tier: use `npm run test:e2e:smoke` (6 critical specs / 15 tests — cart,
+COD happy+cancel, blocked-order, owner-rider, razorpay CSP) for routine checks;
+full `npx playwright test` (62 tests) only at tier 4. Debugging a flake? Re-run
+the single spec with `--workers=1`.
+
+**Rule: "Done" means the tier above passed — no regressions. Not "I think it
+works." Skipping tiers silently is the only sin; the full suite is not required
+for a 5-line change.
 
 ## Anti-Patterns (Do NOT Do)
 

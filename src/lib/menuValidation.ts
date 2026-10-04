@@ -18,6 +18,10 @@ const MenuItemSchema = z.object({
     .transform((v) => v ?? undefined),
   tags: z.array(z.string()),
   is_available: z.boolean(),
+  is_veg: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 const CategorySchema = z.object({

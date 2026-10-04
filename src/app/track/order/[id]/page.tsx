@@ -110,7 +110,11 @@ export default function SingleOrderPage() {
   }
 
   const handleCancel = async (reason?: string) => {
-    return await cancelOrder(order.id, reason);
+    const res = await cancelOrder(order.id, reason);
+    if (res.success) {
+      setOrder((prev) => (prev ? { ...prev, order_status: 'cancelled', cancelled_by: 'customer' } : null));
+    }
+    return res;
   };
 
   const handleSendHelp = async (message: string) => {

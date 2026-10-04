@@ -3,6 +3,7 @@
 import { headers } from 'next/headers';
 import { setupEnvAllowed, verifySetupToken } from '@/lib/setupGate';
 import { extractMenuFromPhotos } from '@/lib/menuAi';
+import { isVertexConfigured } from '@/lib/gcpVertex';
 import { rateLimit } from '@/lib/rateLimit';
 import { getClientIp } from '@/lib/clientIp';
 import { logger } from '@/lib/logger';
@@ -36,7 +37,9 @@ export async function extractMenuDraft(
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return { success: false, error: 'GEMINI_API_KEY is not set on this machine.' };
+    if (!apiKey && !isVertexConfigured()) {
+      return { success: false, error: 'GEMINI_API_KEY is not set on this machine.' };
+    }
 
     const items = await extractMenuFromPhotos({ apiKey, images });
     logger.log('[menu-ai] extracted items', { count: items.length });

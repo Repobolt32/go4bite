@@ -1440,7 +1440,18 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
   let failed = 0;
 
   if (!process.env.RAZORPAY_KEY_ID) {
-    return { success: false, error: 'Payment provider is not configured' };
+    // Env not set — fall back to owner-saved dashboard credentials.
+    let dashboardConfigured = false;
+    try {
+      const creds = await import('@/lib/razorpayCredentials');
+      dashboardConfigured =
+        typeof creds.isRazorpayConfigured === 'function' && (await creds.isRazorpayConfigured());
+    } catch {
+      dashboardConfigured = false;
+    }
+    if (!dashboardConfigured) {
+      return { success: false, error: 'Payment provider is not configured' };
+    }
   }
 
   for (const order of stuckOrders ?? []) {

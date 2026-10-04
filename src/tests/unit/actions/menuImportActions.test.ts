@@ -9,13 +9,14 @@ import { extractMenuDraft } from '@/app/actions/menuImportActions';
 
 const img = { mimeType: 'image/jpeg', base64: 'QUJD' };
 let saved: Record<string, string | undefined>;
-const KEYS = ['NODE_ENV', 'VERCEL', 'SETUP_TOKEN', 'GEMINI_API_KEY'] as const;
+const KEYS = ['NODE_ENV', 'VERCEL', 'SETUP_TOKEN', 'GEMINI_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI'] as const;
 
 beforeEach(() => {
   vi.clearAllMocks();
   saved = {}; for (const k of KEYS) saved[k] = process.env[k];
   process.env.NODE_ENV = 'development';
   delete process.env.VERCEL;
+  delete process.env.GOOGLE_GENAI_USE_VERTEXAI;
   process.env.SETUP_TOKEN = 'tok';
   process.env.GEMINI_API_KEY = 'g-key';
 });
@@ -47,6 +48,14 @@ describe('extractMenuDraft', () => {
     const r = await extractMenuDraft([img], 'tok');
     expect(r.success).toBe(false);
     expect(r.error).toMatch(/GEMINI_API_KEY/);
+  });
+  it('proceeds without GEMINI_API_KEY when Vertex AI is enabled', async () => {
+    delete process.env.GEMINI_API_KEY;
+    process.env.GOOGLE_GENAI_USE_VERTEXAI = 'true';
+    aiMocks.extract.mockResolvedValue([]);
+    const r = await extractMenuDraft([img], 'tok');
+    expect(r.success).toBe(true);
+    expect(aiMocks.extract).toHaveBeenCalledOnce();
   });
   it('returns the parsed draft', async () => {
     aiMocks.extract.mockResolvedValue([{ name: 'Idli', price: 90, category: 'Starters', isVeg: true }]);

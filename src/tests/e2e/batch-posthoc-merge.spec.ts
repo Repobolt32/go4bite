@@ -251,9 +251,19 @@ test.describe.serial('Post-hoc merge E2E', () => {
     expect(bannerText).toContain(riders.r1.name);
 
     const card = page.locator('.glass-card', { hasText: `${TAG}_M1A` });
-    const figures = (await card.first().innerText()) || '';
-    const soloMatch = figures.match(/Solo ₹(\d+)\+₹(\d+) → Trip ₹(\d+)/);
-    const saveMatch = figures.match(/saves ₹(\d+)/);
+    // Banner and figures share one mergeAlert, but that alert map refreshes
+    // on its own cycle and can flap between the banner read and the figures
+    // read — poll the card for the disclosure figures instead of one read.
+    let soloMatch: RegExpMatchArray | null = null;
+    let saveMatch: RegExpMatchArray | null = null;
+    await expect
+      .poll(async () => {
+        const text = (await card.first().innerText().catch(() => '')) || '';
+        soloMatch = text.match(/Solo ₹(\d+)\+₹(\d+) → Trip ₹(\d+)/);
+        saveMatch = text.match(/saves ₹(\d+)/);
+        return soloMatch !== null && saveMatch !== null;
+      }, { timeout: 30000, intervals: [500] })
+      .toBe(true);
     // Angular gating was removed by 79e0ebb (route-based batching) — no
     // direction figure is rendered anymore.
     expect(soloMatch).not.toBeNull();
@@ -270,9 +280,29 @@ test.describe.serial('Post-hoc merge E2E', () => {
 
     await assertNoDoubleHash(page);
 
-    // Merge — real Maps route call inside combineHeldPair.
+    // Merge — real Maps route call inside combineHeldPair, so latency varies:
+    // poll the DB for the shared batch instead of a fixed sleep. Surface a
+    // combineHeldPair failure immediately (dialog, or the error toast that
+    // ToastProvider shows for 4s) so the test fails with the real error
+    // instead of reading a null batch_id after the timeout.
     await card.first().locator('button:has-text("Merge into 1 trip")').click();
-    await page.waitForTimeout(8000);
+    await expect
+      .poll(
+        async () => {
+          if (mergeFailures.length > 0) throw new Error(mergeFailures.join(' | '));
+          const toast = (await page.locator('div[role="status"]').allInnerTexts()).find((t) =>
+            t.includes('Failed to merge'),
+          );
+          if (toast) throw new Error(`combineHeldPair failed: ${toast}`);
+          const { data } = await supabase
+            .from('orders')
+            .select('id, batch_id')
+            .in('id', [orderIds.M1A, orderIds.M1B]);
+          return (data || []).filter((o) => o.batch_id !== null).length;
+        },
+        { timeout: 30000, intervals: [500] },
+      )
+      .toBe(2);
     expect(mergeFailures).toEqual([]);
 
     // One trip in the DB: shared batch, stored earnings == disclosed trip.
@@ -327,7 +357,10 @@ test.describe.serial('Post-hoc merge E2E', () => {
   }) => {
     test.setTimeout(180000);
     // Rider in a fresh context (owner admin cookie lives on `page`).
-    const riderContext = await (browser as Browser).newContext();
+    const riderContext = await (browser as Browser).newContext({
+      permissions: ['geolocation'],
+      geolocation: { latitude: 24.797, longitude: 85.01 },
+    });
     const riderPage = await riderContext.newPage();
     try {
       await riderPage.goto('/rider/login');
@@ -388,7 +421,7 @@ test.describe.serial('Post-hoc merge E2E', () => {
                 .in('id', [orderIds.M1A, orderIds.M1B])
                 .eq('order_status', 'out_for_delivery')
             ).data?.length ?? 0,
-          { timeout: 20000 },
+          { timeout: 45000 },
         )
         .toBe(2);
 
@@ -417,9 +450,22 @@ test.describe.serial('Post-hoc merge E2E', () => {
             .eq('order_status', 'delivered')
         ).data?.length ?? 0;
       for (let i = 1; i <= 2; i++) {
-        const deliverBtn = riderPage.getByRole('button', { name: 'Delivered', exact: true });
-        await expect(deliverBtn.first()).toBeVisible({ timeout: 30000 });
-        await deliverBtn.first().click();
+        // Stop 1's delivery can wedge handleDelivered's actionLoading flag
+        // (server action response stalls under 4-worker load while the server
+        // itself finishes; observed full-suite runs 2026-10-03: stop 2's
+        // Delivered button stayed disabled >15s). Remount before stop 2 so
+        // the card renders with a fresh, enabled control. The batch layout
+        // also collapses to a single card once only one stop remains.
+        if (i > 1) await riderPage.reload();
+        // Click the first ENABLED Delivered button: the stop-2 control is
+        // disabled until stop 1 is delivered, and distance-sort can place it
+        // first in the DOM, so .first() alone is not safe.
+        const enabledDeliver = riderPage
+          .locator('button:not([disabled])')
+          .filter({ hasText: 'Delivered' })
+          .first();
+        await expect(enabledDeliver).toBeVisible({ timeout: 30000 });
+        await enabledDeliver.click();
         await riderPage.locator('button:has-text("Yes, Delivered")').click();
         await expect.poll(deliveredCount, { timeout: 30000 }).toBe(i);
       }

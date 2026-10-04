@@ -1,0 +1,85 @@
+import { verifyAdminSession } from '@/lib/auth';
+import ChangePasswordForm from '@/components/admin/ChangePasswordForm';
+import PaymentsSettingsForm from '@/components/admin/PaymentsSettingsForm';
+import RestaurantInfoForm from '@/components/admin/RestaurantInfoForm';
+import Link from 'next/link';
+import { Info, CreditCard, Lock } from 'lucide-react';
+
+export const dynamic = 'force-dynamic';
+
+export default async function AdminSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) {
+    return (
+      <div className="p-8 bg-red-50 text-red-500 rounded-2xl border border-red-100">
+        <h2 className="font-bold mb-2">Access Denied</h2>
+        <p>You must be logged in as an admin to view this page.</p>
+      </div>
+    );
+  }
+
+  const params = await searchParams;
+  const raw = params.tab;
+  const activeTab = (['info', 'payments', 'password'].includes(raw as string) ? raw : 'info') as
+    | 'info'
+    | 'payments'
+    | 'password';
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-3xl font-black tracking-tight text-slate-900">Settings</h1>
+        <p className="text-slate-500 font-medium tracking-wide">Manage your owner account.</p>
+      </div>
+
+      <nav aria-label="Settings sections" className="flex flex-wrap gap-3">
+        <Link
+          href="/admin/settings?tab=info"
+          aria-current={activeTab === 'info' ? 'page' : undefined}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${
+            activeTab === 'info'
+              ? 'bg-primary text-white shadow-xl shadow-primary/20'
+              : 'bg-white border border-slate-200 text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <Info size={16} />
+          Information
+        </Link>
+        <Link
+          href="/admin/settings?tab=payments"
+          aria-current={activeTab === 'payments' ? 'page' : undefined}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${
+            activeTab === 'payments'
+              ? 'bg-primary text-white shadow-xl shadow-primary/20'
+              : 'bg-white border border-slate-200 text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <CreditCard size={16} />
+          Payment setup
+        </Link>
+        <Link
+          href="/admin/settings?tab=password"
+          aria-current={activeTab === 'password' ? 'page' : undefined}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${
+            activeTab === 'password'
+              ? 'bg-primary text-white shadow-xl shadow-primary/20'
+              : 'bg-white border border-slate-200 text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <Lock size={16} />
+          Change Password
+        </Link>
+      </nav>
+
+      <div className="h-px bg-slate-200" />
+
+      {activeTab === 'info' && <RestaurantInfoForm />}
+      {activeTab === 'payments' && <PaymentsSettingsForm />}
+      {activeTab === 'password' && <ChangePasswordForm />}
+    </div>
+  );
+}

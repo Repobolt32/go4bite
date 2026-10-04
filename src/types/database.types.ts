@@ -687,6 +687,91 @@ export type Database = {
         }
         Relationships: []
       }
+      restaurant_payment_settings: {
+        Row: {
+          razorpay_key_id: string | null
+          razorpay_key_secret: string | null
+          restaurant_id: string
+          updated_at: string
+          webhook_secret: string | null
+        }
+        Insert: {
+          razorpay_key_id?: string | null
+          razorpay_key_secret?: string | null
+          restaurant_id: string
+          updated_at?: string
+          webhook_secret?: string | null
+        }
+        Update: {
+          razorpay_key_id?: string | null
+          razorpay_key_secret?: string | null
+          restaurant_id?: string
+          updated_at?: string
+          webhook_secret?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restaurant_payment_settings_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      restaurant_profile: {
+        Row: {
+          address: string | null
+          city: string | null
+          email: string | null
+          fssai_license: string | null
+          gstin: string | null
+          iso_license: string | null
+          name: string | null
+          phone: string | null
+          pincode: string | null
+          restaurant_id: string
+          state: string | null
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          city?: string | null
+          email?: string | null
+          fssai_license?: string | null
+          gstin?: string | null
+          iso_license?: string | null
+          name?: string | null
+          phone?: string | null
+          pincode?: string | null
+          restaurant_id: string
+          state?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          city?: string | null
+          email?: string | null
+          fssai_license?: string | null
+          gstin?: string | null
+          iso_license?: string | null
+          name?: string | null
+          phone?: string | null
+          pincode?: string | null
+          restaurant_id?: string
+          state?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restaurant_profile_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       restaurant_settings: {
         Row: {
           auto_reject_minutes: number | null
@@ -939,6 +1024,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      owner_credentials: {
+        Row: {
+          id: string
+          password_hash: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          password_hash: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          password_hash?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       variations: {
         Row: {
