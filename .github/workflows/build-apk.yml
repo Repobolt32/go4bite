@@ -57,12 +57,8 @@ jobs:
 
       - name: Build Android App (Assemble Debug)
         run: |
-          echo "=== disk ==="
-          df -h
-          echo "=== java ==="
-          java -version
           cd android
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
