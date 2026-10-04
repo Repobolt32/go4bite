@@ -6,6 +6,7 @@ import { useCart } from '@/hooks/useCart';
 import { Category } from '@/types/menu';
 import CategoryTabs from '@/components/CategoryTabs';
 import MenuItemCard from '@/components/MenuItemCard';
+import MostOrderedStrip from '@/components/MostOrderedStrip';
 import FloatingCart from '@/components/FloatingCart';
 import { motion, AnimatePresence } from 'framer-motion';
 import Header from '@/components/Header';
@@ -60,6 +61,12 @@ export default function Home() {
             onSelect={setActiveCategory}
           />
           <div className="flex-1 min-w-0 w-full">
+            <MostOrderedStrip
+              items={menuItems}
+              getQuantity={getQuantity}
+              onAdd={addToCart}
+              onRemove={removeFromCart}
+            />
             <main className="py-8">
               {loading ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

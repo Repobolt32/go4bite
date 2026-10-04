@@ -13,9 +13,15 @@ const baseItem: MenuItem = {
   is_available: true,
 };
 
+const stub = {
+  getQuantity: () => 0,
+  onAdd: () => {},
+  onRemove: () => {},
+};
+
 describe("MostOrderedStrip", () => {
   it("renders nothing when items is []", () => {
-    const { container } = render(<MostOrderedStrip items={[]} />);
+    const { container } = render(<MostOrderedStrip items={[]} {...stub} />);
     expect(container.firstChild).toBeNull();
     expect(screen.queryByText(/most ordered/i)).not.toBeInTheDocument();
   });
@@ -25,7 +31,7 @@ describe("MostOrderedStrip", () => {
       { ...baseItem, id: "1", tags: [] },
       { ...baseItem, id: "2", name: "Jeera Rice", tags: ["Spicy"] },
     ];
-    const { container } = render(<MostOrderedStrip items={items} />);
+    const { container } = render(<MostOrderedStrip items={items} {...stub} />);
     expect(container.firstChild).toBeNull();
     expect(screen.queryByText(/most ordered/i)).not.toBeInTheDocument();
   });
@@ -35,7 +41,7 @@ describe("MostOrderedStrip", () => {
       { ...baseItem, id: "1", name: "Butter Chicken", tags: ["Most Ordered"] },
       { ...baseItem, id: "2", name: "Jeera Rice", tags: [] },
     ];
-    const { container } = render(<MostOrderedStrip items={items} />);
+    const { container } = render(<MostOrderedStrip items={items} {...stub} />);
 
     expect(screen.getByText(/most ordered/i)).toBeInTheDocument();
     // matching card is rendered (preserve MenuItemCard aria-label)
@@ -60,7 +66,7 @@ describe("MostOrderedStrip", () => {
     const items: MenuItem[] = [
       { ...baseItem, id: "1", name: "Paneer Tikka", tags: ["Recommended"] },
     ];
-    render(<MostOrderedStrip items={items} />);
+    render(<MostOrderedStrip items={items} {...stub} />);
     expect(screen.getByText(/most ordered/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Add Paneer Tikka to cart")).toBeInTheDocument();
   });
@@ -71,7 +77,7 @@ describe("MostOrderedStrip", () => {
       { ...baseItem, id: "2", name: "Plain Naan", tags: [] },
       { ...baseItem, id: "3", name: "Cold Drink", tags: ["Popular"] },
     ];
-    render(<MostOrderedStrip items={items} />);
+    render(<MostOrderedStrip items={items} {...stub} />);
     expect(screen.getByLabelText("Add Butter Chicken to cart")).toBeInTheDocument();
     expect(screen.queryByLabelText("Add Plain Naan to cart")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Add Cold Drink to cart")).not.toBeInTheDocument();
