@@ -65,7 +65,8 @@ async function main() {
   'supabase/migrations/20260930000000_orders_restaurant_id.sql',
   'supabase/migrations/20261002000000_unify_delivery_toggle.sql',
   'supabase/migrations/20261002010000_restaurant_id_unique_arbiter.sql',
-  'supabase/migrations/20261004000000_owner_credentials.sql'
+  'supabase/migrations/20261004000000_owner_credentials.sql',
+  'supabase/migrations/20261004010000_restaurant_payment_settings.sql'
 ];
 
   // Drop old settle_rider_week if return type differed

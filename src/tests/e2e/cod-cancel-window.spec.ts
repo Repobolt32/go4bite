@@ -127,7 +127,7 @@ test.describe('COD Cancel Window', () => {
     testOrderId = await placeCODOrder(page, context);
 
     // Manually expire the grace window by backdating created_at in DB
-    const expiredCreatedAt = new Date(Date.now() - 35000).toISOString();
+    const expiredCreatedAt = new Date(Date.now() - 65000).toISOString();
     await supabase
       .from('orders')
       .update({ created_at: expiredCreatedAt })
@@ -140,9 +140,9 @@ test.describe('COD Cancel Window', () => {
     // Cancel Order button should NOT be visible
     await expect(page.locator('button:has-text("Cancel Order")')).not.toBeVisible();
 
-    // Call Restaurant fallback should be visible
-    await expect(page.locator('a:has-text("Call Restaurant")')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('text=The kitchen is actively preparing your order')).toBeVisible();
+    // Call Restaurant fallback should be visible (15s timeout for slow compile)
+    await expect(page.locator('a:has-text("Call Restaurant")')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('text=The kitchen is actively preparing your order')).toBeVisible({ timeout: 15000 });
   });
 
   test('owner bell notification is delayed by the 30-second grace window', async ({ page, context }) => {

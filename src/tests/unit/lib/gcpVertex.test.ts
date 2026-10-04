@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync, renameSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -76,10 +77,19 @@ describe('resolveAdcPath', () => {
     const target = path.join(gdir, 'application_default_credentials.json');
     process.env.APPDATA = dir;
     delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
-    expect(resolveAdcPath()).toBeNull();
-    mkdirSync(gdir, { recursive: true });
-    writeFileSync(target, JSON.stringify(authorizedUserAdc));
-    expect(resolveAdcPath()).toBe(target);
+    // isolate from host's real homedir gcloud config
+    const hostAdc = path.join(homedir(), '.config', 'gcloud', 'application_default_credentials.json');
+    const hostBackup = hostAdc + '.host-bak';
+    const hadHost = existsSync(hostAdc);
+    if (hadHost) renameSync(hostAdc, hostBackup);
+    try {
+      expect(resolveAdcPath()).toBeNull();
+      mkdirSync(gdir, { recursive: true });
+      writeFileSync(target, JSON.stringify(authorizedUserAdc));
+      expect(resolveAdcPath()).toBe(target);
+    } finally {
+      if (hadHost) renameSync(hostBackup, hostAdc);
+    }
   });
 });
 
