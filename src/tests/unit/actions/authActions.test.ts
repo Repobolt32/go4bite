@@ -32,7 +32,27 @@ vi.mock('next/headers', () => ({
   }),
 }));
 
-import { login, logout } from '@/app/actions/authActions';
+import bcrypt from 'bcryptjs';
+
+const supabaseMocks = vi.hoisted(() => ({
+  mockFrom: vi.fn(),
+  mockSelect: vi.fn(),
+  mockEq: vi.fn(),
+  mockMaybeSingle: vi.fn(),
+  mockUpsert: vi.fn(),
+}));
+
+vi.mock('@/lib/supabaseAdmin', () => ({
+  supabaseAdmin: { from: (...args: unknown[]) => supabaseMocks.mockFrom(...args) },
+}));
+
+const authMocks = vi.hoisted(() => ({ mockVerifyAdminSession: vi.fn() }));
+
+vi.mock('@/lib/auth', () => ({
+  verifyAdminSession: authMocks.mockVerifyAdminSession,
+}));
+
+import { login, logout, changePassword } from '@/app/actions/authActions';
 import { checkLicense } from '@/lib/license';
 
 const ACTUAL_PASSWORD = process.env.ADMIN_PASSWORD || 'test-admin-password';
@@ -41,6 +61,15 @@ describe('authActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockHeadersGet = vi.fn();
+    supabaseMocks.mockFrom.mockReturnValue({
+      select: supabaseMocks.mockSelect,
+      upsert: supabaseMocks.mockUpsert,
+    });
+    supabaseMocks.mockSelect.mockReturnValue({ eq: supabaseMocks.mockEq });
+    supabaseMocks.mockEq.mockReturnValue({ maybeSingle: supabaseMocks.mockMaybeSingle });
+    supabaseMocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+    supabaseMocks.mockUpsert.mockResolvedValue({ error: null });
+    authMocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
   });
 
   it('should login with correct password', async () => {
@@ -147,5 +176,87 @@ describe('authActions', () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain('renew');
     expect(mockSet).not.toHaveBeenCalled();
+  });
+});
+
+describe('login with owner password override', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockHeadersGet = vi.fn();
+    vi.mocked(checkLicense).mockResolvedValue({ state: 'unconfigured' } as Awaited<ReturnType<typeof checkLicense>>);
+    supabaseMocks.mockFrom.mockReturnValue({
+      select: supabaseMocks.mockSelect,
+      upsert: supabaseMocks.mockUpsert,
+    });
+    supabaseMocks.mockSelect.mockReturnValue({ eq: supabaseMocks.mockEq });
+    supabaseMocks.mockEq.mockReturnValue({ maybeSingle: supabaseMocks.mockMaybeSingle });
+    supabaseMocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+    supabaseMocks.mockUpsert.mockResolvedValue({ error: null });
+    authMocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+  });
+  it('rejects the env password once an override hash exists', async () => {
+    mockHeadersGet.mockReturnValue('127.0.0.1');
+    supabaseMocks.mockMaybeSingle.mockResolvedValue({
+      data: { password_hash: bcrypt.hashSync('rotated-password', 4) },
+      error: null,
+    });
+    const result = await login(ACTUAL_PASSWORD);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Invalid password');
+  });
+
+  it('accepts the rotated password', async () => {
+    mockHeadersGet.mockReturnValue('127.0.0.1');
+    supabaseMocks.mockMaybeSingle.mockResolvedValue({
+      data: { password_hash: bcrypt.hashSync('rotated-password', 4) },
+      error: null,
+    });
+    const result = await login('rotated-password');
+    expect(result.success).toBe(true);
+    expect(mockSet).toHaveBeenCalledOnce();
+  });
+});
+
+describe('changePassword', () => {
+  beforeEach(() => {
+    mockHeadersGet = vi.fn();
+    mockHeadersGet.mockReturnValue('127.0.0.1');
+    supabaseMocks.mockFrom.mockReturnValue({ select: supabaseMocks.mockSelect, upsert: supabaseMocks.mockUpsert });
+    supabaseMocks.mockSelect.mockReturnValue({ eq: supabaseMocks.mockEq });
+    supabaseMocks.mockEq.mockReturnValue({ maybeSingle: supabaseMocks.mockMaybeSingle });
+    supabaseMocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+    supabaseMocks.mockUpsert.mockResolvedValue({ error: null });
+    authMocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+    vi.mocked(checkLicense).mockResolvedValue({ state: 'unconfigured' } as Awaited<ReturnType<typeof checkLicense>>);
+  });
+
+  it('rejects without an admin session', async () => {
+    authMocks.mockVerifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+    const result = await changePassword('whatever-123', 'brand-new-pass-123');
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Unauthorized');
+    expect(supabaseMocks.mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects a wrong current password', async () => {
+    const result = await changePassword('wrong-current', 'brand-new-pass-123');
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Current password is incorrect');
+    expect(supabaseMocks.mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects a new password shorter than 8 characters', async () => {
+    const result = await changePassword(ACTUAL_PASSWORD, 'short');
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('at least 8 characters');
+    expect(supabaseMocks.mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it('persists a bcrypt hash on success', async () => {
+    const result = await changePassword(ACTUAL_PASSWORD, 'brand-new-pass-123');
+    expect(result.success).toBe(true);
+    expect(supabaseMocks.mockUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'owner', password_hash: expect.stringMatching(/^\$2/) })
+    );
   });
 });
