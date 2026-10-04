@@ -11,12 +11,14 @@ export interface OnboardingInput {
   name: string;
   tagline: string;
   city: string;
+  address: string;
+  email: string;
   phone: string;
   lat: number;
   lng: number;
   radiusKm: number;
   trialDays: number;
-  adminPassword: string;
+  adminPassword?: string;
   supabaseUrl: string;
   supabasePublishableKey: string;
   supabaseSecretKey: string;
@@ -30,6 +32,7 @@ export interface OnboardingInput {
 
 const SLUG_RE = /^[a-z0-9-]{3,40}$/;
 const PHONE_RE = /^\+\d{10,15}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function slugifyResto(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
@@ -43,12 +46,14 @@ export function validateOnboardingInput(input: unknown): string[] {
   if (!i.name || !i.name.trim()) errs.push('name');
   if (!i.tagline) errs.push('tagline');
   if (!i.city) errs.push('city');
+  if (!i.address || !i.address.trim()) errs.push('address');
+  if (!i.email || !EMAIL_RE.test(i.email)) errs.push('email');
   if (!i.phone || !PHONE_RE.test(i.phone)) errs.push('phone');
   if (typeof i.lat !== 'number' || i.lat < -90 || i.lat > 90) errs.push('lat');
   if (typeof i.lng !== 'number' || i.lng < -180 || i.lng > 180) errs.push('lng');
   if (typeof i.radiusKm !== 'number' || i.radiusKm < 1 || i.radiusKm > 50) errs.push('radiusKm');
   if (typeof i.trialDays !== 'number' || i.trialDays < 1 || i.trialDays > 90) errs.push('trialDays');
-  if (!i.adminPassword || i.adminPassword.length < 8) errs.push('adminPassword');
+  if (i.adminPassword !== undefined && i.adminPassword.length < 8) errs.push('adminPassword');
   try {
     const u = new URL(String(i.supabaseUrl));
     if (u.protocol !== 'https:') errs.push('supabaseUrl');

@@ -3,6 +3,7 @@
 import { createClient } from '@supabase/supabase-js';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { setupEnvAllowed, verifySetupToken } from '@/lib/setupGate';
 import { validateOnboardingInput, type OnboardingInput } from '@/types/onboarding';
 import { SAMPLE_CATEGORIES, SAMPLE_MENU_ITEMS } from '@/lib/sampleMenu';
@@ -34,6 +35,8 @@ export async function provisionRestaurant(
     }
     const errs = validateOnboardingInput(input);
     if (errs.length) return { success: false, error: `Invalid fields: ${errs.join(', ')}` };
+    const adminPassword = input.adminPassword ?? randomBytes(9).toString('base64url');
+    const payload: OnboardingInput = { ...input, adminPassword };
 
     const licenseUrl = process.env.NEXT_PUBLIC_LICENSE_URL;
     const centralKey = process.env.CENTRAL_SUPABASE_SERVICE_ROLE_KEY;
@@ -127,7 +130,7 @@ export async function provisionRestaurant(
     await fs.mkdir(path.join(process.cwd(), 'onboarding'), { recursive: true });
     await fs.writeFile(
       path.join(process.cwd(), 'onboarding', `${input.slug}.json`),
-      JSON.stringify(input, null, 2),
+      JSON.stringify(payload, null, 2),
       'utf8'
     );
 
@@ -138,7 +141,7 @@ export async function provisionRestaurant(
         cloneCommand: `npm run clone -- ${input.slug}`,
         expiryDate,
         menuItems,
-        adminPassword: input.adminPassword,
+        adminPassword,
       },
     };
   } catch (err) {

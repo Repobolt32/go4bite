@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export default function SetupPage() {
   if (!setupEnvAllowed()) notFound();
   return (
-    <main className="min-h-screen bg-[#0A0A0A] text-white p-6">
+    <main className="min-h-screen bg-store-bg text-store-ink p-6 py-12">
       <OnboardingForm apiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY} />
     </main>
   );

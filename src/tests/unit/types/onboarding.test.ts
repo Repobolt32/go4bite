@@ -4,6 +4,7 @@ import { validateOnboardingInput, slugifyResto } from '@/types/onboarding';
 const valid = {
   slug: 'spice-garden', name: 'Spice Garden', tagline: 'Fresh & Fast', city: 'Pune',
   phone: '+919812345678', lat: 18.52, lng: 73.85, radiusKm: 7, trialDays: 7,
+  address: '12 MG Road, Pune', email: 'owner@spicegarden.in',
   adminPassword: 'correct-horse-battery', supabaseUrl: 'https://abc.supabase.co',
   supabasePublishableKey: 'pub', supabaseSecretKey: 'sec',
 };
@@ -20,8 +21,16 @@ describe('validateOnboardingInput', () => {
   });
   it('rejects non-https supabase url', () =>
     expect(validateOnboardingInput({ ...valid, supabaseUrl: 'http://x.co' })).toContain('supabaseUrl'));
-  it('rejects short admin password', () =>
+  it('accepts payloads without adminPassword (server generates it)', () => {
+    const { adminPassword: _omitted, ...rest } = valid;
+    expect(validateOnboardingInput(rest)).toEqual([]);
+  });
+  it('still rejects adminPassword when provided but short', () =>
     expect(validateOnboardingInput({ ...valid, adminPassword: 'short' })).toContain('adminPassword'));
+  it('rejects missing address', () =>
+    expect(validateOnboardingInput({ ...valid, address: '' })).toContain('address'));
+  it('rejects bad email', () =>
+    expect(validateOnboardingInput({ ...valid, email: 'not-an-email' })).toContain('email'));
   it('rejects missing name', () =>
     expect(validateOnboardingInput({ ...valid, name: '' })).toContain('name'));
 });

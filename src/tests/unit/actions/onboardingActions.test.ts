@@ -24,6 +24,7 @@ import { provisionRestaurant } from '@/app/actions/onboardingActions';
 const input = {
   slug: 'spice-garden', name: 'Spice Garden', tagline: 'Fresh', city: 'Pune',
   phone: '+919812345678', lat: 18.52, lng: 73.85, radiusKm: 7, trialDays: 7,
+  address: '12 MG Road, Pune', email: 'owner@spicegarden.in',
   adminPassword: 'correct-horse-battery', supabaseUrl: 'https://abc.supabase.co',
   supabasePublishableKey: 'pub', supabaseSecretKey: 'sec',
 };
@@ -106,5 +107,22 @@ describe('provisionRestaurant', () => {
     );
     expect(r.success).toBe(true);
     expect(r.data?.menuItems).toBe(1);
+  });
+
+  it('generates adminPassword when absent and writes it into the JSON payload', async () => {
+    clientMocks.single.mockResolvedValue({ data: { id: 'cat-1' }, error: null } as never);
+    const { adminPassword: _omitted, ...withoutPw } = input;
+    const r = await provisionRestaurant(withoutPw, 'test-token');
+    expect(r.success).toBe(true);
+    expect(r.data?.adminPassword).toMatch(/^[A-Za-z0-9_-]{8,}$/);
+    const json = fsMocks.writeFile.mock.calls[0]?.[1] as string;
+    expect(json).toContain('"adminPassword"');
+  });
+
+  it('keeps a caller-supplied adminPassword', async () => {
+    clientMocks.single.mockResolvedValue({ data: { id: 'cat-1' }, error: null } as never);
+    const r = await provisionRestaurant(input, 'test-token');
+    expect(r.success).toBe(true);
+    expect(r.data?.adminPassword).toBe('correct-horse-battery');
   });
 });
