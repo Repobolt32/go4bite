@@ -687,6 +687,38 @@ export type Database = {
         }
         Relationships: []
       }
+      restaurant_payment_settings: {
+        Row: {
+          razorpay_key_id: string | null
+          razorpay_key_secret: string | null
+          restaurant_id: string
+          updated_at: string
+          webhook_secret: string | null
+        }
+        Insert: {
+          razorpay_key_id?: string | null
+          razorpay_key_secret?: string | null
+          restaurant_id: string
+          updated_at?: string
+          webhook_secret?: string | null
+        }
+        Update: {
+          razorpay_key_id?: string | null
+          razorpay_key_secret?: string | null
+          restaurant_id?: string
+          updated_at?: string
+          webhook_secret?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restaurant_payment_settings_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       restaurant_settings: {
         Row: {
           auto_reject_minutes: number | null

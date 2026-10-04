@@ -14,11 +14,14 @@ export interface RazorpayCredentials {
 }
 
 const TENANT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const CREDS_CACHE_TTL_MS = 60 * 1000;
 
 let tenantCache: { tenantId: string; expiresAt: number } | null = null;
+let credsCache: { tenantId: string; creds: RazorpayCredentials; expiresAt: number } | null = null;
 
 export function resetRazorpayTenantCache(): void {
   tenantCache = null;
+  credsCache = null;
 }
 
 export async function getDeploymentTenantId(): Promise<string | null> {
@@ -50,6 +53,29 @@ export async function getDeploymentTenantId(): Promise<string | null> {
   return tenantCache.tenantId;
 }
 
+/**
+ * Owner-saved credentials from Admin → Settings → Payments.
+ * Returns null when no usable row exists or the table is unreachable
+ * (e.g. migration not applied yet) so callers can fall back to env vars.
+ */
+async function loadDbCredentials(tenantId: string): Promise<RazorpayCredentials | null> {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('restaurant_payment_settings')
+      .select('razorpay_key_id, razorpay_key_secret, webhook_secret')
+      .eq('restaurant_id', tenantId)
+      .maybeSingle();
+    if (error || !data?.razorpay_key_id || !data.razorpay_key_secret) return null;
+    return {
+      keyId: data.razorpay_key_id,
+      keySecret: data.razorpay_key_secret,
+      webhookSecret: data.webhook_secret || process.env.RAZORPAY_WEBHOOK_SECRET || '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveRazorpayCredentials(
   tenantId: string | null
 ): Promise<RazorpayCredentials> {
@@ -66,14 +92,55 @@ export async function resolveRazorpayCredentials(
     );
   }
 
+  if (credsCache && credsCache.tenantId === tenantId && credsCache.expiresAt > Date.now()) {
+    return credsCache.creds;
+  }
+
+  // Dashboard-saved credentials win; env vars are the fallback for
+  // deployments that still configure Razorpay via .env.
+  const dbCreds = await loadDbCredentials(tenantId);
+  if (dbCreds) {
+    credsCache = { tenantId, creds: dbCreds, expiresAt: Date.now() + CREDS_CACHE_TTL_MS };
+    return dbCreds;
+  }
+
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keyId) {
-    throw new PaymentTenantError('RAZORPAY_KEY_ID is not configured in environment variables');
+    throw new PaymentTenantError(
+      'RAZORPAY_KEY_ID is not configured — add API keys in Admin → Settings → Payments, or set RAZORPAY_KEY_ID in environment variables'
+    );
   }
   if (!keySecret) {
-    throw new PaymentTenantError('RAZORPAY_KEY_SECRET is not configured in environment variables');
+    throw new PaymentTenantError(
+      'RAZORPAY_KEY_SECRET is not configured — add API keys in Admin → Settings → Payments, or set RAZORPAY_KEY_SECRET in environment variables'
+    );
   }
 
-  return { keyId, keySecret, webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? '' };
+  const envCreds = {
+    keyId,
+    keySecret,
+    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? '',
+  };
+  credsCache = { tenantId, creds: envCreds, expiresAt: Date.now() + CREDS_CACHE_TTL_MS };
+  return envCreds;
+}
+
+/**
+ * True when Razorpay credentials exist via env vars OR the owner-saved
+ * dashboard row. Swallows all resolution errors — this is a cheap
+ * "should cron run at all?" gate, not a payment-path call.
+ */
+export async function isRazorpayConfigured(): Promise<boolean> {
+  if (process.env.RAZORPAY_KEY_ID) return true;
+  try {
+    const tenantId = await getDeploymentTenantId();
+    if (!tenantId) return false;
+    const dbCreds = await loadDbCredentials(tenantId);
+    if (!dbCreds) return false;
+    credsCache = { tenantId, creds: dbCreds, expiresAt: Date.now() + CREDS_CACHE_TTL_MS };
+    return true;
+  } catch {
+    return false;
+  }
 }

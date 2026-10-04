@@ -8,6 +8,7 @@ import {
   resolveRazorpayCredentials,
   getDeploymentTenantId,
   resetRazorpayTenantCache,
+  isRazorpayConfigured,
   PaymentTenantError,
 } from '@/lib/razorpayCredentials';
 
@@ -27,6 +28,28 @@ function selectRestaurantsRow(id: string | null): void {
       }),
     }),
   });
+}
+
+function selectTenantWithCreds(
+  tenantId: string | null,
+  credsRow: {
+    razorpay_key_id?: string | null;
+    razorpay_key_secret?: string | null;
+    webhook_secret?: string | null;
+  } | null
+): void {
+  db.from.mockImplementation((table: string) => ({
+    select: () => ({
+      eq: () => ({
+        maybeSingle: async () => {
+          if (table === 'restaurants') {
+            return { data: tenantId ? { id: tenantId } : null, error: null };
+          }
+          return { data: credsRow, error: null };
+        },
+      }),
+    }),
+  }));
 }
 
 beforeEach(() => {
@@ -109,6 +132,111 @@ describe('resolveRazorpayCredentials', () => {
     for (const t of [null, '', 'unknown-tenant']) {
       await expect(resolveRazorpayCredentials(t)).rejects.toBeInstanceOf(PaymentTenantError);
     }
+  });
+});
+
+describe('resolveRazorpayCredentials — dashboard (DB) credentials', () => {
+  it('returns DB credentials when env vars are absent', async () => {
+    process.env.NEXT_PUBLIC_RESTO_ID = 'resto-a';
+    selectTenantWithCreds('tenant-A', {
+      razorpay_key_id: 'rzp_test_dashboard0001',
+      razorpay_key_secret: 'dashboard_secret_123',
+      webhook_secret: 'wh_dashboard',
+    });
+    const creds = await resolveRazorpayCredentials('tenant-A');
+    expect(creds).toEqual({
+      keyId: 'rzp_test_dashboard0001',
+      keySecret: 'dashboard_secret_123',
+      webhookSecret: 'wh_dashboard',
+    });
+  });
+
+  it('dashboard credentials win over env vars', async () => {
+    process.env.NEXT_PUBLIC_RESTO_ID = 'resto-a';
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_envkey0001';
+    process.env.RAZORPAY_KEY_SECRET = 'env_secret_123';
+    selectTenantWithCreds('tenant-A', {
+      razorpay_key_id: 'rzp_test_dashboard0002',
+      razorpay_key_secret: 'dashboard_secret_456',
+      webhook_secret: '',
+    });
+    const creds = await resolveRazorpayCredentials('tenant-A');
+    expect(creds.keyId).toBe('rzp_test_dashboard0002');
+    expect(creds.keySecret).toBe('dashboard_secret_456');
+  });
+
+  it('falls back to the env webhook secret when the DB row has none', async () => {
+    process.env.NEXT_PUBLIC_RESTO_ID = 'resto-a';
+    process.env.RAZORPAY_WEBHOOK_SECRET = 'wh_env';
+    selectTenantWithCreds('tenant-A', {
+      razorpay_key_id: 'rzp_test_dashboard0003',
+      razorpay_key_secret: 'dashboard_secret_789',
+      webhook_secret: null,
+    });
+    const creds = await resolveRazorpayCredentials('tenant-A');
+    expect(creds.webhookSecret).toBe('wh_env');
+  });
+
+  it('falls back to env credentials when the payment_settings row is missing', async () => {
+    process.env.NEXT_PUBLIC_RESTO_ID = 'resto-a';
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_envkey0002';
+    process.env.RAZORPAY_KEY_SECRET = 'env_secret_456';
+    selectTenantWithCreds('tenant-A', null);
+    const creds = await resolveRazorpayCredentials('tenant-A');
+    expect(creds.keyId).toBe('rzp_test_envkey0002');
+    expect(creds.keySecret).toBe('env_secret_456');
+  });
+
+  it('still throws the RAZORPAY_KEY_ID error when neither DB nor env has keys', async () => {
+    process.env.NEXT_PUBLIC_RESTO_ID = 'resto-a';
+    selectTenantWithCreds('tenant-A', null);
+    await expect(resolveRazorpayCredentials('tenant-A')).rejects.toThrow(/RAZORPAY_KEY_ID/);
+  });
+
+  it('caches credentials — payment_settings read exactly once until reset', async () => {
+    process.env.NEXT_PUBLIC_RESTO_ID = 'resto-a';
+    selectTenantWithCreds('tenant-A', {
+      razorpay_key_id: 'rzp_test_dashboard0004',
+      razorpay_key_secret: 'dashboard_secret_abc',
+      webhook_secret: '',
+    });
+    await resolveRazorpayCredentials('tenant-A');
+    await resolveRazorpayCredentials('tenant-A');
+    const settingsReads = db.from.mock.calls.filter((c) => c[0] === 'restaurant_payment_settings');
+    expect(settingsReads).toHaveLength(1);
+
+    resetRazorpayTenantCache();
+    await resolveRazorpayCredentials('tenant-A');
+    expect(
+      db.from.mock.calls.filter((c) => c[0] === 'restaurant_payment_settings')
+    ).toHaveLength(2);
+  });
+});
+
+describe('isRazorpayConfigured', () => {
+  it('returns true from env without any DB hit', async () => {
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_envkey0003';
+    expect(await isRazorpayConfigured()).toBe(true);
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it('returns true from dashboard credentials when env is unset', async () => {
+    process.env.NEXT_PUBLIC_RESTO_ID = 'resto-a';
+    selectTenantWithCreds('tenant-A', {
+      razorpay_key_id: 'rzp_test_dashboard0005',
+      razorpay_key_secret: 'dashboard_secret_xyz',
+    });
+    expect(await isRazorpayConfigured()).toBe(true);
+  });
+
+  it('returns false when neither env nor dashboard credentials exist', async () => {
+    process.env.NEXT_PUBLIC_RESTO_ID = 'resto-a';
+    selectTenantWithCreds('tenant-A', null);
+    expect(await isRazorpayConfigured()).toBe(false);
+  });
+
+  it('returns false when resolution throws (no tenant configured)', async () => {
+    expect(await isRazorpayConfigured()).toBe(false);
   });
 });
 

@@ -105,7 +105,7 @@ async function mockGeolocation(page: Page) {
 
 test.describe('COD Happy Path', () => {
   test('full COD lifecycle from checkout to delivery', async ({ page, context }) => {
-    test.setTimeout(120000);
+    test.setTimeout(160000);
     const customerPhone = `98${Date.now().toString().slice(-8)}`;
 
     // Capture any alert dialogs (e.g. server action failures)
@@ -146,9 +146,15 @@ test.describe('COD Happy Path', () => {
 
     // Click Cash on Delivery
     await page.click('button:has-text("Cash on Delivery")');
+    // Concurrent specs mutate prices/offers — consent to the price-change
+    // modal if checkout raises it, or we hang on /checkout forever.
+    const priceConfirm = page.locator('[data-testid="price-confirm"]');
+    await priceConfirm.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+    if (await priceConfirm.isVisible().catch(() => false)) await priceConfirm.click();
 
-    // Wait for success page and capture order_id
-    await page.waitForURL(/\/checkout\/success/, { timeout: 20000 });
+    // Wait for success page and capture order_id — order creation is a server
+    // action + DB write; 20s flaked under 4-worker load (full run 2026-10-03).
+    await page.waitForURL(/\/checkout\/success/, { timeout: 30000 });
     const url = new URL(page.url());
     testOrderId = url.searchParams.get('order_id') || '';
     expect(testOrderId.length).toBeGreaterThan(0);
@@ -177,7 +183,7 @@ test.describe('COD Happy Path', () => {
       if (alerts.length > 0) throw new Error(`dialog after Accept Order: ${alerts.join(' | ')}`);
       const { data } = await supabase.from('orders').select('order_status').eq('id', testOrderId).single();
       return data?.order_status;
-    }, { timeout: 30000 }).toBe('preparing');
+    }, { timeout: 60000 }).toBe('preparing');
 
     // === STEP 3: Rider accepts order via broadcast ===
     // BUG-011 (c): the rider session hydrates from the httpOnly cookie alone
@@ -234,11 +240,17 @@ test.describe('COD Happy Path', () => {
 
     // Poll for broadcast modal showing THIS test's order (the modal only
     // renders the first unassigned order, so assert our own customer name).
+    // OrderBroadcast only re-fetches on mount, visibility, and a 30s
+    // interval (OrderBroadcast.tsx): the mount fetch races the Go Online
+    // is_online commit and the 500ms confirmed-flip window, so the interval
+    // tick is often the first fetch that can see the order. A 30s poll
+    // collided with that 30s interval under 4-worker load (full run B
+    // 2026-10-03); 60s gives the tick a full margin before timeout.
     await expect.poll(async () => {
       const modalVisible = await page.locator('text=New Delivery!').isVisible();
       const isOwnOrder = await page.locator('text=E2E Happy Path').isVisible();
       return modalVisible && isOwnOrder;
-    }, { timeout: 30000 }).toBe(true);
+    }, { timeout: 60000 }).toBe(true);
     
     // Second dialog handler feeds the SAME `alerts` list — an Accept error
     // must fail the assertions below instead of only reaching the console.

@@ -421,7 +421,7 @@ test.describe.serial('Post-hoc merge E2E', () => {
                 .in('id', [orderIds.M1A, orderIds.M1B])
                 .eq('order_status', 'out_for_delivery')
             ).data?.length ?? 0,
-          { timeout: 20000 },
+          { timeout: 45000 },
         )
         .toBe(2);
 
@@ -450,9 +450,22 @@ test.describe.serial('Post-hoc merge E2E', () => {
             .eq('order_status', 'delivered')
         ).data?.length ?? 0;
       for (let i = 1; i <= 2; i++) {
-        const deliverBtn = riderPage.getByRole('button', { name: 'Delivered', exact: true });
-        await expect(deliverBtn.first()).toBeVisible({ timeout: 30000 });
-        await deliverBtn.first().click();
+        // Stop 1's delivery can wedge handleDelivered's actionLoading flag
+        // (server action response stalls under 4-worker load while the server
+        // itself finishes; observed full-suite runs 2026-10-03: stop 2's
+        // Delivered button stayed disabled >15s). Remount before stop 2 so
+        // the card renders with a fresh, enabled control. The batch layout
+        // also collapses to a single card once only one stop remains.
+        if (i > 1) await riderPage.reload();
+        // Click the first ENABLED Delivered button: the stop-2 control is
+        // disabled until stop 1 is delivered, and distance-sort can place it
+        // first in the DOM, so .first() alone is not safe.
+        const enabledDeliver = riderPage
+          .locator('button:not([disabled])')
+          .filter({ hasText: 'Delivered' })
+          .first();
+        await expect(enabledDeliver).toBeVisible({ timeout: 30000 });
+        await enabledDeliver.click();
         await riderPage.locator('button:has-text("Yes, Delivered")').click();
         await expect.poll(deliveredCount, { timeout: 30000 }).toBe(i);
       }

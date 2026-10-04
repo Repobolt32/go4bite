@@ -1,5 +1,6 @@
 import { verifyAdminSession } from '@/lib/auth';
 import ChangePasswordForm from '@/components/admin/ChangePasswordForm';
+import PaymentsSettingsForm from '@/components/admin/PaymentsSettingsForm';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,7 @@ export default async function AdminSettingsPage() {
         <p className="text-slate-500 font-medium tracking-wide">Manage your owner account.</p>
       </div>
       <ChangePasswordForm />
+      <PaymentsSettingsForm />
     </div>
   );
 }

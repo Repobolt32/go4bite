@@ -116,7 +116,7 @@ test.describe('Razorpay checkout CSP fix', () => {
   });
 
   test('payment modal opens without CSP violations', async ({ page }) => {
-    test.setTimeout(120000);
+    test.setTimeout(150000);
     const violations = await collectCspViolations(page);
 
     const sdkResponse = page.waitForResponse(
@@ -136,7 +136,7 @@ test.describe('Razorpay checkout CSP fix', () => {
 
     // The fix's end goal: Razorpay modal iframe actually renders
     const modal = page.locator('iframe[src*="razorpay"]');
-    await expect(modal).toBeVisible({ timeout: 45000 });
+    await expect(modal).toBeVisible({ timeout: 60000 });
 
     expect(violations).toEqual([]);
   });

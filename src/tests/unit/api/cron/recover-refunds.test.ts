@@ -3,10 +3,15 @@ import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   runRefundRecovery: vi.fn(),
+  mockIsConfigured: vi.fn(async () => false),
 }));
 
 vi.mock('@/app/actions/ownerActions', () => ({
   runRefundRecovery: mocks.runRefundRecovery,
+}));
+
+vi.mock('@/lib/razorpayCredentials', () => ({
+  isRazorpayConfigured: mocks.mockIsConfigured,
 }));
 
 import { GET } from '@/app/api/cron/recover-refunds/route';
@@ -55,10 +60,12 @@ describe('cron recover-refunds (HUNT-015a)', () => {
 
   it('returns 200 with skipped: razorpay-not-configured when RAZORPAY_KEY_ID is missing', async () => {
     delete process.env.RAZORPAY_KEY_ID;
+    mocks.mockIsConfigured.mockResolvedValueOnce(false);
     const res = await GET(req('cron_test_secret'));
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body).toEqual({ ok: true, skipped: 'razorpay-not-configured' });
+    expect(mocks.mockIsConfigured).toHaveBeenCalled();
     expect(mocks.runRefundRecovery).not.toHaveBeenCalled();
   });
 
