@@ -719,6 +719,59 @@ export type Database = {
           },
         ]
       }
+      restaurant_profile: {
+        Row: {
+          address: string | null
+          city: string | null
+          email: string | null
+          fssai_license: string | null
+          gstin: string | null
+          iso_license: string | null
+          name: string | null
+          phone: string | null
+          pincode: string | null
+          restaurant_id: string
+          state: string | null
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          city?: string | null
+          email?: string | null
+          fssai_license?: string | null
+          gstin?: string | null
+          iso_license?: string | null
+          name?: string | null
+          phone?: string | null
+          pincode?: string | null
+          restaurant_id: string
+          state?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          city?: string | null
+          email?: string | null
+          fssai_license?: string | null
+          gstin?: string | null
+          iso_license?: string | null
+          name?: string | null
+          phone?: string | null
+          pincode?: string | null
+          restaurant_id?: string
+          state?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restaurant_profile_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       restaurant_settings: {
         Row: {
           auto_reject_minutes: number | null
