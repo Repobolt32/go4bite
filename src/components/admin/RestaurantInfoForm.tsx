@@ -117,6 +117,7 @@ export default function RestaurantInfoForm() {
               },
             );
           } else if (!refreshed.success && refreshed.error) {
+            setSuccess('');
             setError(refreshed.error);
           }
         } catch {
