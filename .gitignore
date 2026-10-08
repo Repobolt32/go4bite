@@ -119,6 +119,9 @@ graphify-out/
 scripts/bin/
 .secrets/
 
+# git worktrees
+.worktrees/
+
 # ── root cleanup (2026-08-06) ──
 /password.md
 /graphify-out/
