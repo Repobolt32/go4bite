@@ -61,7 +61,7 @@ export default function BellNotification({ orders, onAccept }: BellNotificationP
               <div className="flex items-start justify-between mb-3">
                 <div className="flex items-center gap-2">
                   <Bell size={16} className="text-red-500 animate-pulse" />
-                  <span className="text-[10px] font-black uppercase tracking-widest text-red-500">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-red-500">
                     New Order {formatFriendlyId(order.friendly_id, order.id)}
                   </span>
                 </div>
@@ -75,7 +75,7 @@ export default function BellNotification({ orders, onAccept }: BellNotificationP
               </div>
 
               <div className="space-y-2 mb-4">
-                <p className="text-sm font-black text-slate-800">{order.customer_name}</p>
+                <p className="text-sm font-semibold text-slate-800">{order.customer_name}</p>
                 <p className="text-[10px] font-bold text-slate-400">{order.customer_phone}</p>
                 <div className="flex flex-wrap gap-1">
                   {order.items.map((item, i) => (
@@ -84,7 +84,7 @@ export default function BellNotification({ orders, onAccept }: BellNotificationP
                     </span>
                   ))}
                 </div>
-                <p className="text-lg font-black text-slate-900">INR {order.total_amount}</p>
+                <p className="text-lg font-semibold text-slate-900">INR {order.total_amount}</p>
               </div>
 
               <div className="flex items-center gap-3">
@@ -94,7 +94,7 @@ export default function BellNotification({ orders, onAccept }: BellNotificationP
                 </div>
                 <button
                   onClick={() => onAccept(order.id)}
-                  className="flex-1 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+                  className="flex-1 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
                 >
                   Accept Order
                 </button>

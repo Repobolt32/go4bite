@@ -42,17 +42,17 @@ export default function PlanUsagePanel() {
 
   return (
     <div className="space-y-6 max-w-3xl" data-testid="plan-usage-panel">
-      <h1 className="text-3xl font-black tracking-tight text-slate-900">My Plan</h1>
+      <h1 className="text-3xl font-semibold tracking-tight text-slate-900">My Plan</h1>
 
       {/* Plan card */}
       <section
         data-testid="plan-card"
         className="bg-white border border-slate-200 rounded-[2rem] p-6"
       >
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">
+        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
           Current plan
         </p>
-        <p className="text-2xl font-black text-slate-900 mt-1">{usage.planName}</p>
+        <p className="text-2xl font-semibold text-slate-900 mt-1">{usage.planName}</p>
         <p className="text-sm font-semibold text-slate-500 mt-1">
           {usage.priceINR !== null ? `₹${usage.priceINR} / month` : 'Custom pricing'}
           {' · '}
@@ -74,16 +74,16 @@ export default function PlanUsagePanel() {
         data-testid="usage-card"
         className="bg-white border border-slate-200 rounded-[2rem] p-6"
       >
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">
+        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
           This billing month
         </p>
-        <p className="text-3xl font-black text-slate-900 mt-1">
+        <p className="text-3xl font-semibold text-slate-900 mt-1">
           {usage.unlimited
             ? `${usage.ordersUsed} orders this month`
             : `${usage.ordersUsed} / ${usage.includedOrders}`}
         </p>
         {!usage.unlimited && (
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
             orders this month
           </p>
         )}
@@ -103,13 +103,13 @@ export default function PlanUsagePanel() {
           data-testid="statement-card"
           className="bg-white border border-slate-200 rounded-[2rem] p-6"
         >
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
             {`${monthLabel} statement — pay by manual UPI`}
           </p>
           <ul className="mt-3 text-sm font-semibold text-slate-600 space-y-1">
             <li>{`Plan — ₹${usage.priceINR}`}</li>
             <li>{`Extra orders — ${usage.overageOrders} × ₹2.50 = ₹${usage.overageChargeINR}`}</li>
-            <li className="text-base font-black text-slate-900">
+            <li className="text-base font-semibold text-slate-900">
               {`Total due — ₹${totalDue}`}
             </li>
           </ul>

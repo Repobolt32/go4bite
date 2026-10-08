@@ -90,7 +90,7 @@ export default function RapidoDispatch({
         onClick={() => setOpen(true)}
         aria-expanded={false}
         aria-label="Open Rapido WhatsApp tools"
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-700 text-[9px] font-black uppercase tracking-widest transition-colors"
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-700 text-[9px] font-semibold uppercase tracking-wide transition-colors"
       >
         <Bike size={13} className="shrink-0" />
         Rapido
@@ -101,7 +101,7 @@ export default function RapidoDispatch({
   return (
     <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-[11px] font-black text-orange-800 flex items-center gap-1.5">
+        <p className="text-[11px] font-semibold text-orange-800 flex items-center gap-1.5">
           <Bike size={13} className="shrink-0" />
           Rapido WhatsApp tools — display only
         </p>
@@ -121,7 +121,7 @@ export default function RapidoDispatch({
           href={customerWaUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
         >
           <MessageCircle size={12} />
           Msg Customer
@@ -132,7 +132,7 @@ export default function RapidoDispatch({
           href={selfWaUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
         >
           <Bike size={12} />
           Get Address
@@ -143,7 +143,7 @@ export default function RapidoDispatch({
       {!showTracking ? (
         <button
           onClick={() => setShowTracking(true)}
-          className="w-full text-[10px] font-black text-orange-700 underline underline-offset-2 text-left"
+          className="w-full text-[10px] font-semibold text-orange-700 underline underline-offset-2 text-left"
         >
           + Paste Rapido tracking link to send customer
         </button>
@@ -173,7 +173,7 @@ export default function RapidoDispatch({
               href={trackingWaUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
             >
               <Send size={12} />
               Send Tracking to Customer
