@@ -253,6 +253,25 @@ ipcMain.on('accept-order', (event, orderData) => {
   mainWindow?.webContents.send('accept-order-from-bell', orderData);
 });
 
+const printerService = require('./printer/printReceipt');
+
+ipcMain.handle('print-receipt', async (_event, kind, dto) => {
+  if (kind !== 'kot' && kind !== 'bill') return { ok: false, error: 'Unknown print kind' };
+  return printerService.printReceipt(kind, dto);
+});
+
+ipcMain.handle('test-print', () => printerService.testPrint());
+
+ipcMain.handle('get-print-config', () => printerService.loadPrintConfig());
+
+ipcMain.handle('set-print-config', (_event, ip) => {
+  try {
+    return { success: true, data: printerService.savePrintConfig(ip) };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
 // App lifecycle
 app.whenReady().then(async () => {
   try {
