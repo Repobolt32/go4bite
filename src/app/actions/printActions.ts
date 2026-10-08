@@ -71,7 +71,7 @@ export async function getOrderForPrint(orderId: string) {
 
     const dto: PrintDTO = {
       orderNo: formatFriendlyId(order.friendly_id, order.id),
-      createdAt: order.created_at,
+      createdAt: order.created_at ?? '',
       customerName: order.customer_name ?? '',
       customerPhone: order.customer_phone ?? '',
       customerAddress: order.delivery_address ?? '',
