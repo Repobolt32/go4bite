@@ -16,6 +16,7 @@ export default function RestaurantInfoForm() {
   const [gstin, setGstin] = useState('');
   const [fssaiLicense, setFssaiLicense] = useState('');
   const [isoLicense, setIsoLicense] = useState('');
+  const [taxEnabled, setTaxEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -32,6 +33,7 @@ export default function RestaurantInfoForm() {
     gstin: string;
     fssai_license: string;
     iso_license: string;
+    taxEnabled?: boolean;
   }) => {
     setName(data.name ?? '');
     setEmail(data.email ?? '');
@@ -43,6 +45,7 @@ export default function RestaurantInfoForm() {
     setGstin(data.gstin ?? '');
     setFssaiLicense(data.fssai_license ?? '');
     setIsoLicense(data.iso_license ?? '');
+    setTaxEnabled(!!data.taxEnabled);
   };
 
   useEffect(() => {
@@ -63,6 +66,7 @@ export default function RestaurantInfoForm() {
               gstin: string;
               fssai_license: string;
               iso_license: string;
+              taxEnabled?: boolean;
             },
           );
         } else if (!res.success && res.error) {
@@ -93,6 +97,7 @@ export default function RestaurantInfoForm() {
         state: stateVal,
         pincode,
         gstin,
+        taxEnabled,
         fssai_license: fssaiLicense,
         iso_license: isoLicense,
       });
@@ -114,6 +119,7 @@ export default function RestaurantInfoForm() {
                 gstin: string;
                 fssai_license: string;
                 iso_license: string;
+                taxEnabled?: boolean;
               },
             );
           } else if (!refreshed.success && refreshed.error) {
@@ -259,6 +265,17 @@ export default function RestaurantInfoForm() {
               required
               className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900 font-mono"
             />
+          </label>
+
+          <label className="flex items-center gap-2 text-sm font-bold text-gray-700">
+            <input
+              type="checkbox"
+              checked={taxEnabled}
+              onChange={(e) => setTaxEnabled(e.target.checked)}
+              aria-label="Show GST breakup on bills"
+              className="h-4 w-4 rounded border-gray-300"
+            />
+            Show GST breakup on bills (CGST 2.5% + SGST 2.5%)
           </label>
 
           <label className="block text-xs font-bold uppercase text-slate-500">

@@ -246,6 +246,7 @@ describe('get: no row', () => {
       gstin: '',
       fssai_license: '',
       iso_license: '',
+      taxEnabled: false,
     });
   });
 });
@@ -273,7 +274,7 @@ describe('get: row returned', () => {
     } as unknown as ReturnType<typeof db.from>);
     const res = await getRestaurantProfile();
     expect(res.success).toBe(true);
-    expect(res.data).toEqual(row);
+    expect(res.data).toEqual({ ...row, taxEnabled: false });
   });
 });
 
@@ -292,5 +293,58 @@ describe('get: missing table', () => {
     const res = await getRestaurantProfile();
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/supabase db push/);
+  });
+});
+
+const validProfileRow = {
+  name: 'Go4Bite Kitchen',
+  email: 'info@go4bite.local',
+  phone: '9876543210',
+  address: '123 MG Road',
+  city: 'Bengaluru',
+  state: 'Karnataka',
+  pincode: '560001',
+  gstin: '07ABCDE1234F1Z5',
+  fssai_license: '12345678901234',
+  iso_license: 'ISO 9001',
+};
+
+describe('tax_enabled', () => {
+  it('getRestaurantProfile returns taxEnabled false when column absent from row', async () => {
+    db.from.mockReturnValueOnce({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { ...validProfileRow }, error: null }) }) }),
+    });
+    const res = await getRestaurantProfile();
+    expect(res.success).toBe(true);
+    expect(res.data?.taxEnabled).toBe(false);
+  });
+
+  it('getRestaurantProfile returns taxEnabled true when set', async () => {
+    db.from.mockReturnValueOnce({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { ...validProfileRow, tax_enabled: true }, error: null }) }) }),
+    });
+    const res = await getRestaurantProfile();
+    expect(res.success).toBe(true);
+    expect(res.data?.taxEnabled).toBe(true);
+  });
+
+  it('saveRestaurantProfile persists taxEnabled true in upsert payload', async () => {
+    let captured: Record<string, unknown> = {};
+    db.from.mockReturnValueOnce({
+      upsert: async (payload: Record<string, unknown>) => { captured = payload; return { error: null }; },
+    });
+    const res = await saveRestaurantProfile({ ...validPayload, taxEnabled: true });
+    expect(res.success).toBe(true);
+    expect(captured.tax_enabled).toBe(true);
+  });
+
+  it('saveRestaurantProfile defaults taxEnabled to false when omitted', async () => {
+    let captured: Record<string, unknown> = {};
+    db.from.mockReturnValueOnce({
+      upsert: async (payload: Record<string, unknown>) => { captured = payload; return { error: null }; },
+    });
+    const res = await saveRestaurantProfile(validPayload);
+    expect(res.success).toBe(true);
+    expect(captured.tax_enabled).toBe(false);
   });
 });

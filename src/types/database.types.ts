@@ -727,6 +727,7 @@ export type Database = {
           fssai_license: string | null
           gstin: string | null
           iso_license: string | null
+          tax_enabled: boolean
           name: string | null
           phone: string | null
           pincode: string | null
@@ -741,6 +742,7 @@ export type Database = {
           fssai_license?: string | null
           gstin?: string | null
           iso_license?: string | null
+          tax_enabled?: boolean
           name?: string | null
           phone?: string | null
           pincode?: string | null
@@ -755,6 +757,7 @@ export type Database = {
           fssai_license?: string | null
           gstin?: string | null
           iso_license?: string | null
+          tax_enabled?: boolean
           name?: string | null
           phone?: string | null
           pincode?: string | null
