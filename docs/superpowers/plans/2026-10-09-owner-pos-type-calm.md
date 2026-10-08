@@ -358,6 +358,8 @@ git commit -m "style(admin+owner): calm sidebar/bell/plan/rapido/toggle type —
 
 ### Task 7: Full verification (Tier 2)
 
+**Note:** this task's steps map to **VC1–VC7** in the Verification Criteria section — the goal session's stop condition is the VC list, not this task.
+
 **Files:** none (verification only).
 
 - [ ] **Step 1: Confirm zero stragglers in scope**
@@ -385,6 +387,21 @@ Expected: 6 specs / 15 tests green.
 Run `npm run dev`, open owner dashboard + Reports + admin shell: type reads lighter/calmer; layout, colors, spacing, badges unchanged.
 
 ---
+
+## Verification Criteria (Definition of Done — STOP only when ALL pass)
+
+Run from repo root. Every check is objective: exit code 0 or zero matches.
+
+- [ ] **VC1 — Gate green:** `npx vitest run src/tests/unit/type-calming-gate.test.ts` → exit 0, **13/13 pass** (all 13 scope files free of `font-black`, `tracking-widest`, `tracking-wider`, `tracking-[0.2em]`).
+- [ ] **VC2 — Zero stragglers in scope:** `rg -n "font-black|tracking-widest|tracking-wider|tracking-\[0\.2em\]" src/components/owner src/components/admin/ReportsClient.tsx src/app/admin/layout.tsx` → **no output** (exit ≠ 0 is expected here; pass = zero matches).
+- [ ] **VC3 — Out-of-scope untouched:** `git diff --name-only main...HEAD` (or against the plan's start SHA) contains **only** the 13 scope files + `src/tests/unit/type-calming-gate.test.ts`. Any other path (especially `*.css`, `src/components/CheckoutSummary.tsx`, `CancelledOrdersClient.tsx`, `MenuManagementClient.tsx`) → FAIL.
+- [ ] **VC4 — Lint + types:** `npm run lint` → exit 0.
+- [ ] **VC5 — Full unit suite:** `npm run test` → exit 0 (includes VC1 gate + all pre-existing tests: `OrderCard`, `MergeBanner`, `RiderPayoutsPanel`, `AdminLayout`, `order-card-earning-chip`, `template-drift`).
+- [ ] **VC6 — Production build:** `npm run build` → exit 0, no new errors.
+- [ ] **VC7 — E2E smoke:** `npm run test:e2e:smoke` → 6 specs / 15 tests green (proves `.glass-card` locators + dashboards still render).
+- [ ] **VC8 — Working tree scope guard:** `git status --short` shows no staged/unstaged edits outside VC3's file set.
+
+**Stop rule:** all 8 boxes checked = done. Any box failing = not done; fix forward, re-run the failing check. Do not claim done on partial verification.
 
 ## Not doing (explicitly cut from this plan)
 
