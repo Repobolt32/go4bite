@@ -9,7 +9,7 @@ import type { OrderRecord } from '@/types/orders';
 import { toOrderRecord } from '@/types/orders';
 import { ChefHat, Truck, Bell } from 'lucide-react';
 import { useToast } from '@/components/ui/ToastProvider';
-import { printReceipt, PRINT_SKIPPED } from '@/lib/printing/client';
+import { printReceipt, canPrint, PRINT_SKIPPED } from '@/lib/printing/client';
 import OrderCard from './OrderCard';
 import OnlineToggle from './OnlineToggle';
 import RiderPayoutsPanel from './RiderPayoutsPanel';
@@ -36,6 +36,8 @@ export default function OwnerDashboardClient({
   const pendingOrderIdsRef = useRef<Set<string>>(new Set());
   // Card-level dispatch failures, rendered inline (no alert()).
   const [dispatchErrors, setDispatchErrors] = useState<Map<string, string>>(new Map());
+  const [printReady, setPrintReady] = useState(false);
+  useEffect(() => { setPrintReady(canPrint()); }, []);
 
   // Active ?q= search, read through a ref so the 5s poll effect below keeps
   // its [] deps (no interval teardown per keystroke) yet always polls with
@@ -355,6 +357,13 @@ export default function OwnerDashboardClient({
     setToggleLoading(false);
   };
 
+  const handlePrintBill = async (orderId: string) => {
+    const res = await printReceipt('bill', orderId);
+    if (!res.ok) {
+      push(res.error === PRINT_SKIPPED ? 'Printing requires the desktop app' : 'Print failed: ' + res.error, 'error');
+    }
+  };
+
   const confirmedOrders = orders.filter(o => o.order_status === 'confirmed');
   const activeOrders = orders.filter(o => o.order_status === 'preparing' || o.order_status === 'ready');
   const dispatchedOrders = orders.filter(o => o.order_status === 'out_for_delivery');
@@ -396,6 +405,7 @@ export default function OwnerDashboardClient({
                   onFoodReady={handleFoodReady}
                   onDispatch={handleDispatch}
                   dispatchError={dispatchErrors.get(order.id) ?? null}
+                  onPrintBill={printReady ? handlePrintBill : undefined}
                 />
               ))}
             </AnimatePresence>
@@ -434,6 +444,7 @@ export default function OwnerDashboardClient({
                 onBookRapido={handleBookRapido}
                 onUnbookRapido={handleUnbookRapido}
                 dispatchError={dispatchErrors.get(order.id) ?? null}
+                onPrintBill={printReady ? handlePrintBill : undefined}
               />
             ))}
           </AnimatePresence>
@@ -465,6 +476,7 @@ export default function OwnerDashboardClient({
                   onBookRapido={handleBookRapido}
                   onUnbookRapido={handleUnbookRapido}
                   dispatchError={dispatchErrors.get(order.id) ?? null}
+                  onPrintBill={printReady ? handlePrintBill : undefined}
                 />
               ))}
             </AnimatePresence>
