@@ -117,7 +117,7 @@ export default function RiderPayoutsPanel() {
   return (
     <section className="glass-card overflow-hidden">
       <div className="p-6 border-b border-slate-100">
-        <h3 className="text-sm font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-3">
+        <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-[0.08em] flex items-center gap-3">
           <Bike size={16} /> Rider Payouts (This Week)
         </h3>
       </div>
@@ -132,13 +132,13 @@ export default function RiderPayoutsPanel() {
         <table className="w-full">
           <thead>
             <tr className="border-b border-slate-100">
-              <th className="text-left px-6 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Rider</th>
-              <th className="text-right px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Orders</th>
-              <th className="text-right px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Delivery</th>
-              <th className="text-right px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Pickup</th>
-              <th className="text-right px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Bonus</th>
-              <th className="text-right px-6 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Total Due</th>
-              <th className="text-center px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Action</th>
+              <th className="text-left px-6 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Rider</th>
+              <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Orders</th>
+              <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Delivery</th>
+              <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Pickup</th>
+              <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Bonus</th>
+              <th className="text-right px-6 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Total Due</th>
+              <th className="text-center px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Action</th>
             </tr>
           </thead>
           <tbody>
@@ -150,7 +150,7 @@ export default function RiderPayoutsPanel() {
                     <p className="text-sm font-bold text-slate-800">
                       {p.riderName}{' '}
                       {p.isOnline === false && (
-                        <span className="inline-flex items-center text-[9px] font-black uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full align-middle">
+                        <span className="inline-flex items-center text-[9px] font-semibold uppercase tracking-wide text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full align-middle">
                           Offline
                         </span>
                       )}
@@ -161,13 +161,13 @@ export default function RiderPayoutsPanel() {
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">{formatCurrency(p.weekDeliveryFees)}</td>
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">{formatCurrency(p.weekPickupPay)}</td>
                   <td className="text-right px-4 py-3 text-sm font-bold text-emerald-600">{formatCurrency(p.weekBonus)}</td>
-                  <td className="text-right px-6 py-3 text-sm font-black text-slate-900">
+                  <td className="text-right px-6 py-3 text-sm font-semibold text-slate-900">
                     {formatCurrency(Math.max(0, p.weekTotalDue - (p.settledAmount ?? 0)))}
                     {p.settledAmount ? <span className="block text-xs text-slate-400 font-medium">of {formatCurrency(p.weekTotalDue)}</span> : null}
                   </td>
                   <td className="text-center px-4 py-3">
                     {isSettled ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-full">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-full">
                         <Check size={12} /> Settled
                       </span>
                     ) : (
@@ -182,7 +182,7 @@ export default function RiderPayoutsPanel() {
                         <button
                           onClick={() => handleSettle(p)}
                           disabled={settlingId === p.riderId}
-                          className="inline-flex items-center gap-1 text-xs font-black uppercase tracking-wider text-white bg-primary hover:bg-primary/90 px-3 py-1.5 rounded-full disabled:opacity-50 transition-colors"
+                          className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-white bg-primary hover:bg-primary/90 px-3 py-1.5 rounded-full disabled:opacity-50 transition-colors"
                         >
                           {settlingId === p.riderId ? (
                             <Clock size={12} className="animate-spin" />
@@ -200,12 +200,12 @@ export default function RiderPayoutsPanel() {
           </tbody>
           <tfoot>
             <tr className="bg-slate-50 border-t-2 border-slate-200">
-              <td className="px-6 py-3 text-xs font-black text-slate-600 uppercase">Total</td>
-              <td className="text-right px-4 py-3 text-xs font-black text-slate-600">{totals.deliveries}</td>
-              <td className="text-right px-4 py-3 text-xs font-black text-slate-600">{formatCurrency(totals.deliveryFees)}</td>
-              <td className="text-right px-4 py-3 text-xs font-black text-slate-600">{formatCurrency(totals.pickupPay)}</td>
-              <td className="text-right px-4 py-3 text-xs font-black text-emerald-600">{formatCurrency(totals.bonus)}</td>
-              <td className="text-right px-6 py-3 text-sm font-black text-slate-900">{formatCurrency(totals.total)}</td>
+              <td className="px-6 py-3 text-xs font-semibold text-slate-600 uppercase">Total</td>
+              <td className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{totals.deliveries}</td>
+              <td className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.deliveryFees)}</td>
+              <td className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.pickupPay)}</td>
+              <td className="text-right px-4 py-3 text-xs font-semibold text-emerald-600">{formatCurrency(totals.bonus)}</td>
+              <td className="text-right px-6 py-3 text-sm font-semibold text-slate-900">{formatCurrency(totals.total)}</td>
               <td className="px-4 py-3" />
             </tr>
           </tfoot>
