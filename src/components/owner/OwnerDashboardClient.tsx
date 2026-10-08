@@ -9,6 +9,7 @@ import type { OrderRecord } from '@/types/orders';
 import { toOrderRecord } from '@/types/orders';
 import { ChefHat, Truck, Bell } from 'lucide-react';
 import { useToast } from '@/components/ui/ToastProvider';
+import { printReceipt, PRINT_SKIPPED } from '@/lib/printing/client';
 import OrderCard from './OrderCard';
 import OnlineToggle from './OnlineToggle';
 import RiderPayoutsPanel from './RiderPayoutsPanel';
@@ -146,6 +147,11 @@ export default function OwnerDashboardClient({
       const result = await acceptOrder(orderId);
       if (result.success) {
         setOrders(prev => prev.filter(o => o.id !== orderId));
+        printReceipt('kot', orderId).then((res) => {
+          if (!res.ok && res.error !== PRINT_SKIPPED) {
+            push('KOT print failed: ' + res.error, 'error');
+          }
+        });
       } else {
         push('Failed to accept: ' + result.error, 'error');
       }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({
   mockChannel: vi.fn(),
@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   mockSubscribe: vi.fn(),
   mockRemoveChannel: vi.fn(),
   mockGetOrdersForOwner: vi.fn(),
+  printReceipt: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 vi.mock('@/lib/supabase', () => ({
@@ -39,6 +40,12 @@ vi.mock('@/app/actions/ownerActions', () => ({
 
 vi.mock('@/app/actions/usageActions', () => ({
   getMonthlyUsage: vi.fn().mockResolvedValue({ success: false }),
+}));
+
+vi.mock('@/lib/printing/client', () => ({
+  printReceipt: mocks.printReceipt,
+  canPrint: () => false,
+  PRINT_SKIPPED: 'PRINT_SKIPPED_NO_ELECTRON',
 }));
 
 import OwnerDashboardClient from '@/components/owner/OwnerDashboardClient';
@@ -111,5 +118,14 @@ describe('OwnerDashboardClient', () => {
     render(<OwnerDashboardClient initialOrders={[]} initialOnlineStatus={true} />);
 
     expect(screen.getByText('ONLINE')).toBeDefined();
+  });
+
+  it('auto-prints KOT after a successful accept', async () => {
+    const order = toOrderRecord(mockConfirmedOrder);
+    render(<OwnerDashboardClient initialOrders={[order]} initialOnlineStatus={true} />);
+    fireEvent.click(screen.getByRole('button', { name: /accept/i }));
+    await waitFor(() =>
+      expect(mocks.printReceipt).toHaveBeenCalledWith('kot', '00000000-0000-0000-0000-000000000001')
+    );
   });
 });
