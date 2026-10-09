@@ -132,6 +132,25 @@ Context: single-restaurant template, manual installs, **zero customers**. Fixes 
 - Integration: **18 passed / 1 skipped, 88 tests** (license suite green)
 - Lint: 0 errors
 
+## Post-merge re-verification — thermal-printer on master (2026-10-09, later session)
+
+Master now contains: `8804893` (merge of `thermal-printer` — Electron ESC/POS KOT + bill engine, print IPC, `getOrderForPrint` + PrintDTO, Print Bill UI, printer-settings panel, GST `tax_enabled` migration, `node-thermal-printer@^4.6.1`), `ddb8eb2` (migration added to the `scripts/apply_migrations.mjs` runner allowlist — caught by `runnerCoverage.test.ts`), `e6eafdb` (merge `origin/new` doc commits).
+
+| Phase | Command | Result | Detail |
+|-------|---------|--------|--------|
+| Lint | `npm run lint` | ✅ PASS | 0 errors, 5 pre-existing warnings |
+| Unit | `npm run test` | ✅ PASS | **180 files passed / 2 skipped — 1903 tests passed / 13 skipped** (182 files / 1916 tests, incl. all thermal-printer tests; was 177 files / 1875 tests pre-merge) |
+| Build | `npm run build` | ✅ PASS | exit 0 |
+| E2E smoke | `npm run test:e2e:smoke` | ⚠️ 12 passed / 3 failed | 15 tests, 1 worker, 11.5 min |
+
+**Smoke failures:**
+1. `src/tests/e2e/razorpay-csp.spec.ts:93` + `:118` — same known env-gap failures (Razorpay test keys missing), see deterministic list above.
+2. `tests/cart-persistence.spec.ts:55` — **NEW FLAKE (not a regression).** 5-cycle cart loop: cycles 1–4 pass; cycle 5's `getByRole('button', { name: 'Add E2E Paneer Tikka to cart' })` resolved but never became clickable ("waiting for element to be visible, enabled and stable") → 120s test timeout. Customer menu was not touched by the merge (thermal changes are owner/Electron-side). Isolated re-run `npx playwright test tests/cart-persistence.spec.ts --workers=1` → **3 passed (3.0m)**.
+
+**Other observed flake (pre-merge, during report verification):** `src/app/rider/dashboard/page.test.tsx:277` — parallel-timing failure; passes in isolation (12/12) and did not recur in the post-merge full unit run.
+
+Not re-run post-merge: full E2E suite, `state-ux-repros` (not in smoke scope), `test:integration` (license mocks in `f8b8c3a` untouched by merge). `docs/thermal-printer-merge-handoff.md` remains untracked; `.worktrees/thermal-printer` untouched.
+
 ## Remaining work (priority order)
 
 1. ~~Supabase key rotation~~ — **declined by owner** (no action)
@@ -139,3 +158,4 @@ Context: single-restaurant template, manual installs, **zero customers**. Fixes 
 3. ~~Full unit suite after dep upgrades~~ — **DONE**: 175 files / 1875 tests PASS; `npm run build` PASS
 4. Decide E2E workers strategy (`--workers=1` vs de-globalize sweep)
 5. Electron installer `.env` rework before any desktop ship (SEC-7)
+6. Fix `tests/cart-persistence.spec.ts:55` flake (cycle-5 add-click never stabilizes; passes in isolation) — flake-harden later
