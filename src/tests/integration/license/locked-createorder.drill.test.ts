@@ -29,6 +29,15 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
+vi.mock('@/lib/razorpayCredentials', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/razorpayCredentials')>();
+  return {
+    ...actual,
+    getDeploymentTenantId: vi.fn().mockResolvedValue('test-tenant-uuid'),
+    resetRazorpayTenantCache: vi.fn(),
+  };
+});
+
 vi.mock('@/lib/auth', () => ({
   verifyCustomerSession: authMocks.verifyCustomerSession,
   signCustomerSession: authMocks.signCustomerSession,

@@ -58,7 +58,7 @@ export default function RiderPanel({ orderStatus, riderId: initialRiderId, rider
 
   if (!riderId && orderStatus === 'preparing') {
     return (
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 text-[10px] font-black uppercase tracking-widest">
+      <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 text-[10px] font-semibold uppercase tracking-wide">
         <Bike size={14} /> Waiting for rider
       </div>
     );
@@ -66,7 +66,7 @@ export default function RiderPanel({ orderStatus, riderId: initialRiderId, rider
 
   if (!riderId && orderStatus === 'ready') {
     return (
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-red-50 text-red-600 border border-red-100 text-[10px] font-black uppercase tracking-widest">
+      <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-red-50 text-red-600 border border-red-100 text-[10px] font-semibold uppercase tracking-wide">
         <Bike size={14} /> No rider — waiting for pickup
       </div>
     );
@@ -75,14 +75,14 @@ export default function RiderPanel({ orderStatus, riderId: initialRiderId, rider
   if (riderId) {
     if (riderOnline === false) {
       return (
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-black uppercase tracking-widest">
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold uppercase tracking-wide">
           <User size={14} />
           {riderName || 'Rider'} — Offline
         </div>
       );
     }
     return (
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-green-50 text-green-600 border border-green-100 text-[10px] font-black uppercase tracking-widest">
+      <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-green-50 text-green-600 border border-green-100 text-[10px] font-semibold uppercase tracking-wide">
         <User size={14} />
         {riderName || 'Rider'} — {riderPhone || 'assigned'}
       </div>

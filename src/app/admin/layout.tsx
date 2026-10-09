@@ -33,6 +33,7 @@ import { toOrderRecord, type OrderRecord } from '@/types/orders';
 import BellNotification from '@/components/owner/BellNotification';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { useToast } from '@/components/ui/ToastProvider';
+import { printReceipt, PRINT_SKIPPED } from '@/lib/printing/client';
 import { logger } from '@/lib/logger';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -300,6 +301,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             if (result.success) {
               setConfirmedOrders(prev => prev.filter(o => o.id !== orderData.id));
               notifiedOrderIdsRef.current.delete(orderData.id);
+              printReceipt('kot', orderData.id).then((res) => {
+                if (!res.ok && res.error !== PRINT_SKIPPED) {
+                  push('KOT print failed: ' + res.error, 'error');
+                }
+              });
             } else {
               push('Failed to accept: ' + result.error, 'error');
             }
@@ -316,6 +322,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (result.success) {
       setConfirmedOrders(prev => prev.filter(o => o.id !== orderId));
       notifiedOrderIdsRef.current.delete(orderId);
+      printReceipt('kot', orderId).then((res) => {
+        if (!res.ok && res.error !== PRINT_SKIPPED) {
+          push('KOT print failed: ' + res.error, 'error');
+        }
+      });
     } else {
       push('Failed to accept: ' + result.error, 'error');
     }
@@ -381,7 +392,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center border border-primary/20 shadow-md shadow-primary/5">
               <ShoppingBag className="text-primary" size={20} strokeWidth={2.5} />
             </div>
-            <span className="font-black text-xl tracking-tight text-slate-900">Good<span className="text-primary italic">rest</span></span>
+            <span className="font-bold text-xl tracking-tight text-slate-900">Good<span className="text-primary italic">rest</span></span>
           </div>
           <button
             onClick={() => setIsSidebarOpen(false)}
@@ -419,7 +430,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         <div className="pt-6 border-t border-slate-100 mt-6 space-y-4">
           <div className="px-4 py-3 bg-slate-50 rounded-2xl border border-slate-100 hidden sm:block">
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Authenticated As</p>
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">Authenticated As</p>
             <p className="text-sm font-bold text-slate-800">Resto Administrator</p>
           </div>
 
@@ -449,7 +460,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             {/* Delivery Toggle */}
             <div className="flex items-center gap-3 px-4 py-2 bg-slate-50 border border-slate-100 rounded-xl">
               <div className="hidden sm:block text-right">
-                <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 leading-none mb-0.5">Delivery</p>
+                <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-400 leading-none mb-0.5">Delivery</p>
                 <p data-testid="delivery-status" className={`text-[11px] font-bold leading-none ${deliveryEnabled ? 'text-green-600' : 'text-red-500'}`}>
                   {deliveryEnabled ? 'ONLINE' : 'OFFLINE'}
                 </p>
@@ -483,7 +494,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               >
                 <Bell size={20} />
                 {badgeCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1.5 bg-primary text-white rounded-full border-2 border-white shadow-sm flex items-center justify-center text-[9px] font-black font-mono">
+                  <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1.5 bg-primary text-white rounded-full border-2 border-white shadow-sm flex items-center justify-center text-[9px] font-semibold font-mono">
                     {badgeCount}
                   </span>
                 )}
@@ -504,7 +515,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                       className="absolute right-0 mt-3 w-80 sm:w-96 bg-white border border-slate-100 rounded-2xl shadow-xl shadow-slate-200/80 z-50 overflow-hidden font-sans"
                     >
                       <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-                        <span className="text-xs font-black uppercase tracking-widest text-slate-700 flex items-center gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-slate-700 flex items-center gap-2">
                           <AlertTriangle size={14} className="text-primary animate-pulse" /> Cancelled Orders Today ({cancelledOrders.length})
                         </span>
                         {cancelledOrders.length > 0 && (
@@ -513,7 +524,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                               setCancelledOrders([]);
                               setBadgeCount(0);
                             }}
-                            className="text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-600 transition-colors"
+                            className="text-[9px] font-semibold uppercase tracking-wide text-slate-400 hover:text-slate-600 transition-colors"
                           >
                             Clear
                           </button>
@@ -524,7 +535,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                         {cancelledOrders.length === 0 ? (
                           <div className="p-8 text-center text-slate-400 flex flex-col items-center gap-2">
                             <Bell size={32} strokeWidth={1} className="text-slate-300" />
-                            <p className="text-[10px] font-bold uppercase tracking-widest">No cancellations today</p>
+                            <p className="text-[10px] font-bold uppercase tracking-wide">No cancellations today</p>
                           </div>
                         ) : (
                           cancelledOrders.map((order) => {
@@ -538,7 +549,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                                   <Link
                                     href={`/admin/orders?search=${order.friendly_id}`}
                                     onClick={() => setIsBellOpen(false)}
-                                    className="font-black text-slate-900 hover:text-primary transition-colors flex items-center gap-1.5"
+                                    className="font-semibold text-slate-900 hover:text-primary transition-colors flex items-center gap-1.5"
                                   >
                                     {formatFriendlyId(order.friendly_id, order.id)} <ExternalLink size={10} />
                                   </Link>
@@ -554,13 +565,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                                     </span>
                                     <a
                                       href={`tel:${order.customer_phone}`}
-                                      className="inline-flex items-center gap-1 text-[9px] font-black text-primary uppercase tracking-widest hover:underline"
+                                      className="inline-flex items-center gap-1 text-[9px] font-semibold text-primary uppercase tracking-wide hover:underline"
                                     >
                                       <Phone size={10} /> Call ({order.customer_phone})
                                     </a>
                                   </div>
 
-                                  <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider flex items-start gap-1">
+                                  <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wide flex items-start gap-1">
                                     <span>Reason:</span>
                                     <span className="text-red-500 font-normal">
                                       {order.cancel_reason 
@@ -576,7 +587,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
                                 {order.customer_help_message && (
                                   <div className="border-l-2 border-primary pl-3 py-1 flex flex-col gap-1 text-slate-800">
-                                    <span className="text-[9px] font-black text-primary uppercase tracking-widest flex items-center gap-1">
+                                    <span className="text-[9px] font-semibold text-primary uppercase tracking-wide flex items-center gap-1">
                                       <MessageSquare size={10} /> Help Request Message:
                                     </span>
                                     <p className="text-[11px] font-mono text-slate-600 leading-relaxed break-words font-medium">
@@ -591,7 +602,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                         {autoCompleted.map((o) => (
                           <div key={o.id} className="p-4 hover:bg-slate-50/50 transition-colors flex flex-col gap-3 font-mono">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="font-black text-slate-900">Auto-completed · order #{o.id.slice(-6)} (stuck &gt;2h)</span>
+                              <span className="font-semibold text-slate-900">Auto-completed · order #{o.id.slice(-6)} (stuck &gt;2h)</span>
                               <span className="text-[9px] font-bold text-slate-400 flex items-center gap-1">
                                 <Clock size={10} /> {o.auto_completed_at ? new Date(o.auto_completed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                               </span>
@@ -604,7 +615,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                         <Link
                           href="/admin/cancelled-orders"
                           onClick={() => setIsBellOpen(false)}
-                          className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest text-primary hover:text-primary-hover transition-colors"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary hover:text-primary-hover transition-colors"
                           data-testid="view-all-cancelled-btn"
                         >
                           View All Cancelled Orders <ChevronRight size={14} />
@@ -618,10 +629,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <div className="h-10 w-[1px] bg-slate-100 mx-1 md:mx-2" />
             <div className="flex items-center gap-3 pl-1 md:pl-2">
               <div className="text-right hidden sm:block">
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 leading-none mb-0.5">Manager</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 leading-none mb-0.5">Manager</p>
                 <p className="text-sm font-bold text-slate-900 leading-none">Admin Panel</p>
               </div>
-              <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-gradient-to-br from-primary to-primary-hover shadow-lg flex items-center justify-center text-white font-black overflow-hidden">
+              <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-gradient-to-br from-primary to-primary-hover shadow-lg flex items-center justify-center text-white font-bold overflow-hidden">
                 <span className="text-sm sm:text-base">A</span>
               </div>
             </div>

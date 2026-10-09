@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   playNotificationSound: () => ipcRenderer.send('play-notification-sound'),
   acceptOrder: (orderData) => ipcRenderer.send('accept-order', orderData),
   dismissOrder: (orderData) => ipcRenderer.send('dismiss-order', orderData),
+  printReceipt: (kind, dto) => ipcRenderer.invoke('print-receipt', kind, dto),
+  testPrint: () => ipcRenderer.invoke('test-print'),
+  getPrintConfig: () => ipcRenderer.invoke('get-print-config'),
+  setPrintConfig: (ip) => ipcRenderer.invoke('set-print-config', ip),
   onNewOrder: (callback) => {
     const handler = (event, data) => callback(data);
     ipcRenderer.on('new-order', handler);

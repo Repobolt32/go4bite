@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Truck, MapPin, Zap, Bike } from 'lucide-react';
+import { CheckCircle2, Truck, MapPin, Zap, Bike, Printer } from 'lucide-react';
 import type { OrderRecord } from '@/types/orders';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import PrepTimer from './PrepTimer';
@@ -27,6 +27,7 @@ interface OrderCardProps {
   mergeAlert?: LostBatchAlert | null;
   onMerge?: (orderAId: string, orderBId: string) => void;
   dispatchError?: string | null;
+  onPrintBill?: (id: string) => void;
 }
 
 const statusBadge = (status: string | null) => {
@@ -38,7 +39,7 @@ const statusBadge = (status: string | null) => {
     delivered: 'bg-green-50 text-green-600 border-green-100',
     cancelled: 'bg-gray-50 text-gray-500 border-gray-200',
   };
-  return `px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${colors[status || 'confirmed'] || colors.confirmed}`;
+  return `px-3 py-1 rounded-full text-[9px] font-semibold uppercase tracking-wide border ${colors[status || 'confirmed'] || colors.confirmed}`;
 };
 
 function OFDElapsedTimer({ startedAt, isRapido, overdueAfter = 60, remindPhone, orderId }: { startedAt: string | null; isRapido: boolean; overdueAfter?: number; remindPhone?: string | null; orderId?: string }) {
@@ -62,7 +63,7 @@ function OFDElapsedTimer({ startedAt, isRapido, overdueAfter = 60, remindPhone, 
   return (
     <div className={`p-3 rounded-2xl border ${isOverdue ? 'border-red-200 bg-red-50' : 'border-orange-200 bg-orange-50'}`}>
       <p
-        className={`text-[11px] font-black flex items-center justify-between ${
+        className={`text-[11px] font-semibold flex items-center justify-between ${
           isOverdue ? 'text-red-700' : 'text-orange-700'
         }`}
       >
@@ -99,6 +100,7 @@ export default function OrderCard({
   mergeAlert,
   onMerge,
   dispatchError,
+  onPrintBill,
 }: OrderCardProps) {
   const [recDismissed, setRecDismissed] = useState(false);
   const [mergeDismissed, setMergeDismissed] = useState(false);
@@ -145,7 +147,7 @@ export default function OrderCard({
               {order.order_status?.replace(/_/g, ' ')}
             </span>
             {isRapidoBooked && (
-              <span className="px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border border-orange-300 bg-orange-100 text-orange-700 flex items-center gap-1">
+              <span className="px-2.5 py-1 rounded-full text-[9px] font-semibold uppercase tracking-wide border border-orange-300 bg-orange-100 text-orange-700 flex items-center gap-1">
                 <Bike size={11} className="shrink-0" /> Rapido
               </span>
             )}
@@ -153,7 +155,7 @@ export default function OrderCard({
               <PrepTimer prepDeadline={order.prep_deadline} />
             )}
           </div>
-          <p className="text-sm font-black text-slate-800">{order.customer_name}</p>
+          <p className="text-sm font-semibold text-slate-800">{order.customer_name}</p>
           <p className="text-[10px] font-bold text-slate-400">{order.customer_phone}</p>
         </div>
 
@@ -171,12 +173,12 @@ export default function OrderCard({
           <MapPin size={12} />
           <span className="line-clamp-1">{order.delivery_address}</span>
           {order.rider_earning != null && order.rider_earning > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-black uppercase tracking-widest whitespace-nowrap">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-semibold uppercase tracking-wide whitespace-nowrap">
               Rider earns ₹{order.rider_earning}
             </span>
           )}
           {order.total_amount && (
-            <span className="font-black text-slate-800 ml-auto">INR {order.total_amount}</span>
+            <span className="font-semibold text-slate-800 ml-auto">INR {order.total_amount}</span>
           )}
         </div>
 
@@ -192,7 +194,7 @@ export default function OrderCard({
         {/* Offline chip: visible prevention instead of a blocked-click alert */}
         {order.rider_id && riderOffline && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3">
-            <p className="text-[11px] font-black text-amber-800">
+            <p className="text-[11px] font-semibold text-amber-800">
               {isBatchedTrip
                 ? 'Rider offline — trip won\u2019t dispatch'
                 : 'Rider offline'}
@@ -224,7 +226,7 @@ export default function OrderCard({
                 type="button"
                 disabled={updating}
                 onClick={() => onBookRapido(order.id)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-700 text-[9px] font-black uppercase tracking-widest transition-colors disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-700 text-[9px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-50"
               >
                 <Bike size={12} className="shrink-0" />
                 Book Rapido
@@ -234,7 +236,7 @@ export default function OrderCard({
 
         {isRapidoBooked && order.order_status !== 'out_for_delivery' && (
           <div className="flex items-center justify-between p-2.5 rounded-xl border border-orange-200 bg-orange-50/70">
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-100 text-orange-700 text-[9px] font-black uppercase tracking-widest border border-orange-300">
+            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-100 text-orange-700 text-[9px] font-semibold uppercase tracking-wide border border-orange-300">
               <Bike size={12} className="shrink-0" />
               Booked for Rapido
             </span>
@@ -243,7 +245,7 @@ export default function OrderCard({
                 type="button"
                 disabled={updating}
                 onClick={() => onUnbookRapido(order.id)}
-                className="text-[10px] font-black text-orange-600 hover:text-orange-800 underline underline-offset-2 disabled:opacity-50"
+                className="text-[10px] font-semibold text-orange-600 hover:text-orange-800 underline underline-offset-2 disabled:opacity-50"
               >
                 Unbook
               </button>
@@ -264,14 +266,14 @@ export default function OrderCard({
         {/* Inline dispatch failure (replaces alert() — visible on a busy screen) */}
         {dispatchError && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-3">
-            <p className="text-[11px] font-black text-red-700">{dispatchError}</p>
+            <p className="text-[11px] font-semibold text-red-700">{dispatchError}</p>
           </div>
         )}
 
         {/* Batch recommend block (Phase 2): ready + unassigned + engine match */}
         {showRecommend && recommendation && onCombine && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2">
-            <p className="text-[11px] font-black text-amber-800 flex items-center gap-1.5">
+            <p className="text-[11px] font-semibold text-amber-800 flex items-center gap-1.5">
               <Zap size={13} className="shrink-0" />
               <span>
                 RECOMMEND: Batch onto {recommendation.riderName || 'Rider'}&apos;s trip
@@ -284,13 +286,13 @@ export default function OrderCard({
             <div className="flex gap-2">
               <button
                 onClick={() => onCombine(recommendation.orderAId, recommendation.orderBId)}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
               >
                 <CheckCircle2 size={14} /> Combine with {recommendation.riderName || 'Rider'}
               </button>
               <button
                 onClick={() => setRecDismissed(true)}
-                className="flex-1 px-4 py-2.5 bg-white text-amber-700 rounded-xl border border-amber-200 hover:bg-amber-100 text-[10px] font-black uppercase tracking-widest transition-colors"
+                className="flex-1 px-4 py-2.5 bg-white text-amber-700 rounded-xl border border-amber-200 hover:bg-amber-100 text-[10px] font-semibold uppercase tracking-wide transition-colors"
               >
                 Assign solo
               </button>
@@ -301,7 +303,7 @@ export default function OrderCard({
         {/* Post-hoc merge banner (B4): both stops already held by one rider */}
         {showMerge && (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
-            <p className="text-[11px] font-black text-emerald-800 flex items-center gap-1.5">
+            <p className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
               <Zap size={13} className="shrink-0" />
               <span>
                 {`Both stops already with ${mergeAlert.riderName || 'Rider'} — tap Merge to combine into 1 trip, saves ₹${mergeAlert.ownerSaving}.`}
@@ -316,13 +318,13 @@ export default function OrderCard({
             <div className="flex gap-2">
               <button
                 onClick={() => onMerge(mergeAlert.orderAId, mergeAlert.orderBId)}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
               >
                 <CheckCircle2 size={14} /> Merge into 1 trip
               </button>
               <button
                 onClick={() => setMergeDismissed(true)}
-                className="flex-1 px-4 py-2.5 bg-white text-emerald-700 rounded-xl border border-emerald-200 hover:bg-emerald-100 text-[10px] font-black uppercase tracking-widest transition-colors"
+                className="flex-1 px-4 py-2.5 bg-white text-emerald-700 rounded-xl border border-emerald-200 hover:bg-emerald-100 text-[10px] font-semibold uppercase tracking-wide transition-colors"
               >
                 Not now
               </button>
@@ -333,7 +335,7 @@ export default function OrderCard({
         {/* Just-combined banner: Dispatch moves BOTH stops together */}
         {showCombined && (
           <div className="rounded-2xl border border-blue-200 bg-blue-50 p-3">
-            <p className="text-[11px] font-black text-blue-800">
+            <p className="text-[11px] font-semibold text-blue-800">
               Combined{combinedRiderName ? ` with ${combinedRiderName}` : ''} · Stop 2 of 2 — tap Dispatch
             </p>
           </div>
@@ -344,7 +346,7 @@ export default function OrderCard({
           {order.order_status === 'confirmed' && (
             <button
               onClick={() => onAccept(order.id)}
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
             >
               <CheckCircle2 size={14} /> Accept (5 min)
             </button>
@@ -352,40 +354,64 @@ export default function OrderCard({
           {order.order_status === 'preparing' && (
             <button
               onClick={() => onFoodReady(order.id)}
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 hover:bg-emerald-600 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all"
+              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 hover:bg-emerald-600 hover:text-white text-[10px] font-semibold uppercase tracking-wide transition-all"
             >
               <CheckCircle2 size={14} /> Food Ready
             </button>
           )}
           {order.order_status === 'ready' && (
-            <button
-              onClick={() => onDispatch(order.id)}
-              disabled={!!order.rider_id && riderOffline && isBatchedTrip}
-              title={
-                order.rider_id && riderOffline && isBatchedTrip
-                  ? 'Rider offline — trip won\u2019t dispatch'
-                  : order.rider_id
-                    ? undefined
-                    : 'No rider assigned — moves to Out for Delivery without a rider'
-              }
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
-            >
-              <Truck size={14} /> Out for Delivery
-            </button>
+            <>
+              {onPrintBill && (
+                <button
+                  type="button"
+                  onClick={() => onPrintBill(order.id)}
+                  disabled={updating}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-50"
+                >
+                  <Printer size={14} /> Bill
+                </button>
+              )}
+              <button
+                onClick={() => onDispatch(order.id)}
+                disabled={!!order.rider_id && riderOffline && isBatchedTrip}
+                title={
+                  order.rider_id && riderOffline && isBatchedTrip
+                    ? 'Rider offline — trip won\u2019t dispatch'
+                    : order.rider_id
+                      ? undefined
+                      : 'No rider assigned — moves to Out for Delivery without a rider'
+                }
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
+              >
+                <Truck size={14} /> Out for Delivery
+              </button>
+            </>
           )}
           {order.order_status === 'out_for_delivery' && (
-            <button
-              onClick={() => onMarkDelivered?.(order.id)}
-              disabled={!!order.rider_id || updating}
-              title={
-                order.rider_id
-                  ? 'Rider completes delivery'
-                  : undefined
-              }
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-green-500"
-            >
-              <CheckCircle2 size={14} /> Delivered
-            </button>
+            <>
+              {onPrintBill && (
+                <button
+                  type="button"
+                  onClick={() => onPrintBill(order.id)}
+                  disabled={updating}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-50"
+                >
+                  <Printer size={14} /> Bill
+                </button>
+              )}
+              <button
+                onClick={() => onMarkDelivered?.(order.id)}
+                disabled={!!order.rider_id || updating}
+                title={
+                  order.rider_id
+                    ? 'Rider completes delivery'
+                    : undefined
+                }
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-green-500"
+              >
+                <CheckCircle2 size={14} /> Delivered
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -93,13 +93,13 @@ describe('riderManagementActions', () => {
   describe('createRider', () => {
     it('should reject without admin session', async () => {
       mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
-      const result = await createRider('John', 'john', '+911234567890', 'pass123');
+      const result = await createRider('John', 'john', '+911234567890', 'pass1234');
       expect(result.success).toBe(false);
       expect(result.error).toBe('Unauthorized');
     });
 
     it('should validate short username', async () => {
-      const result = await createRider('John', 'jo', '+911234567890', 'pass123');
+      const result = await createRider('John', 'jo', '+911234567890', 'pass1234');
       expect(result.success).toBe(false);
       expect(result.error).toContain('Username must be at least 3 characters');
     });
@@ -108,7 +108,7 @@ describe('riderManagementActions', () => {
       // First check for username: mock username already registered
       mocks.mockMaybeSingle.mockResolvedValueOnce({ data: { id: 'existing' }, error: null });
 
-      const result = await createRider('John', 'john', '+911234567890', 'pass123');
+      const result = await createRider('John', 'john', '+911234567890', 'pass1234');
       expect(result.success).toBe(false);
       expect(result.error).toContain('Username already registered');
     });
@@ -122,7 +122,7 @@ describe('riderManagementActions', () => {
       const newRider = { id: 'new-uuid', name: 'John', username: 'john', phone: '+911234567890' };
       mocks.mockSingle.mockResolvedValueOnce({ data: newRider, error: null });
 
-      const result = await createRider('John', 'john', '+911234567890', 'pass123');
+      const result = await createRider('John', 'john', '+911234567890', 'pass1234');
       expect(result.success).toBe(true);
       expect(result.data).toEqual(newRider);
     });

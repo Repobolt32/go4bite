@@ -132,7 +132,7 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
       {/* Page Header */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Reports</h1>
+          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Reports</h1>
           <p className="text-sm text-slate-400 font-bold mt-1">
             Daily sales overview and order statistics
           </p>
@@ -153,9 +153,9 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
             <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
               <IndianRupee size={20} className="text-primary" />
             </div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Revenue</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Revenue</span>
           </div>
-          <p className="text-3xl font-black text-slate-900 tracking-tight">
+          <p className="text-3xl font-semibold text-slate-900 tracking-tight">
             {formatCurrency(today?.totalRevenue || 0)}
           </p>
           <p className="text-xs text-slate-400 font-bold mt-1">Today (excl. cancelled)</p>
@@ -167,9 +167,9 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
             <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center">
               <ShoppingBag size={20} className="text-blue-500" />
             </div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Orders</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Orders</span>
           </div>
-          <p className="text-3xl font-black text-slate-900 tracking-tight">
+          <p className="text-3xl font-semibold text-slate-900 tracking-tight">
             {today?.totalOrders || 0}
           </p>
           <p className="text-xs text-slate-400 font-bold mt-1">Total today</p>
@@ -181,9 +181,9 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
             <div className="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center">
               <TrendingUp size={20} className="text-green-500" />
             </div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Delivered</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Delivered</span>
           </div>
-          <p className="text-3xl font-black text-green-600 tracking-tight">
+          <p className="text-3xl font-semibold text-green-600 tracking-tight">
             {today?.ordersByStatus?.delivered || 0}
           </p>
           <p className="text-xs text-slate-400 font-bold mt-1">Completed orders</p>
@@ -195,9 +195,9 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
             <div className="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center">
               <BarChart3 size={20} className="text-red-400" />
             </div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Cancelled</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Cancelled</span>
           </div>
-          <p className="text-3xl font-black text-red-500 tracking-tight">
+          <p className="text-3xl font-semibold text-red-500 tracking-tight">
             {today?.ordersByStatus?.cancelled || 0}
           </p>
           <p className="text-xs text-slate-400 font-bold mt-1">Cancelled orders</p>
@@ -207,14 +207,14 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
       {/* Status Breakdown - Miller's Law: chunked, scannable */}
       {activeStatuses.length > 0 && (
         <div className="glass-card p-6">
-          <h2 className="text-sm font-black uppercase tracking-widest text-slate-400 mb-4">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400 mb-4">
             Orders by Status
           </h2>
           <div className="flex flex-wrap gap-3">
             {activeStatuses.map(([status, count]) => (
               <span
                 key={status}
-                className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider border ${statusColors[status] || statusColors.confirmed}`}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold uppercase tracking-wide border ${statusColors[status] || statusColors.confirmed}`}
               >
                 {status.replace(/_/g, ' ')}: {count}
               </span>
@@ -226,7 +226,7 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
       {/* Weekly Table - Jakob's Law: standard data table pattern */}
       <div className="glass-card overflow-hidden">
         <div className="p-6 border-b border-slate-100">
-          <h2 className="text-sm font-black uppercase tracking-widest text-slate-400">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
             Last 7 Days
           </h2>
         </div>
@@ -234,19 +234,19 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
           <table className="w-full">
             <thead>
               <tr className="border-b border-slate-100">
-                <th className="text-left px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                <th className="text-left px-6 py-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Date
                 </th>
-                <th className="text-right px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                <th className="text-right px-6 py-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Orders
                 </th>
-                <th className="text-right px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                <th className="text-right px-6 py-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Revenue
                 </th>
-                <th className="text-right px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                <th className="text-right px-6 py-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Rider Payout
                 </th>
-                <th className="text-right px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                <th className="text-right px-6 py-4 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                   Net Margin
                 </th>
               </tr>
@@ -263,13 +263,13 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
                   <td className="px-6 py-4 text-sm font-bold text-slate-600 text-right">
                     {day.orderCount}
                   </td>
-                  <td className="px-6 py-4 text-sm font-black text-slate-800 text-right">
+                  <td className="px-6 py-4 text-sm font-semibold text-slate-800 text-right">
                     {formatCurrency(day.revenue)}
                   </td>
                   <td className="px-6 py-4 text-sm font-bold text-amber-600 text-right">
                     {formatCurrency(day.riderPayout)}
                   </td>
-                  <td className={`px-6 py-4 text-sm font-black text-right ${(day.netMargin || 0) >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
+                  <td className={`px-6 py-4 text-sm font-semibold text-right ${(day.netMargin || 0) >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
                     {formatCurrency(day.netMargin)}
                   </td>
                 </tr>

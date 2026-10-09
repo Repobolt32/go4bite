@@ -27,6 +27,7 @@ type RestaurantProfileData = {
   gstin: string;
   fssai_license: string;
   iso_license: string;
+  taxEnabled: boolean;
 };
 
 const EMPTY_PROFILE: RestaurantProfileData = {
@@ -40,6 +41,7 @@ const EMPTY_PROFILE: RestaurantProfileData = {
   gstin: '',
   fssai_license: '',
   iso_license: '',
+  taxEnabled: false,
 };
 
 function validateProfile(input: {
@@ -53,6 +55,7 @@ function validateProfile(input: {
   gstin?: string;
   fssai_license?: string;
   iso_license?: string;
+  taxEnabled?: boolean;
 }): { valid: true; normalized: RestaurantProfileData } | { valid: false; error: string } {
   const name = (input.name ?? '').trim();
   if (name.length < 2 || name.length > 120) {
@@ -126,6 +129,7 @@ function validateProfile(input: {
       gstin,
       fssai_license: fssaiRaw,
       iso_license: isoRaw,
+      taxEnabled: input.taxEnabled === true,
     },
   };
 }
@@ -153,7 +157,7 @@ export async function getRestaurantProfile() {
   try {
     const { data, error } = await supabaseAdmin
       .from('restaurant_profile')
-      .select('name, email, phone, address, city, state, pincode, gstin, fssai_license, iso_license')
+      .select('name, email, phone, address, city, state, pincode, gstin, fssai_license, iso_license, tax_enabled')
       .eq('restaurant_id', tenantId)
       .maybeSingle();
 
@@ -182,6 +186,7 @@ export async function getRestaurantProfile() {
         gstin: data.gstin ?? '',
         fssai_license: data.fssai_license ?? '',
         iso_license: data.iso_license ?? '',
+        taxEnabled: data.tax_enabled ?? false,
       },
     };
   } catch (err) {
@@ -202,6 +207,7 @@ export async function saveRestaurantProfile(input: {
   gstin: string;
   fssai_license?: string;
   iso_license?: string;
+  taxEnabled?: boolean;
 }) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
@@ -242,6 +248,7 @@ export async function saveRestaurantProfile(input: {
         gstin: f.gstin,
         fssai_license: f.fssai_license === '' ? null : f.fssai_license,
         iso_license: f.iso_license === '' ? null : f.iso_license,
+        tax_enabled: input.taxEnabled === true,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'restaurant_id' }

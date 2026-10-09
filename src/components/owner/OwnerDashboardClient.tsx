@@ -9,6 +9,7 @@ import type { OrderRecord } from '@/types/orders';
 import { toOrderRecord } from '@/types/orders';
 import { ChefHat, Truck, Bell } from 'lucide-react';
 import { useToast } from '@/components/ui/ToastProvider';
+import { printReceipt, canPrint, PRINT_SKIPPED } from '@/lib/printing/client';
 import OrderCard from './OrderCard';
 import OnlineToggle from './OnlineToggle';
 import RiderPayoutsPanel from './RiderPayoutsPanel';
@@ -35,6 +36,8 @@ export default function OwnerDashboardClient({
   const pendingOrderIdsRef = useRef<Set<string>>(new Set());
   // Card-level dispatch failures, rendered inline (no alert()).
   const [dispatchErrors, setDispatchErrors] = useState<Map<string, string>>(new Map());
+  const [printReady, setPrintReady] = useState(false);
+  useEffect(() => { setPrintReady(canPrint()); }, []);
 
   // Active ?q= search, read through a ref so the 5s poll effect below keeps
   // its [] deps (no interval teardown per keystroke) yet always polls with
@@ -146,6 +149,11 @@ export default function OwnerDashboardClient({
       const result = await acceptOrder(orderId);
       if (result.success) {
         setOrders(prev => prev.filter(o => o.id !== orderId));
+        printReceipt('kot', orderId).then((res) => {
+          if (!res.ok && res.error !== PRINT_SKIPPED) {
+            push('KOT print failed: ' + res.error, 'error');
+          }
+        });
       } else {
         push('Failed to accept: ' + result.error, 'error');
       }
@@ -349,6 +357,13 @@ export default function OwnerDashboardClient({
     setToggleLoading(false);
   };
 
+  const handlePrintBill = async (orderId: string) => {
+    const res = await printReceipt('bill', orderId);
+    if (!res.ok) {
+      push(res.error === PRINT_SKIPPED ? 'Printing requires the desktop app' : 'Print failed: ' + res.error, 'error');
+    }
+  };
+
   const confirmedOrders = orders.filter(o => o.order_status === 'confirmed');
   const activeOrders = orders.filter(o => o.order_status === 'preparing' || o.order_status === 'ready');
   const dispatchedOrders = orders.filter(o => o.order_status === 'out_for_delivery');
@@ -358,11 +373,11 @@ export default function OwnerDashboardClient({
       {/* Online Toggle */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-black tracking-tight text-slate-900">Owner Dashboard</h1>
+          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Owner Dashboard</h1>
           <p className="text-slate-500 font-medium tracking-wide">Manage orders, prep, and dispatch</p>
           <a
             href="#rider-payouts"
-            className="text-xs font-black uppercase tracking-widest text-primary hover:text-primary/80 underline underline-offset-4"
+            className="text-xs font-semibold uppercase tracking-wide text-primary hover:text-primary/80 underline underline-offset-4"
           >
             View Rider Payouts
           </a>
@@ -376,7 +391,7 @@ export default function OwnerDashboardClient({
       {/* Confirmed Orders (Bell Ringing) */}
       {confirmedOrders.length > 0 && (
         <section>
-          <h3 className="text-sm font-black text-red-500 uppercase tracking-[0.2em] mb-6 flex items-center gap-3">
+          <h3 className="text-sm font-semibold text-red-500 uppercase tracking-[0.08em] mb-6 flex items-center gap-3">
             <Bell size={16} className="animate-pulse" /> Pending Acceptance ({confirmedOrders.length})
           </h3>
           <div className="flex flex-col gap-4">
@@ -390,6 +405,7 @@ export default function OwnerDashboardClient({
                   onFoodReady={handleFoodReady}
                   onDispatch={handleDispatch}
                   dispatchError={dispatchErrors.get(order.id) ?? null}
+                  onPrintBill={printReady ? handlePrintBill : undefined}
                 />
               ))}
             </AnimatePresence>
@@ -399,7 +415,7 @@ export default function OwnerDashboardClient({
 
       {/* Active Kitchen */}
       <section>
-        <h3 className="text-sm font-black text-slate-400 uppercase tracking-[0.2em] mb-6 flex items-center gap-3">
+        <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-[0.08em] mb-6 flex items-center gap-3">
           <ChefHat size={16} className="text-primary" /> Kitchen ({activeOrders.length})
         </h3>
         <div className="flex flex-col gap-4">
@@ -428,13 +444,14 @@ export default function OwnerDashboardClient({
                 onBookRapido={handleBookRapido}
                 onUnbookRapido={handleUnbookRapido}
                 dispatchError={dispatchErrors.get(order.id) ?? null}
+                onPrintBill={printReady ? handlePrintBill : undefined}
               />
             ))}
           </AnimatePresence>
         </div>
         {activeOrders.length === 0 && (
           <div className="text-center py-20 bg-slate-50/50 rounded-[2.5rem] border border-dashed border-slate-200">
-            <p className="text-slate-400 font-bold uppercase tracking-widest text-xs">No active orders in kitchen</p>
+            <p className="text-slate-400 font-bold uppercase tracking-wide text-xs">No active orders in kitchen</p>
           </div>
         )}
       </section>
@@ -442,7 +459,7 @@ export default function OwnerDashboardClient({
       {/* Dispatched */}
       {dispatchedOrders.length > 0 && (
         <section>
-          <h3 className="text-sm font-black text-slate-400 uppercase tracking-[0.2em] mb-6 flex items-center gap-3">
+          <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-[0.08em] mb-6 flex items-center gap-3">
             <Truck size={16} /> Out for Delivery ({dispatchedOrders.length})
           </h3>
           <div className="flex flex-col gap-4 opacity-70 hover:opacity-100 transition-opacity">
@@ -459,6 +476,7 @@ export default function OwnerDashboardClient({
                   onBookRapido={handleBookRapido}
                   onUnbookRapido={handleUnbookRapido}
                   dispatchError={dispatchErrors.get(order.id) ?? null}
+                  onPrintBill={printReady ? handlePrintBill : undefined}
                 />
               ))}
             </AnimatePresence>

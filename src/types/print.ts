@@ -1,0 +1,31 @@
+export interface PrintItem {
+  name: string;
+  price: number;
+  quantity: number;
+}
+
+export interface PrintRestaurant {
+  name: string;
+  address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  phone: string;
+  gstin: string;
+  taxEnabled: boolean;
+}
+
+export interface PrintDTO {
+  orderNo: string;
+  createdAt: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  items: PrintItem[];
+  itemsSubtotal: number;
+  discountAmount: number;
+  deliveryFee: number;
+  totalAmount: number;
+  paymentMethod: string;
+  restaurant: PrintRestaurant;
+}

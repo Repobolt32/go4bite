@@ -72,7 +72,7 @@ export default function SettlementHistory() {
   return (
     <section className="glass-card overflow-hidden">
       <div className="p-6 border-b border-slate-100 flex items-center justify-between flex-wrap gap-3">
-        <h3 className="text-sm font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-3">
+        <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-[0.08em] flex items-center gap-3">
           <History size={16} /> Settlement History
         </h3>
         <div className="relative">
@@ -102,14 +102,14 @@ export default function SettlementHistory() {
           <table className="w-full">
             <thead>
               <tr className="border-b border-slate-100">
-                <th className="text-left px-6 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Rider</th>
-                <th className="text-left px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Week</th>
-                <th className="text-right px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Orders</th>
-                <th className="text-right px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Earnings</th>
-                <th className="text-right px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Bonus</th>
-                <th className="text-right px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Total Paid</th>
-                <th className="text-left px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Settled On</th>
-                <th className="text-left px-6 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Notes</th>
+                <th className="text-left px-6 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Rider</th>
+                <th className="text-left px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Week</th>
+                <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Orders</th>
+                <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Earnings</th>
+                <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Bonus</th>
+                <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Total Paid</th>
+                <th className="text-left px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Settled On</th>
+                <th className="text-left px-6 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Notes</th>
               </tr>
             </thead>
             <tbody>
@@ -123,7 +123,7 @@ export default function SettlementHistory() {
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">{s.total_deliveries}</td>
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">{formatCurrency(s.total_earnings)}</td>
                   <td className="text-right px-4 py-3 text-sm font-bold text-emerald-600">{formatCurrency(s.total_bonus)}</td>
-                  <td className="text-right px-6 py-3 text-sm font-black text-slate-900">{formatCurrency(s.total_amount)}</td>
+                  <td className="text-right px-6 py-3 text-sm font-semibold text-slate-900">{formatCurrency(s.total_amount)}</td>
                   <td className="px-4 py-3 text-xs font-bold text-slate-500">{formatDate(s.settled_at)}</td>
                   <td className="px-6 py-3 text-xs text-slate-400">{s.notes || '—'}</td>
                 </tr>

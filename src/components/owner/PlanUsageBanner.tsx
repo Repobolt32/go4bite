@@ -32,12 +32,12 @@ export default function PlanUsageBanner() {
       className="bg-white border border-slate-200 rounded-[2rem] px-6 py-4 flex flex-wrap items-center gap-x-6 gap-y-2"
     >
       <div className="flex items-baseline gap-3">
-        <span className="text-2xl font-black text-slate-900">
+        <span className="text-2xl font-semibold text-slate-900">
           {usage.unlimited
             ? `${usage.ordersUsed}`
             : `${usage.ordersUsed} / ${usage.includedOrders}`}
         </span>
-        <span className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">
+        <span className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
           {usage.unlimited
             ? `orders this month — ${usage.planName}`
             : 'orders this month'}
@@ -55,7 +55,7 @@ export default function PlanUsageBanner() {
 
       <Link
         href="/admin/plan"
-        className="ml-auto text-xs font-black uppercase tracking-[0.2em] text-primary hover:underline"
+        className="ml-auto text-xs font-semibold uppercase tracking-[0.08em] text-primary hover:underline"
       >
         View plan
       </Link>

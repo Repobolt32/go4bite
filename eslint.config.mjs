@@ -47,6 +47,7 @@ const eslintConfig = defineConfig([
     ".chrome-profile/**",
     ".chrome-profile-headful/**",
     "release/**",
+    ".worktrees/**",
     "*.js",
     "*.cjs",
   ]),

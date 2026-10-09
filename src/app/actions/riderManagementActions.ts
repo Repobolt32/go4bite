@@ -53,8 +53,8 @@ export async function createRider(
   if (!cleanPhone || cleanPhone.length === 0) {
     return { success: false, error: 'Phone number is required' };
   }
-  if (!cleanPassword || cleanPassword.length < 4) {
-    return { success: false, error: 'Password must be at least 4 characters' };
+  if (!cleanPassword || cleanPassword.length < 8) {
+    return { success: false, error: 'Password must be at least 8 characters' };
   }
 
   try {
@@ -169,8 +169,8 @@ export async function resetRiderPassword(riderId: string, newPassword?: string) 
   }
 
   const cleanPassword = newPassword?.trim();
-  if (!cleanPassword || cleanPassword.length < 4) {
-    return { success: false, error: 'Password must be at least 4 characters' };
+  if (!cleanPassword || cleanPassword.length < 8) {
+    return { success: false, error: 'Password must be at least 8 characters' };
   }
 
   try {

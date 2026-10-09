@@ -30,6 +30,24 @@ Manual fallback: `docs/clone-config.sql` + hand-editing `.env` still work.
 - License table can live in the same local Supabase during dev.
 - Never commit real credentials; placeholders only.
 
+## Secret rotation (first ship + any suspected leak)
+
+Local app secrets (done in template 2026-10-09; re-do per clone if needed):
+
+1. `JWT_SECRET=$(openssl rand -hex 24)` and a fresh `ADMIN_PASSWORD` (≥16 chars) in the clone's `.env` / `.env.local` (and Vercel env if deployed).
+2. `CRON_SECRET=$(openssl rand -hex 32)` — required for auto-refund/reconcile/stuck-order cron routes.
+3. Existing admin/rider/customer cookies die on `JWT_SECRET` change — re-login. Owner bcrypt hash in `owner_credentials` (if set via Settings) still wins over env `ADMIN_PASSWORD`.
+
+Supabase dashboard (per restaurant project — **you** do this in the UI):
+
+1. Project Settings → API → rotate **service_role** key (and legacy `anon` if policy requires); update `SUPABASE_SECRET_KEY` / `SUPABASE_SERVICE_ROLE_KEY` in `.env` + Vercel.
+2. Project Settings → Database → rotate **DB password**; update `SUPABASE_DB_PASSWORD` if used (onboarding/Electron paths).
+3. If `CENTRAL_SUPABASE_SERVICE_ROLE_KEY` is set: rotate in the **central** license project and update every clone that holds it.
+4. Razorpay: Dashboard → Settings → API Keys → Generate new; update Admin → Settings → Payments (preferred) or `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET`.
+
+**Do not** ship the Electron installer while it still bundles full `.env` (audit C1) — owners use the browser URL until that is reworked.
+
+
 ## Per-Restaurant Clone Checklist (before restaurant #N goes live)
 
 ### Identity

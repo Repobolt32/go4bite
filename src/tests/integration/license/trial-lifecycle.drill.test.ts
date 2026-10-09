@@ -28,6 +28,15 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
+vi.mock('@/lib/razorpayCredentials', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/razorpayCredentials')>();
+  return {
+    ...actual,
+    getDeploymentTenantId: vi.fn().mockResolvedValue('test-tenant-uuid'),
+    resetRazorpayTenantCache: vi.fn(),
+  };
+});
+
 vi.mock('@/lib/auth', () => ({
   verifyCustomerSession: authMocks.verifyCustomerSession,
   signCustomerSession: authMocks.signCustomerSession,
@@ -54,7 +63,7 @@ vi.mock('@/app/actions/distanceActions', () => ({
 }));
 
 import { createOrder } from '@/app/actions/orderActions';
-import { getPublicLicenseState } from '@/lib/license';
+import { getPublicLicenseState } from '@/app/actions/licenseActions';
 
 function daysFromNow(days: number): string {
   const d = new Date();
@@ -218,8 +227,7 @@ maybeDescribe('trial lifecycle drill (live central license)', () => {
 
     // Public license state should also be locked; cache TTL forced by reseed above.
     const pub = await getPublicLicenseState();
-    expect(pub.isLocked).toBe(true);
-    expect(pub.planExpiry).toBeDefined();
+    expect(pub.locked).toBe(true);
   });
 
   it('step 4 — renewed (active, expiry +7d): order succeeds + public state reports unlocked', async () => {
@@ -229,6 +237,6 @@ maybeDescribe('trial lifecycle drill (live central license)', () => {
     expect(r.success).toBe(true);
 
     const pub = await getPublicLicenseState();
-    expect(pub.isLocked).toBe(false);
+    expect(pub.locked).toBe(false);
   });
 });
