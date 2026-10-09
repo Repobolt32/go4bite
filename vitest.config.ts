@@ -15,7 +15,10 @@ export default defineConfig({
       '**/src/tests/integration/**',
       'tests/**',
       '.chrome-profile/**',
-      '.chrome-profile-headful/**'
+      '.chrome-profile-headful/**',
+      '**/.worktrees/**',
+      '**/release/**',
+      '**/.next*/**'
     ],
   },
   resolve: {
