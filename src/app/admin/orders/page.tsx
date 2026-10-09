@@ -3,6 +3,7 @@ import OwnerDashboardClient from '@/components/owner/OwnerDashboardClient';
 import { toOrderRecord } from '@/types/orders';
 import { Database } from '@/types/database.types';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
+import { verifyAdminSession } from '@/lib/auth';
 import { Suspense } from 'react';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +13,16 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) {
+    return (
+      <div className="p-8 bg-red-50 text-red-500 rounded-2xl border border-red-100">
+        <h2 className="font-bold mb-2">Access Denied</h2>
+        <p>You must be logged in as an admin to view this page.</p>
+      </div>
+    );
+  }
+
   const params = await searchParams;
   // Sanitize up-front: a query of only delimiters (e.g. "((") falls back to
   // the unfiltered list instead of a match-all ilike.%% clause.

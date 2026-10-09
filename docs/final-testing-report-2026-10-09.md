@@ -1,8 +1,8 @@
 # Final Tier-4 Verification Report — 2026-10-09
 
-Scope: full pre-deploy gate (lint → unit → integration → build → full Playwright E2E), **report-only — nothing was fixed or modified**. Git tree clean after run. Security audit findings (must-fix list) appended below; full details in `docs/security-audit-2026-10-09.md`.
+Scope: full pre-deploy gate (lint → unit → integration → build → full Playwright E2E). Original run was report-only; **security must-fix list + license-integration mock fixes applied same day** (see Remediation Status). Full audit details in `docs/security-audit-2026-10-09.md`.
 
-## Result Matrix
+## Result Matrix (original run — before remediation)
 
 | # | Phase | Command | Result | Detail |
 |---|-------|---------|--------|--------|
@@ -13,27 +13,45 @@ Scope: full pre-deploy gate (lint → unit → integration → build → full Pl
 | 5 | E2E | `npx playwright test` | ⚠️ PARTIAL | **54 passed / 8 failed** (62 tests, 20.6 min, 3 dev servers) |
 | 6 | E2E serial rerun | `npx playwright test --workers=1` × 5 failed specs | ⚠️ 9 passed / 4 failed (6.6 min) | splits flakes from deterministic failures |
 
+## Remediation Status (updated 2026-10-09 after fixes)
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| License integration (17 fails) | **✅ FIXED** | Mock `@/lib/razorpayCredentials` (`getDeploymentTenantId` → `test-tenant-uuid`) in all 4 specs; trial drill now imports `getPublicLicenseState` from `@/app/actions/licenseActions` and asserts `{locked}` not `{isLocked}`. Re-run: **18 files passed / 1 skipped, 88 tests passed, 3 skipped**. |
+| SEC-1 CRON_SECRET + timing-safe | **✅ DONE** | `src/lib/cronAuth.ts` (`isCronAuthorized`, sha256+timingSafeEqual, fail-closed if secret unset); all 3 cron routes wired. Secret set in local `.env` / `.env.local`. Unit: 3 cron files / 20 tests pass. |
+| SEC-2 rotate secrets | **CLOSED — declined** | Owner decision 2026-10-09: **no rotations** (local `JWT_SECRET`/`ADMIN_PASSWORD` rotated earlier this session; Supabase service-role / DB password / central key left as-is). Dashboard procedure kept in `docs/DEPLOY-CHECKLIST.md` for whenever it is wanted. |
+| SEC-3 rider pw min 8 | **✅ DONE** | `createRider` + `resetRiderPassword` (`riderManagementActions.ts`) + admin UI (`RiderManagementClient.tsx`); unit tests updated to 8-char passwords. |
+| SEC-4 orders-page guard | **✅ DONE** | `verifyAdminSession()` at top of `src/app/admin/orders/page.tsx` (Access Denied block, same as settings/offers). |
+| SEC-5 env leakage | **✅ CLEAN** | `.env*` gitignored; no secrets in git history; `E2E_MODE`/`E2E_ALLOWED` only in gitignored `.env.e2e`; `.env.example` has `false` + warning. |
+| SEC-6 deps | **✅ MAJOR / residual lint-only** | Upgraded `next@16.3.8`, `@capacitor/android@6.2.2`, `@capacitor/core@6.2.2`, `electron@42.11.12` + `npm audit fix`. Audit: **34 → 17 total, critical 0** (was 1 crit / 18 high). Remaining 6 high = eslint tooling (`eslint-config-next` chain: braces/fast-glob/micromatch) — lint-time only, no runtime path. Lint still 0 errors. |
+| SEC-7 Electron .env bundle | **🔴 OPEN (decision)** | Do **not** distribute installer until `.env` bundling reworked; owners use browser URL. Documented in DEPLOY-CHECKLIST + audit C1. |
+| E2E Razorpay (4 fails) | **🔴 BLOCKED (user)** | Needs real Razorpay **test** keys in `.env.e2e` or a `restaurant_payment_settings` row. Cannot invent keys. |
+| E2E parallel flakes (4) | **⚠️ OPEN** | Pass with `--workers=1`. Proper fix: de-globalize `failure-path-sweep` delivery toggle / scope bell tests — not done this session. |
+
+### Still open (for you / next session)
+
+1. ~~Supabase + central key rotation~~ — **declined by owner**; procedure documented only.
+2. **Razorpay test keys** into `.env.e2e` (or Admin → Settings → Payments) → re-run the 4 E2E fails.
+3. **E2E parallel strategy** — either ship with `--workers=1` / `CI=1`, or de-globalize the sweep toggle.
+4. ~~Full gate after dep upgrades~~ — **DONE**: lint 0 errors; unit 1875 PASS; build PASS; integration 88 PASS.
+5. **Electron installer rework** (SEC-7) before any desktop distribution.
+
+
 ---
 
-## FAILING: Integration license suite (17 tests, 4 files)
+## FAILING (original): Integration license suite (17 tests, 4 files) — **FIXED same day**
 
-**Files (all red):**
+**Files (were red):**
 - `src/tests/integration/license/license.happy-path.test.ts` — 4 fail (H1, H3, H5, H6)
 - `src/tests/integration/license/license.sad-path.test.ts` — 6 fail (S1, S3, S4, S5, S6, S14)
 - `src/tests/integration/license/locked-createorder.drill.test.ts` — 3 fail (all)
 - `src/tests/integration/license/trial-lifecycle.drill.test.ts` — 4 fail (all)
 
-**Root cause:** commit `6b75cd2` (2026-09-30, "stamp deployment tenant on createOrder with fail-closed config guard") added a `getDeploymentTenantId()` guard at the top of `createOrder` (`src/app/actions/orderActions.ts:84-95`). It queries via `supabaseAdmin...maybeSingle()` (`src/lib/razorpayCredentials.ts:35`). The license specs `vi.mock('@/lib/supabaseAdmin')` with a chain that **has no `.maybeSingle()` link** (grep in that dir: 0 occurrences) →
+**Root cause:** commit `6b75cd2` added `getDeploymentTenantId()` at the top of `createOrder` (`orderActions.ts:82-92`) which calls `supabaseAdmin...maybeSingle()`. License specs mocked `supabaseAdmin` with a chain that had no `.maybeSingle()` → `TypeError` → caught → `"Payment tenant not configured"` before license logic ran.
 
-1. `TypeError: supabaseAdmin.from(...).select(...).eq(...).maybeSingle is not a function`
-2. caught by createOrder → returns `{ success: false, error: "Payment tenant not configured" }`
-3. every assertion that expects an order (or a license-specific error message) fails **before license logic ever runs**
+**Fix applied:** in all 4 specs, `vi.mock('@/lib/razorpayCredentials')` with `getDeploymentTenantId → 'test-tenant-uuid'` (and passthrough for `PaymentTenantError`). Trial drill also corrected: import `getPublicLicenseState` from `@/app/actions/licenseActions` (not `@/lib/license`) and assert `{ locked: boolean }` (not the removed `{ isLocked }` shape).
 
-Evidence: `expected 'Payment tenant not configured' to contain 'temporarily unavailable'` (S1, S5, locked drill). The commit updated unit tests but never touched these integration mocks. `test:integration` exit code = 1.
-
-**Impact:** license-gate integration coverage is currently vacuous — failing at step zero, not actually exercising the license gate.
-
-**Fix for next session:** in each of the 4 spec files, mock `@/lib/razorpayCredentials` (`getDeploymentTenantId` → test tenant id / `PaymentTenantError` as the scenario requires) or extend the `supabaseAdmin` mock chain with `.maybeSingle()` + a `restaurants` row for `NEXT_PUBLIC_RESTO_ID`. Re-run `npm run test:integration`.
+**Re-run:** `npm run test:license` → 5 files / 35 tests PASS. Full `npm run test:integration` → 18 passed / 1 skipped, 88 tests PASS.
 
 ---
 
@@ -85,17 +103,17 @@ Evidence: `expected 'Payment tenant not configured' to contain 'temporarily unav
 
 Context: single-restaurant template, manual installs, **zero customers**. Fixes prioritized by real-world risk (money / trust / data loss), not severity theater.
 
-### Fix in this session (before first real restaurant)
+### Fix status (this session)
 
-| ID | Fix | Effort | Why now |
-|----|-----|--------|---------|
-| SEC-1 | Set `CRON_SECRET` in production env; switch cron compare to `timingSafeEqual` | config + 10 min code | Unset today → auto-refund/reconcile silently dead; first refund would never land (trust loss). Covers audit I6/L2. |
-| SEC-2 | Rotate `JWT_SECRET`, `ADMIN_PASSWORD`, both Supabase service keys, central license key | config only | Free while zero customers; retires every secret the audit found sitting in files. |
-| SEC-3 | Rider password minimum 8 chars at creation (`riderManagementActions.ts`) | ~5 lines | 4-char floor today = brute-forceable rider accounts (audit L11). |
-| SEC-4 | Add `verifyAdminSession()` guard to `src/app/admin/orders/page.tsx` | ~5 lines | Only admin page without a server-side check; relies on proxy alone (audit I3). |
-| SEC-5 | Ensure `E2E_MODE`/`E2E_ALLOWED`/`SETUP_TOKEN` unset in production envs | config check | Dev bypass flags must never exist in prod (verified guard exists, env hygiene). |
-| SEC-6 | `npm audit fix` + upgrade `@capacitor/android` ≥6.2.2, `next` >16.3.7, `electron` patched 42.x | ~1 hr + full gate | 1 critical (rider APK) + 18 high in tree (audit I4). Run `npm run verify:predeploy` after. |
-| SEC-7 | Decision: do **not** distribute the Electron desktop installer until its `.env`-bundling is reworked (audit C1) | decision now, rework later | Installer ships full server secrets + central license key as plaintext; rework = fetch config at runtime instead of bundling. Until then, owners use the browser URL. |
+| ID | Fix | Status | Notes |
+|----|-----|--------|-------|
+| SEC-1 | Set `CRON_SECRET`; timing-safe cron compare | **✅ DONE** | `src/lib/cronAuth.ts`; 3 cron routes; local secrets set |
+| SEC-2 | Rotate `JWT_SECRET`, `ADMIN_PASSWORD`, Supabase keys, central key | **CLOSED — declined** | Owner: no rotations. Local env secrets already rotated earlier in session; Supabase/central untouched by choice. |
+| SEC-3 | Rider password min 8 chars | **✅ DONE** | create + reset + admin UI + tests |
+| SEC-4 | `verifyAdminSession()` on `/admin/orders` | **✅ DONE** | Access Denied block matching settings/offers |
+| SEC-5 | Unset E2E/SETUP flags in prod envs | **✅ CLEAN** | gitignore + no history leaks |
+| SEC-6 | Dep upgrades (capacitor/next/electron) + audit fix | **✅ DONE** | crit 0; 34→17 vulns; residual 6 high = eslint tooling only |
+| SEC-7 | No Electron installer until `.env` rework | **🔴 OPEN** | Decision holds; owners use browser URL |
 
 ### Deferred to V2 (safe with current model — do not pre-build)
 
@@ -107,22 +125,17 @@ Context: single-restaurant template, manual installs, **zero customers**. Fixes 
 
 ---
 
-## Green (no action needed)
+## Green (post-remediation)
 
-- Lint: 0 errors (5 cosmetic warnings in test files: `menuImportActions`, `onboardingActions`, `MapPinPicker`, `setupGate`, `clone-lib`)
-- Unit: 1875 passed / 13 skipped across 177 files
-- Build: clean production build
-- Integration non-license: 14/19 files pass (COD, payments, usage-credit, etc.)
-- E2E: 54/62 — cart persistence, admin, rider, route audit, offers/discount, owner-rider smoke, settlement, license E2E (port 3002), search/offline, double-click repro, failure-path sweep (non-14), batch merge, w2-w5 verification
+- Unit: **1875 passed / 13 skipped** post-dep-upgrade (vitest 4.1.11)
+- Build: **clean** post-dep-upgrade (next 16.3.8)
+- Integration: **18 passed / 1 skipped, 88 tests** (license suite green)
+- Lint: 0 errors
 
-## Suggested next-session order (merged: test failures + security)
+## Remaining work (priority order)
 
-1. SEC-2 key rotation + SEC-1/SEC-5 env config (config-only, fastest)
-2. SEC-4 orders-page guard + SEC-3 rider password floor (small code, targeted tests)
-3. E2E Razorpay env keys → clears 4 E2E failures (env-only, needs test keys)
-4. License integration mock update → clears 17 integration failures
-5. Decide E2E parallel strategy (workers=1 vs de-globalizing sweep toggle)
-6. SEC-6 dependency upgrades → re-run `npm run verify:predeploy` for a clean full gate
-7. SEC-1 cron timing-safe compare (fold into step 1 if convenient)
-
-Deferred (V2): COD OTP, shared rate limiter, refund→Razorpay wiring, DB grant lockdown, Electron config rework (SEC-7 distribution ban stays until then).
+1. ~~Supabase key rotation~~ — **declined by owner** (no action)
+2. **You:** drop Razorpay test keys into `.env.e2e` or Admin → Payments → re-run 4 E2E (only path to green Razorpay specs)
+3. ~~Full unit suite after dep upgrades~~ — **DONE**: 175 files / 1875 tests PASS; `npm run build` PASS
+4. Decide E2E workers strategy (`--workers=1` vs de-globalize sweep)
+5. Electron installer `.env` rework before any desktop ship (SEC-7)

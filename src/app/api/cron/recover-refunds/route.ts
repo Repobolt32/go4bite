@@ -1,12 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-
-function authorized(req: NextRequest): boolean {
-  const expected = process.env.CRON_SECRET;
-  if (!expected) return false;
-  const got = req.headers.get('x-cron-secret');
-  return got === expected;
-}
+import { isCronAuthorized } from '@/lib/cronAuth';
 
 /**
  * HUNT-015a: production caller for the stuck-refund sweep. The server action
@@ -14,7 +8,7 @@ function authorized(req: NextRequest): boolean {
  * route invokes the session-free core instead.
  */
 export async function GET(req: NextRequest) {
-  if (!authorized(req)) {
+  if (!isCronAuthorized(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   if (!process.env.RAZORPAY_KEY_ID) {

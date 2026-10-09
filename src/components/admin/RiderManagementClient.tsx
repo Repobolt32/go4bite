@@ -100,8 +100,8 @@ export default function RiderManagementClient({ initialRiders }: RiderManagement
       setAddError('Phone number is required');
       return;
     }
-    if (!password || password.length < 4) {
-      setAddError('Password must be at least 4 characters');
+    if (!password || password.length < 8) {
+      setAddError('Password must be at least 8 characters');
       return;
     }
 
@@ -153,8 +153,8 @@ export default function RiderManagementClient({ initialRiders }: RiderManagement
     const password = passwordForm.password.trim();
     const confirm = passwordForm.confirmPassword.trim();
 
-    if (!password || password.length < 4) {
-      setResetError('Password must be at least 4 characters');
+    if (!password || password.length < 8) {
+      setResetError('Password must be at least 8 characters');
       return;
     }
     if (password !== confirm) {

@@ -103,4 +103,14 @@
 5. **I5 + I3 + I7** — refund provider-call, orders-page guard, grant lockdown.
 6. **I2** — shared-store rate limiter.
 
+## Remediation status (2026-10-09 follow-up)
+
+| ID | Status | Notes |
+|----|--------|-------|
+| I6 / SEC-1 | **Done** | `CRON_SECRET` set in local envs; `src/lib/cronAuth.ts` timing-safe compare; all 3 cron routes fail closed if secret unset. |
+| SEC-2 | **Closed — declined** | Local `JWT_SECRET` + `ADMIN_PASSWORD` rotated earlier in session; owner declined Supabase service-role / DB / central-key rotation. Dashboard procedure kept in `docs/DEPLOY-CHECKLIST.md` for later. |
+| SEC-3 | **Done** | Rider password floor 4→8 in `createRider` / `resetRiderPassword` + admin UI. |
+| SEC-4 | **Done** | `verifyAdminSession` guard on `/admin/orders` page (matches settings/offers). |
+| C1 | Open | Do not distribute Electron installer until `.env` bundling is reworked. |
+
 *Audit performed by automated agent review; dynamic probes were read-only except forged-JWT session tests against local dev. No production data was modified.*

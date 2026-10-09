@@ -2,12 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { classifyPaymentDivergence, type ProviderPayment } from '@/lib/paymentVerify';
 import { logger } from '@/lib/logger';
-
-function authorized(req: NextRequest): boolean {
-  const expected = process.env.CRON_SECRET;
-  if (!expected) return false;
-  return req.headers.get('x-cron-secret') === expected;
-}
+import { isCronAuthorized } from '@/lib/cronAuth';
 
 type RazorpayClient = Awaited<ReturnType<typeof import('@/lib/razorpay')['getRazorpayClient']>>;
 
@@ -28,7 +23,7 @@ async function loadTenantClient(tenantId: string | null): Promise<RazorpayClient
  * paid-but-not-captured → requires_refund for review; untraceable → reported.
  */
 export async function GET(req: NextRequest) {
-  if (!authorized(req)) {
+  if (!isCronAuthorized(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
