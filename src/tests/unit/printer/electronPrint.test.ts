@@ -1,0 +1,118 @@
+import { describe, it, expect } from 'vitest';
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore CJS module consumed from electron/ (outside src)
+import billMath from '../../../../electron/printer/billMath.js';
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore
+import kot from '../../../../electron/printer/kot.js';
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore
+import bill from '../../../../electron/printer/bill.js';
+
+const { computeBillMath } = billMath;
+const { buildKOT } = kot;
+const { buildBill } = bill;
+
+function makePrinterStub() {
+  const calls: string[] = [];
+  return {
+    calls,
+    alignCenter: () => calls.push('alignCenter'),
+    alignLeft: () => calls.push('alignLeft'),
+    println: (text: string) => calls.push(`println:${text}`),
+    bold: (on: boolean) => calls.push(`bold:${on}`),
+    setTextDoubleHeight: () => calls.push('doubleHeight'),
+    setTextNormal: () => calls.push('normal'),
+    drawLine: () => calls.push('drawLine'),
+    cut: () => calls.push('cut'),
+  };
+}
+
+const dto = {
+  orderNo: '#142',
+  createdAt: '2026-10-09T12:31:00.000Z',
+  customerName: 'Shubh Kumar',
+  customerPhone: '9876543210',
+  customerAddress: 'Ram Nagar Colony, Pune',
+  items: [
+    { name: 'Chicken Chilli Dry', price: 399, quantity: 1 },
+    { name: 'Butter Naan', price: 40, quantity: 2 },
+  ],
+  itemsSubtotal: 479,
+  discountAmount: 0,
+  deliveryFee: 20,
+  totalAmount: 499,
+  paymentMethod: 'online',
+  restaurant: {
+    name: 'Test Restaurant', address: '12 Test Street', city: 'Pune',
+    state: 'Maharashtra', pincode: '411001', phone: '9876543210',
+    gstin: '07ABCDE1234F1Z5', taxEnabled: true,
+  },
+};
+
+describe('computeBillMath (inclusive GST)', () => {
+  it('splits 479 taxable into base 456.19 + tax 22.81 (cgst 11.41 / sgst 11.40)', () => {
+    const m = computeBillMath({ itemsSubtotal: 479, discountAmount: 0, deliveryFee: 20, totalAmount: 499, taxEnabled: true });
+    expect(m.taxTotal).toBe(22.81);
+    expect(m.cgst).toBe(11.41);
+    expect(m.sgst).toBe(11.4);
+    expect(m.base).toBe(456.19);
+    expect(m.roundOff).toBe(0);
+  });
+
+  it('applies discount before tax', () => {
+    const m = computeBillMath({ itemsSubtotal: 399, discountAmount: 49, deliveryFee: 20, totalAmount: 370, taxEnabled: true });
+    expect(m.taxable).toBe(350);
+    expect(m.taxTotal).toBe(16.67);
+    expect(m.roundOff).toBe(0);
+  });
+
+  it('returns zero tax and reconciliation roundOff when disabled', () => {
+    const m = computeBillMath({ itemsSubtotal: 479, discountAmount: 0, deliveryFee: 20, totalAmount: 499, taxEnabled: false });
+    expect(m.taxTotal).toBe(0);
+    expect(m.base).toBe(479);
+    expect(m.roundOff).toBe(0);
+  });
+});
+
+describe('buildKOT', () => {
+  it('prints order number, delivery type, items with qty, no prices, and cuts', () => {
+    const p = makePrinterStub();
+    buildKOT(p, dto);
+    expect(p.calls.some((c) => c.includes('KOT #142'))).toBe(true);
+    expect(p.calls).toContain('println:Delivery');
+    expect(p.calls.some((c) => c.includes('Chicken Chilli Dry'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('Butter Naan'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('399'))).toBe(false);
+    expect(p.calls.filter((c) => c === 'drawLine').length).toBe(2);
+    expect(p.calls).toContain('cut');
+  });
+});
+
+describe('buildBill', () => {
+  it('prints PAID, GSTIN, CGST/SGST rows, grand total in Rs., thanks', () => {
+    const p = makePrinterStub();
+    buildBill(p, dto);
+    expect(p.calls).toContain('println:PAID');
+    expect(p.calls.some((c) => c.includes('GSTIN: 07ABCDE1234F1Z5'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('CGST 2.5%') && c.includes('11.41'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('SGST 2.5%') && c.includes('11.40'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('GRAND TOTAL') && c.includes('Rs. 499.00'))).toBe(true);
+    expect(p.calls).toContain('println:Paid Online');
+    expect(p.calls.some((c) => c.includes('Thanks & Visit Again'))).toBe(true);
+    expect(p.calls).toContain('cut');
+  });
+
+  it('omits GST rows and GSTIN when taxEnabled false', () => {
+    const p = makePrinterStub();
+    buildBill(p, { ...dto, restaurant: { ...dto.restaurant, taxEnabled: false } });
+    expect(p.calls.some((c) => c.includes('CGST'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('GSTIN'))).toBe(false);
+  });
+
+  it('prints Cash on Delivery line for cod orders', () => {
+    const p = makePrinterStub();
+    buildBill(p, { ...dto, paymentMethod: 'cod' });
+    expect(p.calls).toContain('println:Cash on Delivery');
+  });
+});

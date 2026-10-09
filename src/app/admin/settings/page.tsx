@@ -2,6 +2,7 @@ import { verifyAdminSession } from '@/lib/auth';
 import ChangePasswordForm from '@/components/admin/ChangePasswordForm';
 import PaymentsSettingsForm from '@/components/admin/PaymentsSettingsForm';
 import RestaurantInfoForm from '@/components/admin/RestaurantInfoForm';
+import PrinterSettingsPanel from '@/components/admin/PrinterSettingsPanel';
 import Link from 'next/link';
 import { Info, CreditCard, Lock } from 'lucide-react';
 
@@ -77,7 +78,12 @@ export default async function AdminSettingsPage({
 
       <div className="h-px bg-slate-200" />
 
-      {activeTab === 'info' && <RestaurantInfoForm />}
+      {activeTab === 'info' && (
+        <>
+          <RestaurantInfoForm />
+          <PrinterSettingsPanel />
+        </>
+      )}
       {activeTab === 'payments' && <PaymentsSettingsForm />}
       {activeTab === 'password' && <ChangePasswordForm />}
     </div>

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Truck, MapPin, Zap, Bike } from 'lucide-react';
+import { CheckCircle2, Truck, MapPin, Zap, Bike, Printer } from 'lucide-react';
 import type { OrderRecord } from '@/types/orders';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import PrepTimer from './PrepTimer';
@@ -27,6 +27,7 @@ interface OrderCardProps {
   mergeAlert?: LostBatchAlert | null;
   onMerge?: (orderAId: string, orderBId: string) => void;
   dispatchError?: string | null;
+  onPrintBill?: (id: string) => void;
 }
 
 const statusBadge = (status: string | null) => {
@@ -99,6 +100,7 @@ export default function OrderCard({
   mergeAlert,
   onMerge,
   dispatchError,
+  onPrintBill,
 }: OrderCardProps) {
   const [recDismissed, setRecDismissed] = useState(false);
   const [mergeDismissed, setMergeDismissed] = useState(false);
@@ -358,34 +360,58 @@ export default function OrderCard({
             </button>
           )}
           {order.order_status === 'ready' && (
-            <button
-              onClick={() => onDispatch(order.id)}
-              disabled={!!order.rider_id && riderOffline && isBatchedTrip}
-              title={
-                order.rider_id && riderOffline && isBatchedTrip
-                  ? 'Rider offline — trip won\u2019t dispatch'
-                  : order.rider_id
-                    ? undefined
-                    : 'No rider assigned — moves to Out for Delivery without a rider'
-              }
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
-            >
-              <Truck size={14} /> Out for Delivery
-            </button>
+            <>
+              {onPrintBill && (
+                <button
+                  type="button"
+                  onClick={() => onPrintBill(order.id)}
+                  disabled={updating}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-50"
+                >
+                  <Printer size={14} /> Bill
+                </button>
+              )}
+              <button
+                onClick={() => onDispatch(order.id)}
+                disabled={!!order.rider_id && riderOffline && isBatchedTrip}
+                title={
+                  order.rider_id && riderOffline && isBatchedTrip
+                    ? 'Rider offline — trip won\u2019t dispatch'
+                    : order.rider_id
+                      ? undefined
+                      : 'No rider assigned — moves to Out for Delivery without a rider'
+                }
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
+              >
+                <Truck size={14} /> Out for Delivery
+              </button>
+            </>
           )}
           {order.order_status === 'out_for_delivery' && (
-            <button
-              onClick={() => onMarkDelivered?.(order.id)}
-              disabled={!!order.rider_id || updating}
-              title={
-                order.rider_id
-                  ? 'Rider completes delivery'
-                  : undefined
-              }
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-green-500"
-            >
-              <CheckCircle2 size={14} /> Delivered
-            </button>
+            <>
+              {onPrintBill && (
+                <button
+                  type="button"
+                  onClick={() => onPrintBill(order.id)}
+                  disabled={updating}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-50"
+                >
+                  <Printer size={14} /> Bill
+                </button>
+              )}
+              <button
+                onClick={() => onMarkDelivered?.(order.id)}
+                disabled={!!order.rider_id || updating}
+                title={
+                  order.rider_id
+                    ? 'Rider completes delivery'
+                    : undefined
+                }
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-green-500"
+              >
+                <CheckCircle2 size={14} /> Delivered
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -264,4 +264,48 @@ describe('OrderCard unified action buttons [Gap1 rev.]', () => {
     expect(screen.getByText(/Out with Rapido/i)).toBeInTheDocument();
     expect(screen.getByText(/25m elapsed/i)).toBeInTheDocument();
   });
+
+  it('shows Print Bill on ready orders when onPrintBill is provided', () => {
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'ready' }));
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+        onPrintBill={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Bill')).toBeInTheDocument();
+  });
+
+  it('hides Print Bill without the prop', () => {
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'ready' }));
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('Bill')).not.toBeInTheDocument();
+  });
+
+  it('shows Print Bill on out_for_delivery orders too', () => {
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'out_for_delivery' }));
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+        onPrintBill={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Bill')).toBeInTheDocument();
+  });
 });
