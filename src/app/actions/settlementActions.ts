@@ -2,7 +2,7 @@
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession, verifyRiderSession } from '@/lib/auth';
-import { calculateNightlyBonus } from '@/lib/pricing';
+import { calculateNightlyBonus, calculateRiderEarning } from '@/lib/pricing';
 import { isMondayDate } from '@/lib/weekRange';
 import { logger } from '@/lib/logger';
 
@@ -78,7 +78,7 @@ async function executeSettlement(payload: SettlePayload) {
 
   const { data: orders, error: ordersError } = await supabaseAdmin
     .from('orders')
-    .select('rider_id, rider_earning, distance_km, delivered_at, batch_id')
+    .select('id, rider_id, rider_earning, distance_km, delivered_at, batch_id')
     .is('deleted_at', null)
     .eq('order_status', 'delivered')
     .eq('rider_id', riderId)
@@ -102,14 +102,44 @@ async function executeSettlement(payload: SettlePayload) {
     return { success: false, error: 'Cannot settle: Rider has active orders in flight.' };
   }
 
+  // Settlement must never silently count a missing rider_earning as ₹0 —
+  // that underpays the rider and destroys the evidence. Recompute from
+  // distance_km when possible; otherwise refuse the whole settlement with
+  // the offending order ids listed.
+  interface SettlementOrder {
+    id?: string;
+    rider_earning?: number | null;
+    distance_km?: number | null;
+    delivered_at?: string | null;
+    batch_id?: string | null;
+  }
+  const unreconcilable = (orders as SettlementOrder[]).filter(
+    (o) => (o.rider_earning == null) && (o.distance_km == null),
+  );
+  if (unreconcilable.length > 0) {
+    const ids = unreconcilable.map((o) => o.id ?? '(no id)').join(', ');
+    logger.error(
+      '[SettlementActions] delivered orders with no rider_earning and no distance_km — refusing settlement',
+      { ids },
+    );
+    return {
+      success: false,
+      error: `Settlement blocked: delivered order(s) [${ids}] have no rider_earning and no distance to recompute from. Fix these orders before settling — paying them silently as ₹0 would underpay the rider.`,
+    };
+  }
+
   let totalDeliveries = 0;
   let totalEarnings = 0;
   const dailyCounts = new Map<string, number>();
   const seenBatches = new Set<string>();
 
   for (const order of orders) {
+    const o = order as SettlementOrder;
     totalDeliveries += 1;
-    totalEarnings += order.rider_earning || 0;
+    // Missing earning with a known distance is recoverable — recompute it
+    // (batch leg-1 approximation errs toward the solo formula, still far
+    // better than a silent ₹0).
+    totalEarnings += o.rider_earning ?? calculateRiderEarning(o.distance_km as number);
 
     let isBatchedDuplicate = false;
     if (order.batch_id) {

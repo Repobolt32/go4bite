@@ -153,6 +153,109 @@ describe('settleWeeklyPayout', () => {
     expect(updatedAmount).toBeNull();
   });
 
+  it('recomputes earning from distance_km for a NULL rider_earning instead of silently paying 0', async () => {
+    const mockOrders = [
+      { id: 'order-a1', rider_id: VALID_RIDER_ID, rider_earning: 41, distance_km: 2.0, delivered_at: '2026-06-15T10:00:00.000Z' },
+      { id: 'order-b2', rider_id: VALID_RIDER_ID, rider_earning: null, distance_km: 5.0, delivered_at: '2026-06-15T11:00:00.000Z' },
+    ];
+
+    const ordersChain = {
+      select: () => ordersChain,
+      is: () => ordersChain,
+      eq: () => ordersChain,
+      not: () => Promise.resolve({ data: [], error: null }),
+      gte: () => ordersChain,
+      lte: () => ordersChain,
+      order: () => Promise.resolve({ data: mockOrders, error: null }),
+    };
+
+    const settlementChain = {
+      select: () => settlementChain,
+      eq: () => settlementChain,
+      neq: () => settlementChain,
+      lt: () => settlementChain,
+      gt: () => settlementChain,
+      limit: () => Promise.resolve({ data: [], error: null }),
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      single: () => Promise.resolve({ data: { id: 'settlement-1' }, error: null }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'orders') return ordersChain;
+      if (table === 'rider_settlements') return settlementChain;
+      return {};
+    });
+
+    supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+    const result = await settleWeeklyPayout({
+      riderId: VALID_RIDER_ID,
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+    });
+
+    expect(result.success).toBe(true);
+    // order1: stored 41. order2: NULL stored earning → recomputed from
+    // distance 5.0 km = fee 45 + ceil(5)*2 dead miles = 55. Total 96.
+    // Two deliveries same day → no bonus.
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledTimes(1);
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', {
+      p_rider_id: VALID_RIDER_ID,
+      p_week_start: '2026-06-15',
+      p_week_end: '2026-06-21',
+      p_total_deliveries: 2,
+      p_total_earnings: 96,
+      p_total_bonus: 0,
+      p_total_amount: 96,
+      p_notes: null,
+    });
+  });
+
+  it('refuses the settlement loudly when a delivered order has NULL earning AND no distance', async () => {
+    const mockOrders = [
+      { id: 'order-good', rider_id: VALID_RIDER_ID, rider_earning: 41, distance_km: 2.0, delivered_at: '2026-06-15T10:00:00.000Z' },
+      { id: 'order-broken', rider_id: VALID_RIDER_ID, rider_earning: null, distance_km: null, delivered_at: '2026-06-15T11:00:00.000Z' },
+    ];
+
+    const ordersChain = {
+      select: () => ordersChain,
+      is: () => ordersChain,
+      eq: () => ordersChain,
+      not: () => Promise.resolve({ data: [], error: null }),
+      gte: () => ordersChain,
+      lte: () => ordersChain,
+      order: () => Promise.resolve({ data: mockOrders, error: null }),
+    };
+
+    const settlementChain = {
+      select: () => settlementChain,
+      eq: () => settlementChain,
+      neq: () => settlementChain,
+      lt: () => settlementChain,
+      gt: () => settlementChain,
+      limit: () => Promise.resolve({ data: [], error: null }),
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'orders') return ordersChain;
+      if (table === 'rider_settlements') return settlementChain;
+      return {};
+    });
+
+    const result = await settleWeeklyPayout({
+      riderId: VALID_RIDER_ID,
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('order-broken');
+    expect(result.error).toContain('rider_earning');
+    // Money must never move while the week is unreconcilable.
+    expect(supabaseMocks.mockRpc).not.toHaveBeenCalled();
+  });
+
   it('BUG-044: surfaces an error when the settle RPC fails instead of a racy read-modify-write', async () => {
     const mockOrders = [
       { rider_id: VALID_RIDER_ID, rider_earning: 41, distance_km: 2.0, delivered_at: '2026-06-15T10:00:00.000Z' },
