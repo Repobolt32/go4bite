@@ -2,6 +2,11 @@
 
 ## Backlog — do later
 
+- [ ] **Owner POS texture-refresh debt** (from final branch review 2026-10-10, branch `owner-pos-ui-texture-refresh`):
+  - [ ] Replace `.glass-card:hover` `!important` lift (Ruling 6) with cascade-safe `translate: 0 -2px` or motion-wrapper/inner-card split + tighten `surface-tokens.test.ts` to assert whichever mechanism is chosen
+  - [ ] Fix font-variable architecture: `@theme --font-sans/--font-body/--font-display` are inert at `:root` because next/font variable classes live on `<body>` (layout.tsx:37) — either literalize the tokens to font stacks or move `${inter/fraunces/jakarta}.variable` to `<html>` (app-wide font change, needs visual review); then consolidate `.font-heading` into `font-body` and fix the 8 broken `MenuItemCard` `font-body` + `font-display` usages
+  - [ ] Merge the duplicate `:root` blocks in `globals.css`; flip `layout.tsx:36` `colorScheme:'dark'` → `'light'` (pre-existing mismatch with light-only UI)
+
 - [ ] **Electron hardware-dependent tests** (deferred 2026-10-09 — app launch verified OK)
   - [ ] Physical printer IPC (ESC/POS + KOT)
   - [ ] Tray icon behavior
