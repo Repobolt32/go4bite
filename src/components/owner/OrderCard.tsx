@@ -346,7 +346,7 @@ export default function OrderCard({
           {order.order_status === 'confirmed' && (
             <button
               onClick={() => onAccept(order.id)}
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
+              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press"
             >
               <CheckCircle2 size={14} /> Accept (5 min)
             </button>
@@ -354,7 +354,7 @@ export default function OrderCard({
           {order.order_status === 'preparing' && (
             <button
               onClick={() => onFoodReady(order.id)}
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 hover:bg-emerald-600 hover:text-white text-[10px] font-semibold uppercase tracking-wide transition-all"
+              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 hover:bg-emerald-600 hover:text-white text-[10px] font-semibold uppercase tracking-wide btn-press"
             >
               <CheckCircle2 size={14} /> Food Ready
             </button>
@@ -366,7 +366,7 @@ export default function OrderCard({
                   type="button"
                   onClick={() => onPrintBill(order.id)}
                   disabled={updating}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-50"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-50"
                 >
                   <Printer size={14} /> Bill
                 </button>
@@ -381,7 +381,7 @@ export default function OrderCard({
                       ? undefined
                       : 'No rider assigned — moves to Out for Delivery without a rider'
                 }
-                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
               >
                 <Truck size={14} /> Out for Delivery
               </button>
@@ -394,7 +394,7 @@ export default function OrderCard({
                   type="button"
                   onClick={() => onPrintBill(order.id)}
                   disabled={updating}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-50"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-50"
                 >
                   <Printer size={14} /> Bill
                 </button>
@@ -407,7 +407,7 @@ export default function OrderCard({
                     ? 'Rider completes delivery'
                     : undefined
                 }
-                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-green-500"
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-green-500"
               >
                 <CheckCircle2 size={14} /> Delivered
               </button>
