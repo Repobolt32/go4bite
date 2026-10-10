@@ -132,7 +132,7 @@ export default function ReportsClient({ initialData, error }: ReportsClientProps
       {/* Page Header */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Reports</h1>
+          <h1 className="font-body text-2xl font-semibold text-slate-900 tracking-tight">Reports</h1>
           <p className="text-sm text-slate-400 font-bold mt-1">
             Daily sales overview and order statistics
           </p>

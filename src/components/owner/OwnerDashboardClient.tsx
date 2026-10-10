@@ -373,7 +373,7 @@ export default function OwnerDashboardClient({
       {/* Online Toggle */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Owner Dashboard</h1>
+          <h1 className="font-body text-3xl font-semibold tracking-tight text-slate-900">Owner Dashboard</h1>
           <p className="text-slate-500 font-medium tracking-wide">Manage orders, prep, and dispatch</p>
           <a
             href="#rider-payouts"
