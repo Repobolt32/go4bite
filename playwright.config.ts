@@ -55,11 +55,37 @@ export default defineConfig({
     {
       name: 'chromium',
       testDir: './tests',
+      dependencies: ['e2e-serial-global'],
       use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'e2e-src',
       testDir: './src/tests/e2e',
+      // Specs that mutate shared global DB rows live in 'e2e-serial-global'
+      // (workers:1) — running them here races other workers' checkouts.
+      testIgnore: [
+        'failure-path-sweep.spec.ts',
+        'offer-scenarios.spec.ts',
+        'discount-offer.spec.ts',
+      ],
+      // Run global-state mutators alone first; by the time this project
+      // starts, their try/finally restores have already run.
+      dependencies: ['e2e-serial-global'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // Mutates global state (app_settings.delivery_enabled, menu price,
+      // active-offer unique index). workers:1 isolates those windows from
+      // the parallel 'e2e-src' project.
+      name: 'e2e-serial-global',
+      testDir: './src/tests/e2e',
+      testMatch: [
+        'failure-path-sweep.spec.ts',
+        'offer-scenarios.spec.ts',
+        'discount-offer.spec.ts',
+      ],
+      fullyParallel: false,
+      workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
   ],

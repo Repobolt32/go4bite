@@ -169,9 +169,12 @@ test.describe('COD Happy Path', () => {
     await page.goto('/admin/orders');
     await page.waitForSelector('text=Owner Dashboard', { timeout: 15000 });
 
-    // Accept via BellNotification popup (Realtime-driven, no grace period race)
-    await page.waitForSelector('[data-testid="new-order-popup"] button:has-text("Accept Order")', { timeout: 40000 });
-    await page.click('[data-testid="new-order-popup"] button:has-text("Accept Order")');
+    // Accept via BellNotification popup (Realtime-driven, no grace period race).
+    // Scope by customer_name so a parallel worker's older confirmed order
+    // doesn't steal the click (same pattern as the rider broadcast below).
+    const myPopup = page.locator('[data-testid="new-order-popup"]:has-text("E2E Happy Path")');
+    await myPopup.locator('button:has-text("Accept Order")').waitFor({ timeout: 40000 });
+    await myPopup.locator('button:has-text("Accept Order")').click();
 
     // A failed accept must not be swallowed by the dialog handlers: assert the
     // captured list is empty, and re-check inside the poll so a dialog that

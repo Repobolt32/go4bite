@@ -166,9 +166,11 @@ test.describe('COD Cancel Window', () => {
     await page.goto('/admin/orders');
     await page.waitForSelector('text=Owner Dashboard', { timeout: 15000 });
 
-    // Assert that the popup does NOT appear during the grace window's first seconds
+    // Assert that the popup does NOT appear during the grace window's first seconds.
+    // Scope by customer_name: parallel workers' confirmed orders also render
+    // popups and would trip an unscoped locator.
     await page.waitForTimeout(5000);
-    const popup = page.locator('[data-testid="new-order-popup"]');
+    const popup = page.locator('[data-testid="new-order-popup"]:has-text("E2E Cancel Window")');
     await expect(popup).not.toBeVisible();
 
     // Now wait for the popup to appear once the 30s grace window elapses

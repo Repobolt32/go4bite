@@ -78,8 +78,12 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
       const item = menuItems[cycle % menuItems.length];
       const addBtn = page.getByRole('button', { name: item.addLabel });
 
-      // Wait for button to be visible and click
+      // Wait for button to be visible/enabled/stable before clicking —
+      // menu re-renders (async fetch + dev compile) detach the button
+      // mid-click under parallel load (cycle-5 flake, 2026-10-09).
       await addBtn.scrollIntoViewIfNeeded();
+      await expect(addBtn).toBeVisible({ timeout: 15000 });
+      await expect(addBtn).toBeEnabled({ timeout: 15000 });
       await addBtn.click();
 
       // Verify item was added (button should change to quantity controls)
