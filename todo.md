@@ -4,7 +4,7 @@
 
 - [ ] **5 V1 findings from invisible-path audit** (`docs/invisible-path-report.md`, 2026-10-09 — unaddressed)
   - [ ] Admin orders page ignores soft-delete — deleted orders reappear on first paint
-  - [ ] Settlement silently pays ₹0 for orders with NULL `rider_earning`
+  - [x] ~~Settlement silently pays ₹0 for orders with NULL `rider_earning`~~ — **FIXED 2026-10-09** (`8dbe244`: recompute from `distance_km` or refuse settlement with order ids; 2 new unit tests)
   - [ ] Admin layout poll swallows two systemic failures, runs ungated in background tabs
   - [ ] `combineAndDispatch` vs `combineHeldPair` disagree on order-B status gate
   - [ ] IST offset duplicated at 12 sites instead of using the existing helper
