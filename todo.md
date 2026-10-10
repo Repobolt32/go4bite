@@ -2,6 +2,14 @@
 
 ## Backlog — do later
 
+- [ ] **5 V1 findings from invisible-path audit** (`docs/invisible-path-report.md`, 2026-10-09 — unaddressed)
+  - [ ] Admin orders page ignores soft-delete — deleted orders reappear on first paint
+  - [ ] Settlement silently pays ₹0 for orders with NULL `rider_earning`
+  - [ ] Admin layout poll swallows two systemic failures, runs ungated in background tabs
+  - [ ] `combineAndDispatch` vs `combineHeldPair` disagree on order-B status gate
+  - [ ] IST offset duplicated at 12 sites instead of using the existing helper
+- [ ] **Fix `scripts/build-standalone.mjs`** — `spawnSync('npm.cmd')` fails silently on Windows; `npm run electron:build` dies at the pre-step (workaround: run `npm run build` + `node scripts/copy-standalone.js` manually)
+
 - [ ] **Electron hardware-dependent tests** (deferred 2026-10-09 — app launch verified OK)
   - [ ] Physical printer IPC (ESC/POS + KOT)
   - [ ] Tray icon behavior
@@ -9,7 +17,7 @@
   - Note: `node-thermal-printer` install bug found+fixed 2026-10-09; Electron dev launch verified.
 - [x] **SEC-7: Electron `.env` bundling rework** — DONE 2026-10-09: `extraResources .env` removed; packaged app reads `userData/env.json`; installer built + scanned clean (no `.env` in `release/`)
 - [x] ~~Commit pending session changes~~ — DONE 2026-10-09: 3 commits (`d67cb4c` E2E flakes, `8689815` SEC-7, `00627c9` thermal-printer lock)
-- [ ] **Delete leftover `tests/supabase/`** — untracked duplicate of the restored canonical `supabase/` + supabase CLI `.temp/` junk (needs owner OK to delete)
+- [x] ~~Delete leftover `tests/supabase/`~~ — DONE 2026-10-09 (duplicate removed; canonical `supabase/` restored + clean)
 - [x] ~~Full parallel E2E suite run~~ — DONE 2026-10-09: `npx playwright test` → **62 passed / 0 failed (7.2m)**
 
 ---
