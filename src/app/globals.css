@@ -188,3 +188,9 @@ body {
 .btn-press:active {
   transform: scale(0.98);
 }
+
+/* Jakarta display face for headings. The @theme --font-body token is inert at
+   :root (next/font variables live on <body>), so resolve the var at element level. */
+.font-heading {
+  font-family: var(--font-jakarta), sans-serif;
+}
