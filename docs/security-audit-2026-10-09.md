@@ -111,6 +111,6 @@
 | SEC-2 | **Closed — declined** | Local `JWT_SECRET` + `ADMIN_PASSWORD` rotated earlier in session; owner declined Supabase service-role / DB / central-key rotation. Dashboard procedure kept in `docs/DEPLOY-CHECKLIST.md` for later. |
 | SEC-3 | **Done** | Rider password floor 4→8 in `createRider` / `resetRiderPassword` + admin UI. |
 | SEC-4 | **Done** | `verifyAdminSession` guard on `/admin/orders` page (matches settings/offers). |
-| C1 | Open | Do not distribute Electron installer until `.env` bundling is reworked. |
+| C1 | **Fixed (2026-10-09)** | SEC-7 rework: `extraResources .env` removed from `package.json`; `electron/main.js` no longer reads `process.resourcesPath/.env` — dev loads the project `.env`, packaged builds load owner-supplied `env.json` from `app.getPath('userData')`. Verified: `release/` contains no `.env` (asar + resources scanned); guard tests added in `electron-env-exclusion.test.ts`. |
 
 *Audit performed by automated agent review; dynamic probes were read-only except forged-JWT session tests against local dev. No production data was modified.*

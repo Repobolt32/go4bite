@@ -7,7 +7,7 @@
   - [ ] Tray icon behavior
   - [ ] Print Bill UI end-to-end with real printer
   - Note: `node-thermal-printer` install bug found+fixed 2026-10-09; Electron dev launch verified.
-- [ ] **SEC-7: Electron `.env` bundling rework** — remove `extraResources` `.env` from installer before any desktop distribution (owners use browser URL until then)
+- [x] **SEC-7: Electron `.env` bundling rework** — DONE 2026-10-09: `extraResources .env` removed; packaged app reads `userData/env.json`; installer built + scanned clean (no `.env` in `release/`)
 - [ ] **Commit pending session changes**: E2E flake fixes (playwright.config, 2 cod specs, cart-persistence) + package-lock.json
 - [ ] **Resolve pre-existing `supabase/` → `tests/supabase/` move** (uncommitted; AGENTS.md says `supabase/migrations/` is canonical)
 - [ ] Full parallel E2E suite run (`npx playwright test`, ~20 min) at next pre-deploy

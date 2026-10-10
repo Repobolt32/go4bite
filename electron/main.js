@@ -24,12 +24,27 @@ const fs = require('fs');
 const dotenv = require('dotenv');
 const { getValidatedServerUrl, isServerReadyStatusCode } = require('./config');
 
-// Load environment variables in development or production
-const envPath = isDev 
-  ? path.join(__dirname, '..', '.env') 
-  : path.join(process.resourcesPath, '.env');
-if (fs.existsSync(envPath)) {
-  dotenv.config({ path: envPath });
+// SEC-7/C1: never ship .env in the installer. Dev reads the project .env;
+// packaged builds read an owner-supplied env.json from the per-user data dir
+// (written post-install, same pattern as print-config.json).
+function loadEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    console.error(`[env] ignoring malformed ${filePath}`);
+    return {};
+  }
+}
+
+if (isDev) {
+  const devEnv = path.join(__dirname, '..', '.env');
+  if (fs.existsSync(devEnv)) {
+    dotenv.config({ path: devEnv });
+  }
+} else {
+  const userEnvPath = path.join(app.getPath('userData'), 'env.json');
+  Object.assign(process.env, loadEnvFile(userEnvPath));
 }
 
 function createMainWindow() {
@@ -136,10 +151,9 @@ function startServer() {
     const standaloneDir = path.join(basePath, '.next', 'standalone');
     const serverScript = path.join(standaloneDir, 'server.js');
 
-    const envFile = path.join(process.resourcesPath, '.env');
-    const envVars = fs.existsSync(envFile)
-      ? dotenv.parse(fs.readFileSync(envFile))
-      : {};
+    // SEC-7/C1: secrets come from the owner-supplied env.json, never a
+    // bundled .env.
+    const envVars = loadEnvFile(path.join(app.getPath('userData'), 'env.json'));
 
     serverProcess = spawn(process.execPath, [serverScript], {
       cwd: standaloneDir,

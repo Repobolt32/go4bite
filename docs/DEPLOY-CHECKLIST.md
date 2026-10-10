@@ -45,7 +45,7 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 3. If `CENTRAL_SUPABASE_SERVICE_ROLE_KEY` is set: rotate in the **central** license project and update every clone that holds it.
 4. Razorpay: Dashboard → Settings → API Keys → Generate new; update Admin → Settings → Payments (preferred) or `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET`.
 
-**Do not** ship the Electron installer while it still bundles full `.env` (audit C1) — owners use the browser URL until that is reworked.
+**Electron installer (SEC-7 / audit C1 — reworked 2026-10-09):** the installer no longer bundles `.env`. A packaged app reads owner-supplied JSON from `%APPDATA%/Resto Dashboard/env.json` (keys: any env var — `SUPABASE_SECRET_KEY`, `JWT_SECRET`, `NEXT_PUBLIC_RESTO_NAME`, `ELECTRON_SERVER_URL`, etc.) for the window title, tray, and the local standalone server. Ship/installer-verified: `release/` contains no `.env`.
 
 
 ## Per-Restaurant Clone Checklist (before restaurant #N goes live)

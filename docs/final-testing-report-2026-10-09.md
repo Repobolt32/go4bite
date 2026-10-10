@@ -24,7 +24,7 @@ Scope: full pre-deploy gate (lint → unit → integration → build → full Pl
 | SEC-4 orders-page guard | **✅ DONE** | `verifyAdminSession()` at top of `src/app/admin/orders/page.tsx` (Access Denied block, same as settings/offers). |
 | SEC-5 env leakage | **✅ CLEAN** | `.env*` gitignored; no secrets in git history; `E2E_MODE`/`E2E_ALLOWED` only in gitignored `.env.e2e`; `.env.example` has `false` + warning. |
 | SEC-6 deps | **✅ MAJOR / residual lint-only** | Upgraded `next@16.3.8`, `@capacitor/android@6.2.2`, `@capacitor/core@6.2.2`, `electron@42.11.12` + `npm audit fix`. Audit: **34 → 17 total, critical 0** (was 1 crit / 18 high). Remaining 6 high = eslint tooling (`eslint-config-next` chain: braces/fast-glob/micromatch) — lint-time only, no runtime path. Lint still 0 errors. |
-| SEC-7 Electron .env bundle | **🔴 OPEN (decision)** | Do **not** distribute installer until `.env` bundling reworked; owners use browser URL. Documented in DEPLOY-CHECKLIST + audit C1. |
+| SEC-7 Electron .env bundle | **✅ FIXED (2026-10-09 follow-up)** | `extraResources .env` removed; packaged app reads owner `userData/env.json` instead. Installer built + scanned: no `.env` in `release/`. |
 | E2E Razorpay (4 fails) | **🔴 BLOCKED (user)** | Needs real Razorpay **test** keys in `.env.e2e` or a `restaurant_payment_settings` row. Cannot invent keys. |
 | E2E parallel flakes (4) | **⚠️ OPEN** | Pass with `--workers=1`. Proper fix: de-globalize `failure-path-sweep` delivery toggle / scope bell tests — not done this session. |
 
@@ -34,7 +34,7 @@ Scope: full pre-deploy gate (lint → unit → integration → build → full Pl
 2. **Razorpay test keys** into `.env.e2e` (or Admin → Settings → Payments) → re-run the 4 E2E fails.
 3. **E2E parallel strategy** — either ship with `--workers=1` / `CI=1`, or de-globalize the sweep toggle.
 4. ~~Full gate after dep upgrades~~ — **DONE**: lint 0 errors; unit 1875 PASS; build PASS; integration 88 PASS.
-5. **Electron installer rework** (SEC-7) before any desktop distribution.
+5. ~~Electron installer rework (SEC-7)~~ — **DONE (follow-up)**: no `.env` in installer.
 
 
 ---
@@ -113,7 +113,7 @@ Context: single-restaurant template, manual installs, **zero customers**. Fixes 
 | SEC-4 | `verifyAdminSession()` on `/admin/orders` | **✅ DONE** | Access Denied block matching settings/offers |
 | SEC-5 | Unset E2E/SETUP flags in prod envs | **✅ CLEAN** | gitignore + no history leaks |
 | SEC-6 | Dep upgrades (capacitor/next/electron) + audit fix | **✅ DONE** | crit 0; 34→17 vulns; residual 6 high = eslint tooling only |
-| SEC-7 | No Electron installer until `.env` rework | **🔴 OPEN** | Decision holds; owners use browser URL |
+| SEC-7 | No Electron installer until `.env` rework | **✅ FIXED (follow-up)** | Installer rebuilt; no `.env` in `release/`; owners can now be given the installer |
 
 ### Deferred to V2 (safe with current model — do not pre-build)
 
@@ -157,5 +157,5 @@ Not re-run post-merge: full E2E suite, `state-ux-repros` (not in smoke scope), `
 2. **You:** drop Razorpay test keys into `.env.e2e` or Admin → Payments → re-run 4 E2E (only path to green Razorpay specs)
 3. ~~Full unit suite after dep upgrades~~ — **DONE**: 175 files / 1875 tests PASS; `npm run build` PASS
 4. Decide E2E workers strategy (`--workers=1` vs de-globalize sweep)
-5. Electron installer `.env` rework before any desktop ship (SEC-7)
+5. ~~Electron installer `.env` rework (SEC-7)~~ — **DONE (follow-up)**: `userData/env.json` mechanism, installer scanned clean
 6. Fix `tests/cart-persistence.spec.ts:55` flake (cycle-5 add-click never stabilizes; passes in isolation) — flake-harden later

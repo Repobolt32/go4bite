@@ -12,10 +12,25 @@ const { isEnvFile, copyDirSync } = require('../../../../scripts/copy-standalone.
 describe('HUNT-016 — Electron artifact must not ship .env files', () => {
   it('package.json files + asarUnpack contain an env exclusion', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf-8')) as {
-      build: { files: string[]; asarUnpack: string[] };
+      build: { files: string[]; asarUnpack: string[]; extraResources?: unknown };
     };
     expect(pkg.build.files).toContain('!**/.env*');
     expect(pkg.build.asarUnpack).toContain('!**/.env*');
+  });
+
+  it('no extraResources copies .env into the installer (SEC-7/C1)', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf-8')) as {
+      build: { extraResources?: unknown };
+    };
+    const extra = pkg.build.extraResources;
+    if (extra !== undefined) {
+      expect(JSON.stringify(extra)).not.toMatch(/\.env\b/);
+    }
+  });
+
+  it('electron main never reads .env from the packaged resources dir (SEC-7/C1)', () => {
+    const main = fs.readFileSync(path.resolve('electron/main.js'), 'utf-8');
+    expect(main).not.toMatch(/resourcesPath[^)\n]*\.env/);
   });
 
   it('isEnvFile matches every .env* variant, nothing else', () => {
