@@ -157,3 +157,40 @@ body {
   @apply font-semibold tracking-[0.5px] transition-all active:scale-95;
   font-family: var(--font-sans);
 }
+
+/* --- OWNER POS SURFACE SYSTEM --- */
+/* Elevation: soft layered shadows replace hard borders (org todo.md texture refresh).
+   Keep .glass-card class name — E2E locators depend on it. */
+:root {
+  --shadow-elev-1: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 1px rgb(0 0 0 / 0.03);
+  --shadow-elev-2: 0 4px 12px -2px rgb(0 0 0 / 0.06), 0 2px 4px -2px rgb(0 0 0 / 0.04);
+  --shadow-elev-3: 0 12px 32px -8px rgb(0 0 0 / 0.10), 0 4px 8px -4px rgb(0 0 0 / 0.05);
+  --radius-card: 1.25rem;
+  --radius-ctl: 0.75rem;
+}
+
+.glass-card {
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-elev-2);
+  transition: box-shadow 0.2s ease-out, transform 0.2s ease-out;
+}
+
+.glass-card:hover {
+  box-shadow: var(--shadow-elev-3);
+  transform: translateY(-2px) !important;
+}
+
+/* Tap feedback for POS action buttons (consumed in Task 3) */
+.btn-press {
+  transition: transform 0.2s ease-out, background-color 0.2s ease-out, color 0.2s ease-out;
+}
+.btn-press:active {
+  transform: scale(0.98);
+}
+
+/* Jakarta display face for headings. The @theme --font-body token is inert at
+   :root (next/font variables live on <body>), so resolve the var at element level. */
+.font-heading {
+  font-family: var(--font-jakarta), sans-serif;
+}

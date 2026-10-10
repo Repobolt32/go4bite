@@ -9,6 +9,10 @@
   - [ ] `combineAndDispatch` vs `combineHeldPair` disagree on order-B status gate
   - [ ] IST offset duplicated at 12 sites instead of using the existing helper
 - [ ] **Fix `scripts/build-standalone.mjs`** — `spawnSync('npm.cmd')` fails silently on Windows; `npm run electron:build` dies at the pre-step (workaround: run `npm run build` + `node scripts/copy-standalone.js` manually)
+- [ ] **Owner POS texture-refresh debt** (from final branch review 2026-10-10, branch `owner-pos-ui-texture-refresh`):
+  - [ ] Replace `.glass-card:hover` `!important` lift (Ruling 6) with cascade-safe `translate: 0 -2px` or motion-wrapper/inner-card split + tighten `surface-tokens.test.ts` to assert whichever mechanism is chosen
+  - [ ] Fix font-variable architecture: `@theme --font-sans/--font-body/--font-display` are inert at `:root` because next/font variable classes live on `<body>` (layout.tsx:37) — either literalize the tokens to font stacks or move `${inter/fraunces/jakarta}.variable` to `<html>` (app-wide font change, needs visual review); then consolidate `.font-heading` into `font-body` and fix the 8 broken `MenuItemCard` `font-body` + `font-display` usages
+  - [ ] Merge the duplicate `:root` blocks in `globals.css`; flip `layout.tsx:36` `colorScheme:'dark'` → `'light'` (pre-existing mismatch with light-only UI)
 
 - [ ] **Electron hardware-dependent tests** (deferred 2026-10-09 — app launch verified OK)
   - [ ] Physical printer IPC (ESC/POS + KOT)
@@ -25,6 +29,7 @@
 # Owner POS — UI Texture Refresh
 
 > **Execution plan:** `docs/plans/2026-10-10-owner-pos-ui-texture-refresh-PLAN.md` (re-grounded 2026-10-10; steps 3/4 already landed via `92bcb32`, `29ad676`, `3502b3d`)
+> **Executed 2026-10-10** on branch `owner-pos-ui-texture-refresh` — all plan tasks complete, verified (guard test, lint, 1908 unit tests, build, smoke 13/15 with 2 pre-existing Razorpay-key env failures, 13/13 `.glass-card` locator E2E, live visual V11/V12).
 
 **Goal:** Make the owner POS look premium and smooth — *texture, typography, depth, motion*.
 **Not:** a color reskin. Palette, status badge colors and all logic stay exactly as they are.
@@ -41,14 +46,14 @@ generous space**, not from borders. Not claymorphism, not glassmorphism.
 
 ## Plan
 
-- [ ] 1. Define `glass-card` + elevation tokens (`.elev-1/2/3`), `.surface`, `.hairline`, `.label-caps`, `.card-hover` — `src/app/globals.css`
-- [ ] 2. Apply surface + elevation + hover to cards — `OrderCard.tsx`, `RiderPayoutsPanel.tsx`, `SettlementHistory.tsx`, `ReportsClient.tsx`
+- [x] 1. Define `glass-card` + elevation tokens (`.elev-1/2/3`), `.surface`, `.hairline`, `.label-caps`, `.card-hover` — `src/app/globals.css` (done: `.glass-card` + `--shadow-elev-1/2/3` + `--radius-card`/`--radius-ctl` + `.btn-press` + `.font-heading`, `a989f85`/`9ed7352`; surface/hairline/label-caps utilities skipped — YAGNI per plan)
+- [x] 2. Apply surface + elevation + hover to cards — `OrderCard.tsx`, `RiderPayoutsPanel.tsx`, `SettlementHistory.tsx`, `ReportsClient.tsx` (folded into Task 1 — `glass-card` already present on all 15 elements; defining the class lights them up)
 - [x] 3. Calm section headers + page title — DONE via `92bcb32` + `29ad676` (OwnerDashboardClient.tsx)
 - [x] 4. Calm badge/status/table-header type (keep colors) — DONE via `3502b3d`, `29ad676`, `92bcb32`
-- [ ] 5. Sidebar/header: tint + hairline instead of heavy borders, softer active pill — `src/app/admin/layout.tsx`
-- [ ] 6. Hover-lift + tap-scale on cards & buttons — `layout.tsx`, `OrderCard.tsx`
-- [ ] 7. Normalize radius to 3-step scale; even padding/gaps
-- [ ] 8. *(Optional)* Plus Jakarta Sans for headings (already loaded, unused) — `globals.css`
+- [x] 5. Sidebar/header: tint + hairline instead of heavy borders, softer active pill — `src/app/admin/layout.tsx` (pill + nav/logout weight done via plan Task 2 `a97f66c`; tint/hairline border swap deliberately out of plan scope — borders stay 1px hairlines)
+- [x] 6. Hover-lift + tap-scale on cards & buttons — `layout.tsx`, `OrderCard.tsx` (done: `.glass-card` hover elev-3 + -2px lift w/ `!important` to beat framer inline transform, `.btn-press` on 6 POS buttons, nav `active:scale-[0.98]`)
+- [x] 7. Normalize radius to 3-step scale; even padding/gaps (folded into Task 1 tokens `--radius-card`/`--radius-ctl`; existing `rounded-2xl`/`rounded-xl` usage consistent enough not to touch JSX)
+- [x] 8. *(Optional)* Plus Jakarta Sans for headings (already loaded, unused) — `globals.css` (done via `e22791f` + `c2ffece` — `.font-heading` element-level utility because `--font-body` is inert at `:root`)
 
 ### Tokens (`globals.css`)
 
