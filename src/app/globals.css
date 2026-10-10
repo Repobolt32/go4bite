@@ -178,7 +178,7 @@ body {
 
 .glass-card:hover {
   box-shadow: var(--shadow-elev-3);
-  transform: translateY(-2px);
+  transform: translateY(-2px) !important;
 }
 
 /* Tap feedback for POS action buttons (consumed in Task 3) */
