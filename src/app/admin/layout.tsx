@@ -410,8 +410,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link
                 key={item.name}
                 href={item.href}
-                className={`flex items-center group gap-3 px-4 py-3.5 rounded-2xl font-bold transition-all relative ${isActive
-                    ? 'bg-primary text-white shadow-xl shadow-primary/20'
+                className={`flex items-center group gap-3 px-4 py-3.5 rounded-2xl font-semibold transition-all relative active:scale-[0.98] ${isActive
+                    ? 'bg-primary text-white shadow-md shadow-primary/25'
                     : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 group'
                   }`}
               >
@@ -436,7 +436,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl font-bold text-red-500 hover:bg-red-50 transition-all border border-transparent hover:border-red-100"
+            className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl font-semibold text-red-500 hover:bg-red-50 transition-all border border-transparent hover:border-red-100"
           >
             <LogOut size={20} strokeWidth={2.5} />
             <span className="tracking-wide">Log Out</span>
