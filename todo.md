@@ -1,4 +1,22 @@
-# Owner POS — UI Texture Refresh (Todo)
+# todo.md
+
+## Backlog — do later
+
+- [ ] **Electron hardware-dependent tests** (deferred 2026-10-09 — app launch verified OK)
+  - [ ] Physical printer IPC (ESC/POS + KOT)
+  - [ ] Tray icon behavior
+  - [ ] Print Bill UI end-to-end with real printer
+  - Note: `node-thermal-printer` install bug found+fixed 2026-10-09; Electron dev launch verified.
+- [ ] **SEC-7: Electron `.env` bundling rework** — remove `extraResources` `.env` from installer before any desktop distribution (owners use browser URL until then)
+- [ ] **Commit pending session changes**: E2E flake fixes (playwright.config, 2 cod specs, cart-persistence) + package-lock.json
+- [ ] **Resolve pre-existing `supabase/` → `tests/supabase/` move** (uncommitted; AGENTS.md says `supabase/migrations/` is canonical)
+- [ ] Full parallel E2E suite run (`npx playwright test`, ~20 min) at next pre-deploy
+
+---
+
+# Owner POS — UI Texture Refresh
+
+> **Execution plan:** `docs/plans/2026-10-10-owner-pos-ui-texture-refresh-PLAN.md` (re-grounded 2026-10-10; steps 3/4 already landed via `92bcb32`, `29ad676`, `3502b3d`)
 
 **Goal:** Make the owner POS look premium and smooth — *texture, typography, depth, motion*.
 **Not:** a color reskin. Palette, status badge colors and all logic stay exactly as they are.
@@ -6,67 +24,33 @@
 Reference vibe: soft minimalism / elevated flat. Depth comes from **surface tint + soft shadow +
 generous space**, not from borders. Not claymorphism, not glassmorphism.
 
----
+## Root causes
 
-## Key findings (root causes)
+1. **`.glass-card` used 43× but never defined** (no CSS rule; Tailwind v4 CSS-first, no config) → cards render with no surface. **Fix:** define it once. ⚠️ Keep the class name — E2E locators depend on it (`batch-posthoc-merge`, `search-offline-fixes`, `w2-w5-manual-verification` specs).
+2. **Type shouting** — 84 matches of `font-black`/`uppercase`/`tracking-widest` in `src/components/owner`. **Fix:** hierarchy from size + color; 2–3 weights (400/500/600); tiny caps only for meta-labels.
+3. **Border overload** — `border-slate-100` everywhere flattens UI. **Fix:** tint + 3-tier elevation, one hairline where structurally needed.
+4. **Motion functional, not smooth** — mostly `transition-colors`. **Fix:** ~200ms ease-out hover-lift + `active:scale`.
 
-### 1. `.glass-card` is used but never defined — biggest win
-- Referenced **43 times** (`OrderCard`, `RiderPayoutsPanel`, `SettlementHistory`, `ReportsClient`,
-  plus E2E locators) but **no CSS rule exists** anywhere — `globals.css` has no `.glass-card`,
-  and there is no `tailwind.config` (Tailwind v4, CSS-first).
-- Result: order cards and panels render with **no background, no border, no radius, no shadow** —
-  content sits directly on the `#F8F9FA` canvas with zero containment.
-- This is exactly the reported symptom: *"clear distinction of bg {white} highlighted bg of cards"*
-  is missing. Cards don't stand out because they have no surface at all.
-- **Fix:** define `.glass-card` once. Gives every card a surface instantly, ~1 edit.
-- ⚠️ **Keep the class name `glass-card`** — E2E tests locate it as a selector
-  (`batch-posthoc-merge.spec.ts`, `search-offline-fixes.spec.ts`, `w2-w5-manual-verification.spec.ts`).
+## Plan
 
-### 2. Type is shouting everywhere
-- **84 matches** of `font-black` / `uppercase` / `tracking-widest` / `tracking-[0.2em]` across
-  `src/components/owner` alone. Section headers, badges, table headers, buttons all use
-  heavy-black + wide-tracked caps at 9–11px → visually noisy and "rough".
-- **Fix:** hierarchy from **size + color**, not weight. Use 2–3 weights (400/500/600). Reserve
-  tiny all-caps tracking for meta-labels only, at lighter weight.
+- [ ] 1. Define `glass-card` + elevation tokens (`.elev-1/2/3`), `.surface`, `.hairline`, `.label-caps`, `.card-hover` — `src/app/globals.css`
+- [ ] 2. Apply surface + elevation + hover to cards — `OrderCard.tsx`, `RiderPayoutsPanel.tsx`, `SettlementHistory.tsx`, `ReportsClient.tsx`
+- [x] 3. Calm section headers + page title — DONE via `92bcb32` + `29ad676` (OwnerDashboardClient.tsx)
+- [x] 4. Calm badge/status/table-header type (keep colors) — DONE via `3502b3d`, `29ad676`, `92bcb32`
+- [ ] 5. Sidebar/header: tint + hairline instead of heavy borders, softer active pill — `src/app/admin/layout.tsx`
+- [ ] 6. Hover-lift + tap-scale on cards & buttons — `layout.tsx`, `OrderCard.tsx`
+- [ ] 7. Normalize radius to 3-step scale; even padding/gaps
+- [ ] 8. *(Optional)* Plus Jakarta Sans for headings (already loaded, unused) — `globals.css`
 
-### 3. Border overload
-- `border-slate-100` on sidebar, header, badges, chips, table rows, panels. Hard lines everywhere
-  flatten the UI and fight the white cards.
-- **Fix:** lean on tint + a 2–3 tier **elevation** (soft shadow) system. Keep one very light
-  *hairline* only where a boundary is structurally needed.
-
-### 4. Motion is functional, not smooth
-- Interactions are mostly `transition-colors` only; no hover lift, no tap feedback.
-- **Fix:** subtle `micro-interactions` — ease-out ~200ms hover-lift + `active:scale` on cards/buttons.
-
----
-
-## Proposed changes
-
-| # | Change | Files | Effort |
-|---|--------|-------|--------|
-| 1 | **Define `glass-card`** + elevation tokens (`.elev-1/2/3`), `.surface`, `.hairline`, `.label-caps`, `.card-hover` | `src/app/globals.css` | Low |
-| 2 | Apply surface + elevation + hover to cards | `OrderCard.tsx`, `RiderPayoutsPanel.tsx`, `SettlementHistory.tsx`, `ReportsClient.tsx` | Low |
-| 3 | Calm section headers + page title (drop `font-black uppercase tracking-[0.2em]`) | `OwnerDashboardClient.tsx` | Low |
-| 4 | Calm badge/status/table-header type (lighter weight, keep colors) | `OrderCard.tsx`, `PrepTimer.tsx`, `RiderPanel.tsx`, `RiderPayoutsPanel.tsx` | Low |
-| 5 | Sidebar/header: drop heavy borders for tint + hairline, softer active pill, calmer nav type | `src/app/admin/layout.tsx` | Med |
-| 6 | Smooth interactions: hover-lift + tap-scale on cards & buttons, spring on layout | `layout.tsx`, `OrderCard.tsx` | Low |
-| 7 | Normalize radius to a 3-step scale; even out padding/gaps | `globals.css` + touched files | Low |
-| 8 | *(Optional)* Use Plus Jakarta Sans for headings — it's already loaded but unused | `globals.css` | Low |
-
-### Design tokens to add (`globals.css`)
+### Tokens (`globals.css`)
 
 ```css
-/* Elevation — soft, layered, low-opacity (replaces hard borders) */
 --shadow-elev-1: 0 1px 2px rgb(0 0 0 / .04), 0 1px 1px rgb(0 0 0 / .03);
 --shadow-elev-2: 0 4px 12px -2px rgb(0 0 0 / .06), 0 2px 4px -2px rgb(0 0 0 / .04);
 --shadow-elev-3: 0 12px 32px -8px rgb(0 0 0 / .10), 0 4px 8px -4px rgb(0 0 0 / .05);
+--radius-card: 1.25rem;
+--radius-ctl:  0.75rem;
 
---radius-card: 1.25rem;   /* cards */
---radius-ctl:  0.75rem;   /* buttons, inputs */
-```
-
-```css
 .glass-card {
   background: #fff;
   border-radius: var(--radius-card);
@@ -76,18 +60,16 @@ generous space**, not from borders. Not claymorphism, not glassmorphism.
 .glass-card:hover { box-shadow: var(--shadow-elev-3); transform: translateY(-2px); }
 ```
 
----
-
 ## Won't touch
-- Any color values (primary rose, status badge colors, accents).
-- Logic, data flow, server actions, polling, tests' expected DOM.
-- `.glass-card` class name (E2E selectors depend on it).
 
----
+- Color values (primary rose, status badges, accents)
+- Logic, data flow, server actions, polling, tests' expected DOM
+- `.glass-card` class name (E2E selectors depend on it)
 
 ## Verification
-- **Tier 1:** `npm run lint` + `npx vitest run <touched tests>`
-- **Tier 2:** `npm run build`
-- **Tier 3 (before commit):** `npm run lint && npm run test && npm run build`
-- E2E: `npm run test:e2e:smoke` — must stay green (`.glass-card` locators).
-- Visual check against the reference screenshots.
+
+- Tier 1: `npm run lint` + `npx vitest run <touched tests>`
+- Tier 2: `npm run build`
+- Tier 3 (before commit): `npm run lint && npm run test && npm run build`
+- E2E: `npm run test:e2e:smoke` must stay green (`.glass-card` locators)
+- Visual check against reference screenshots
