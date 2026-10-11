@@ -13,6 +13,7 @@ import {
 } from '@/lib/pricing';
 import {
   estimateOwnerSaving,
+  estimateRoadRoute,
   findLostBatchPairs,
   isDelayBatchable,
   prepRemainingMinutes,
@@ -116,17 +117,17 @@ export async function acceptOrder(orderId: string) {
   const now = new Date();
   const prepDeadline = new Date(now.getTime() + prepTimeMinutes * 60 * 1000);
 
-  // Calculate distance/ETA for riders
+  // Calculate distance/ETA for riders — BUG-060: stored fields first, never a
+  // Google call on the accept click. Missing data falls back to the pure
+  // haversine road estimate (advisory); dispatch/checkout still write
+  // authoritative Google values later.
   let distanceKm: number | null = order.distance_km;
   let durationSeconds: number | null = order.duration_seconds;
 
   if ((distanceKm === null || durationSeconds === null) && order.lat != null && order.lng != null) {
-    const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
-    const routeData = await getGoogleMapsRouteData(restoLat, restoLng, order.lat, order.lng);
-    if (routeData) {
-      distanceKm = routeData.distanceKm;
-      durationSeconds = routeData.durationSeconds;
-    }
+    const est = estimateRoadRoute(getRestoCoordinates(), { lat: order.lat, lng: order.lng });
+    if (distanceKm === null) distanceKm = est.distanceKm;
+    if (durationSeconds === null) durationSeconds = est.durationSeconds;
   }
 
   // BUG-031: never accept blind — without a distance the rider payout and
