@@ -69,7 +69,7 @@ export default function RiderLoginPage() {
         animate={{ opacity: 1, y: 0 }}
         className="bg-[#252525] border border-[#363636] rounded-2xl w-full max-w-md p-8 relative overflow-hidden"
       >
-        <h1 className="text-3xl font-bold text-white mb-2 tracking-tight">Rider Access</h1>
+        <h1 className="font-heading text-3xl font-bold text-white mb-2 tracking-tight">Rider Access</h1>
         <p className="text-[#9C9C9C] text-sm mb-8 font-normal">Log in to your dashboard to start deliveries.</p>
 
         {error && (

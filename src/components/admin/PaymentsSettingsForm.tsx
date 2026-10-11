@@ -123,7 +123,7 @@ export default function PaymentsSettingsForm() {
     >
       <div className="flex items-center gap-2">
         <KeyRound size={18} className="text-slate-400" />
-        <h2 className="text-xl font-black tracking-tight text-slate-900">Payment settings</h2>
+        <h2 className="font-heading text-xl font-bold tracking-tight text-slate-900">Payment settings</h2>
       </div>
       <p className="text-sm text-slate-500">
         Paste your own Razorpay API keys so customers can pay online. Get them from{' '}

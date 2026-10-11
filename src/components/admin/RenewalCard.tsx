@@ -10,7 +10,7 @@ export default function RenewalCard({ upiId, platformWhatsApp }: { upiId: string
 
   return (
     <div className="bg-white/[0.03] backdrop-blur-2xl border border-white/10 p-8 rounded-[2.5rem] shadow-2xl space-y-6 text-center">
-      <h2 className="text-2xl font-black text-white">Trial ended</h2>
+      <h2 className="font-heading text-2xl font-bold text-white">Trial ended</h2>
       <p className="text-gray-400 text-sm">
         Your subscription has expired. Pay <span className="text-white font-bold">₹999</span> to
         continue taking orders — everything resumes automatically after payment.

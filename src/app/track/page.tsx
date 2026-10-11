@@ -20,7 +20,7 @@ export default async function TrackPage() {
             <ShoppingBag className="text-primary" size={32} />
           </div>
 
-          <h1 className="text-2xl font-black text-gray-900 mb-2">No orders to track yet</h1>
+          <h1 className="font-heading text-2xl font-bold text-gray-900 mb-2">No orders to track yet</h1>
           <p className="text-gray-500 font-medium mb-8">
             When you place an order, you can follow its live status and delivery updates right here.
           </p>

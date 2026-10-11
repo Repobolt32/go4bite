@@ -218,7 +218,7 @@ export default function OrderBroadcast({
               <Bell size={40} className="text-white" />
             </div>
 
-            <h2 className="text-2xl font-bold text-white mb-2">New Delivery!</h2>
+            <h2 className="font-heading text-2xl font-bold text-white mb-2">New Delivery!</h2>
             <p className="text-white text-base font-bold mb-1">{broadcastOrder.customer_name}</p>
             <p className="text-[#9C9C9C] text-xs font-medium tracking-wide mb-2">
               Distance: {broadcastOrder.distance_km ?? '?'} km

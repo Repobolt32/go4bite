@@ -27,7 +27,7 @@ function SuccessContent() {
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.2 }}
       >
-        <h1 className="text-3xl font-black text-gray-900 mb-2">Order Placed!</h1>
+        <h1 className="font-heading text-3xl font-bold text-gray-900 mb-2">Order Placed!</h1>
         <p className="text-gray-500 font-medium mb-12 max-w-sm mx-auto">
           Thank you for your order. Your delicious meal is now being prepared. We&apos;ll update you soon!
         </p>

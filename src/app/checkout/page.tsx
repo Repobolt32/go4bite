@@ -40,7 +40,7 @@ export default function CheckoutPage() {
             <ArrowLeft size={24} />
           </Link>
           <div>
-            <h1 className="text-2xl font-black text-gray-900">Checkout</h1>
+            <h1 className="font-heading text-2xl font-bold text-gray-900">Checkout</h1>
             <p className="text-xs font-bold text-primary uppercase tracking-widest">Order Details</p>
           </div>
         </div>

@@ -144,7 +144,7 @@ export default function RestaurantInfoForm() {
       onSubmit={handleSubmit}
       className="max-w-3xl space-y-4 bg-white p-6 rounded-2xl border border-slate-200"
     >
-      <h2 className="text-xl font-black tracking-tight text-slate-900">Basic information</h2>
+      <h2 className="font-heading text-xl font-bold tracking-tight text-slate-900">Basic information</h2>
       <p className="text-sm text-slate-500">
         This information is kept for the owner&apos;s records only and is not used anywhere else in
         the app.

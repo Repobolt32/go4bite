@@ -64,7 +64,7 @@ export default function AdminLoginPage() {
           >
             <Pizza className="text-primary" size={40} strokeWidth={1.5} />
           </motion.div>
-          <h1 className="text-4xl font-black text-white tracking-tighter mb-2">
+          <h1 className="font-heading text-4xl font-bold text-white tracking-tighter mb-2">
             Resto<span className="text-primary italic">Admin</span>
           </h1>
           <p className="text-gray-500 font-medium tracking-wide">Enter the secret key to access the terminal.</p>

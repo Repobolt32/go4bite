@@ -217,7 +217,7 @@ export default function OfferManager({ initialOffers }: { initialOffers: Offer[]
       <div className="flex flex-col gap-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white p-5 md:p-8 rounded-3xl border border-slate-100 shadow-sm relative overflow-hidden group">
           <div className="relative z-10">
-            <h1 className="text-2xl font-black text-slate-900 mb-1 uppercase tracking-tight">Offers &amp; Promotions</h1>
+            <h1 className="font-heading text-2xl font-bold text-slate-900 mb-1 uppercase tracking-tight">Offers &amp; Promotions</h1>
             <p className="text-slate-500 font-medium tracking-wide text-sm md:text-base">Manage discounts and free delivery offers</p>
           </div>
           <button
@@ -389,7 +389,7 @@ export default function OfferManager({ initialOffers }: { initialOffers: Offer[]
               <div className="p-8">
                 <div className="flex items-center justify-between mb-8">
                   <div>
-                    <h2 className="text-2xl font-black text-slate-900">
+                    <h2 className="font-heading text-2xl font-bold text-slate-900">
                       {modalMode === 'add' ? 'Create Offer' : 'Edit Offer'}
                     </h2>
                     <p className="text-slate-500 text-sm">Configure your promotion</p>

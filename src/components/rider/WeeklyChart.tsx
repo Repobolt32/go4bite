@@ -38,7 +38,7 @@ export default function WeeklyChart({ data }: WeeklyChartProps) {
 
   return (
     <div className="bg-[#252525] border border-[#363636] rounded-2xl p-5 mb-6">
-      <h3 className="text-sm font-semibold text-[#9C9C9C] normal-case tracking-wide mb-4">
+      <h3 className="font-heading text-sm font-bold text-[#9C9C9C] normal-case tracking-wide mb-4">
         📊 This Week
       </h3>
 

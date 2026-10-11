@@ -357,7 +357,7 @@ export default function RiderManagementClient({ initialRiders }: RiderManagement
               <div className="p-8">
                 <div className="flex items-center justify-between mb-6">
                   <div>
-                    <h2 className="text-2xl font-black text-slate-900">Add New Rider</h2>
+                    <h2 className="font-heading text-2xl font-bold text-slate-900">Add New Rider</h2>
                     <p className="text-slate-500 text-xs mt-0.5">Register a new rider profile</p>
                   </div>
                   <button
@@ -484,7 +484,7 @@ export default function RiderManagementClient({ initialRiders }: RiderManagement
               <div className="p-8">
                 <div className="flex items-center justify-between mb-6">
                   <div>
-                    <h2 className="text-2xl font-black text-slate-900">Reset Password</h2>
+                    <h2 className="font-heading text-2xl font-bold text-slate-900">Reset Password</h2>
                     <p className="text-slate-500 text-xs mt-0.5">Reset password for {selectedRider.name}</p>
                   </div>
                   <button

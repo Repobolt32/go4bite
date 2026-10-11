@@ -64,7 +64,7 @@ export default function HistoryView({ orders, loading }: HistoryViewProps) {
       {/* Title & Count */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-lg font-bold text-white tracking-wide">Last 24 Hours</h2>
+          <h2 className="font-heading text-lg font-bold text-white tracking-wide">Last 24 Hours</h2>
           <p className="text-xs text-[#9C9C9C] font-medium tracking-wide mt-0.5">
             Your recent completed deliveries
           </p>

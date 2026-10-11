@@ -102,7 +102,7 @@ export default function EarningsView({
       {!loading && (
         <div className="bg-[#252525] border border-[#363636] rounded-2xl overflow-hidden">
           <div className="px-5 py-3 border-b border-[#363636]">
-            <h3 className="text-sm font-semibold text-[#9C9C9C] normal-case tracking-wide">
+            <h3 className="font-heading text-sm font-bold text-[#9C9C9C] normal-case tracking-wide">
               Daily Breakdown
             </h3>
           </div>

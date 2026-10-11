@@ -86,7 +86,7 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
     <div className="space-y-6 pb-24">
       {/* Title Header */}
       <div>
-        <h1 className="text-3xl font-black tracking-tight text-slate-900 flex items-center gap-3">
+        <h1 className="font-heading text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-3">
           <AlertTriangle className="text-primary" size={32} /> Cancelled Orders
         </h1>
         <p className="text-slate-500 font-medium tracking-wide">

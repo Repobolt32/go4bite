@@ -33,8 +33,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" style={{ colorScheme: 'dark' }} suppressHydrationWarning>
-      <body className={`${inter.variable} ${fraunces.variable} ${jakarta.variable} font-sans antialiased`}>
+    <html lang="en" className={`${inter.variable} ${fraunces.variable} ${jakarta.variable}`} style={{ colorScheme: 'dark' }} suppressHydrationWarning>
+      <body className="font-sans antialiased">
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

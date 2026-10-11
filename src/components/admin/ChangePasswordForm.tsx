@@ -43,7 +43,7 @@ export default function ChangePasswordForm() {
 
   return (
     <form onSubmit={handleSubmit} className="max-w-lg space-y-4 bg-white p-6 rounded-2xl border border-slate-200">
-      <h2 className="text-xl font-black tracking-tight text-slate-900">Change password</h2>
+      <h2 className="font-heading text-xl font-bold tracking-tight text-slate-900">Change password</h2>
       <p className="text-sm text-slate-500">
         Applies to the owner login. Already-open sessions stay valid until they expire.
       </p>
