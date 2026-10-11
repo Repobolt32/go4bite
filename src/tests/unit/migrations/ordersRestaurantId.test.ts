@@ -41,7 +41,7 @@ describe('20260930000000_orders_restaurant_id', () => {
 
   it('is restaurant-neutral: no baked IDs, names, coordinates (VC-4a)', () => {
     expect(sql).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-    expect(sql).not.toMatch(/Gaya|goodrest|919876543210|98765 43210/);
+    expect(sql).not.toMatch(/Gaya|go4bite|919876543210|98765 43210/);
     expect(sql).not.toMatch(/\d{1,3}\.\d{3,}\s*,\s*\d{1,3}\.\d{3,}/);
   });
 });

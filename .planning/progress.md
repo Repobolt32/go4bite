@@ -1,4 +1,4 @@
-# Goodrest — Progress
+# Go4bite — Progress
 
 **Last updated:** 2026-07-30
 **Stack:** Next.js 16 + React 19 + TypeScript + Supabase (Postgres + Auth + RLS) + Tailwind v4 + Razorpay + Electron/Capacitor

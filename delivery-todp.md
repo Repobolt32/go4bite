@@ -1,4 +1,4 @@
-# Ship checklist — goodrest-claude → reusable template for 10–15 restaurants
+# Ship checklist — go4bite → reusable template for 10–15 restaurants
 
 Goal: take the current code (built for one restaurant) and make it a template you can copy for every new restaurant, with their name, their money, and an on/off switch you control.
 
@@ -9,15 +9,15 @@ Goal: take the current code (built for one restaurant) and make it a template yo
 Right now the restaurant's name and city are written directly in the code. Every new restaurant would need manual edits in many files. Fix: put all of it in one settings file, and make every page read from it.
 
 - [ ] Create one settings file (for example `config/restaurant.ts`) that holds: restaurant name, tagline, phone, location, logo, delivery fees. Read everything from environment variables with sensible defaults.
-- [ ] `src/app/layout.tsx:11-13` — page title and description say "Goodrest / Gayaji / 70+ years". Make them come from the settings file.
+- [ ] `src/app/layout.tsx:11-13` — page title and description say "Go4bite / Gayaji / 70+ years". Make them come from the settings file.
 - [ ] `src/components/Hero.tsx:70` — "Serving Gaya for 70+ Years". Make it come from the settings file.
 - [ ] `src/components/Header.tsx:15-16` — logo text "Good/rest". Make it come from the settings file.
-- [ ] `src/components/CheckoutForm.tsx:386`, `src/components/OrderTracker.tsx:732` — stray "Goodrest" text. Same fix.
+- [ ] `src/components/CheckoutForm.tsx:386`, `src/components/OrderTracker.tsx:732` — stray "Go4bite" text. Same fix.
 - [ ] `electron/main.js:45,49,102,112` — window title and website address are fixed. Make the address and title come from settings.
-- [ ] `capacitor.config.json` — app id `com.goodrest.rider` and website address are fixed. Make them per-restaurant.
+- [ ] `capacitor.config.json` — app id `com.go4bite.rider` and website address are fixed. Make them per-restaurant.
 - [ ] `next.config.ts:8-17,101-107` — old website address, home-network addresses, and tunnel addresses are baked in. Clean them; keep only what each restaurant needs.
 - [ ] `public/hero-*.png` (11 images) — photos of one restaurant. Replace per restaurant.
-- [ ] `android/app/src/main/res/values/strings.xml` — app name says "Goodrest Rider". Rename per restaurant.
+- [ ] `android/app/src/main/res/values/strings.xml` — app name says "Go4bite Rider". Rename per restaurant.
 - [ ] After all above: run `npm run lint && npm run build && npm run test`. All must pass.
 
 ## 2. On/off switch per restaurant (you control who is active)
@@ -51,7 +51,7 @@ Cash on delivery already works (confirmed: `CheckoutForm.tsx:472`, orders go str
 - [ ] Delete from the repo: `password.md`, `issue.md`, `BUG-KILL-REPORT.md`, `security-*.md`, all `*-log.txt` / `*-out.txt` / `*-err.txt` files, `scripts/test_password.js`.
 - [ ] Move `app-debug.apk`, `app-debug-apk/`, `app-debug-apk-latest/` out of the repo (they are big and per-phone, not per-restaurant).
 - [ ] `.env.example` — add the missing keys: `SUPABASE_ACCESS_TOKEN`, `CONTEXT7_API_KEY`, `TAVILY_API_KEY`.
-- [ ] Docs mention the old website address (`goodrest-claude.vercel.app`) and home-network addresses — update them when each restaurant gets its own address.
+- [ ] Docs mention the old website address (`go4bite.vercel.app`) and home-network addresses — update them when each restaurant gets its own address.
 
 ## 6. Already done — do not touch
 

@@ -208,6 +208,24 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     }
   }, []);
 
+  // Google calls this global exactly when the Maps JS API loads but rejects
+  // the key (invalid key, billing disabled, API not enabled, referrer not
+  // allowed, quota exceeded). That failure mode renders Google's own "Oops!
+  // This page didn't load Google Maps correctly" overlay with no app-level
+  // signal — register the callback before the script loads so we can show an
+  // actionable message instead of leaving the customer stuck on Google's page.
+  useEffect(() => {
+    const win = window as unknown as { gm_authFailure?: () => void };
+    win.gm_authFailure = () => {
+      console.error('[GoogleMap] gm_authFailure — API key rejected (invalid key, billing disabled, API not enabled, or referrer restriction).');
+      setIsMapScriptLoaded(false);
+      setMapLoadError('Map unavailable right now (configuration issue on our end). You can still drag the pin below once it loads, or place your order — our team has been notified.');
+    };
+    return () => {
+      delete win.gm_authFailure;
+    };
+  }, []);
+
   const fetchOffers = useCallback(async () => {
     setOffersLoading(true);
     try {

@@ -1,4 +1,4 @@
-# Goodrest Owner Dashboard — UI Design System Report
+# Go4bite Owner Dashboard — UI Design System Report
 
 > Extracted from `src/app/admin/` and `src/components/owner/`
 

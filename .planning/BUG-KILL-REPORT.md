@@ -1,4 +1,4 @@
-# BUG-KILL Session Report — Goodrest Platform
+# BUG-KILL Session Report — Go4bite Platform
 
 **Date:** 2026-06-02
 **Baseline:** 408 tests passing (35 test files)

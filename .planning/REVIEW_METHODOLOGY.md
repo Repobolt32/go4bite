@@ -1,4 +1,4 @@
-# Goodrest — Project Review Methodology Report
+# Go4bite — Project Review Methodology Report
 
 > How to systematically find bugs, unexpected behaviors, and issues in an existing codebase.
 

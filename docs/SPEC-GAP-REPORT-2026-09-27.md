@@ -76,7 +76,7 @@ Rough effort: **3–4 days** (license payload + metering action + catalog + owne
 | `08566eb` payment/cron wiring (6) | 5 | 1 | 0 |
 
 Done:
-- `config/restaurant.ts:6` env-driven identity, consumed by `layout.tsx:5,13`, `Header.tsx:6,16`, `Hero.tsx:6,68,78`, `CheckoutForm.tsx:14`, `OrderTracker.tsx:8` — 0 `Goodrest` hits in `src/`
+- `config/restaurant.ts:6` env-driven identity, consumed by `layout.tsx:5,13`, `Header.tsx:6,16`, `Hero.tsx:6,68,78`, `CheckoutForm.tsx:14`, `OrderTracker.tsx:8` — 0 `Go4bite` hits in `src/`
 - `capacitor.config.ts:4-8` and `electron/main.js:47,51,104,233` fully env-driven
 - License on/off: `authActions.ts:58` blocks admin during `grace/locked`, `orderActions.ts:122` blocks only `locked`, 3-day grace, fail-open `license.ts:50,58` + 6h cache
 - Test-mode safety: `src/proxy.ts:23,27` E2E triple-gate, `supabaseAdmin.ts:6` `requireEnv()` crash (no placeholder)
@@ -92,7 +92,7 @@ Remaining PARTIALs (polish, not blockers):
 3. `next.config.ts:45` dev LAN IPs remain (gated behind `!isProd` at `:94` — intentional, comment present)
 4. Test-suite city/coord literals: ~6 files use `Gaya` + `24.79/85.01` fixtures — trivial rename
 5. `reconcile-payments` cron 500s on COD-only clones (no Razorpay keys) — needs graceful skip guard
-6. `TEMPLATE-DRIFT` coverage narrow (only 2 vectors gated) — worth adding a gate scanning for `919876543210`, `Gaya`, `goodrest`
+6. `TEMPLATE-DRIFT` coverage narrow (only 2 vectors gated) — worth adding a gate scanning for `919876543210`, `Gaya`, `go4bite`
 7. No menu seed for fresh clones (0 categories on new DB; E2E self-seeds but operator flow doesn't) — needs `supabase/seed.sql` or doc step
 8. Per-clone renames (`strings.xml`, `package.json` appId) manual with no verification script
 9. License doc ambiguity: `clone-config.sql:21` inserts license row in clone DB, but `license.ts:38-41` reads central DB — docs should clarify

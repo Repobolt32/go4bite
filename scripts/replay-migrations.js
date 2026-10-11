@@ -87,7 +87,7 @@ async function replay({ dir, client }) {
 async function main() {
   const dir = path.resolve(process.argv[2] || 'supabase/migrations');
   const { default: EmbeddedPostgres } = await import('embedded-postgres');
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'goodrest-replay-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'go4bite-replay-'));
   const port = 55481 + Math.floor(Math.random() * 1000);
   const pg = new EmbeddedPostgres({ databaseDir: dataDir, port, user: 'postgres', password: 'postgres', persistent: false, initdbFlags: ['--encoding=UTF8'] });
   await pg.initialise();

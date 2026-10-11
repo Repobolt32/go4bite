@@ -1,7 +1,7 @@
 # Code Audit — Invisible Defects (assumption bugs that pass lint and tests)
 ## ADAPTED FOR go4bite / RestoLoop template
 
-> Ported from `E:\desktop\goodrest-claude\invisible-path.md` (sibling clone).
+> Ported from `E:\desktop\go4bite\go4bite-code\invisible-path.md` (sibling clone).
 > Counts and Known Leads below were re-verified against THIS repo on 2026-10-09;
 > where the source doc disagreed with reality, reality wins. Findings from this
 > run go to `docs/invisible-path-report.md`.

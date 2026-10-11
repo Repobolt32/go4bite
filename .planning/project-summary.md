@@ -1,8 +1,8 @@
-# Goodrest — Comprehensive Project Summary
+# Go4bite — Comprehensive Project Summary
 
 ## 1. PROJECT OVERVIEW
 
-**Goodrest** is a full-stack restaurant ordering and delivery platform built for a real restaurant in Gaya (Gayaji, India) that has served the city for 70+ years. The platform supports three distinct user personas:
+**Go4bite** is a full-stack restaurant ordering and delivery platform built for a real restaurant in Gaya (Gayaji, India) that has served the city for 70+ years. The platform supports three distinct user personas:
 
 - **Customers** — Browse menu, add items to cart, place orders with online payment (Razorpay) or Cash on Delivery, track orders in real-time with live rider location on a map
 - **Restaurant Owner/Admin** — Full dashboard for order lifecycle management (accept > prepare > mark ready > dispatch), menu management, rider management, reporting/analytics, offer/promotion creation, settlement payouts, and a native Electron desktop app with audio/visual new-order alerts (bell system)
@@ -78,7 +78,7 @@
 ### Deployment
 | Platform | Details |
 |----------|---------|
-| **Vercel** | Primary hosting (`goodrest-claude.vercel.app`) |
+| **Vercel** | Primary hosting (`go4bite.vercel.app`) |
 | **Supabase** | Managed PostgreSQL + storage |
 | **Electron** | Desktop app via electron-builder (NSIS) |
 
@@ -89,7 +89,7 @@
 ### Directory Structure & Purpose
 
 ```
-goodrest-claude/
+go4bite/
 ├── src/
 │   ├── app/                        # Next.js App Router (pages + API routes)
 │   │   ├── actions/                # 13 Server Actions (source of truth for all business logic)
@@ -349,7 +349,7 @@ goodrest-claude/
 - **Google Maps JavaScript API**: Embedded map on rider dashboard and customer tracking page
 
 ### Capacitor (Mobile)
-- **App ID**: `com.goodrest.rider` (rider mobile app)
+- **App ID**: `com.go4bite.rider` (rider mobile app)
 - **Server URL**: Points to Vercel deployment
 - **Plugins**: Custom `LocationSync` native plugin for Android foreground GPS service
 
@@ -403,13 +403,13 @@ goodrest-claude/
 ## 10. DEPLOYMENT
 
 ### Web Deployment
-- **Platform**: Vercel (confirmed via `next.config.ts` allowed origins referencing `goodrest-claude.vercel.app`)
+- **Platform**: Vercel (confirmed via `next.config.ts` allowed origins referencing `go4bite.vercel.app`)
 - **Serverless**: Next.js 16 on Vercel Serverless Functions
 - **Environment Variables**: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, JWT_SECRET, GOOGLE_MAPS_API_KEY, NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, ADMIN_PASSWORD, NEXT_PUBLIC_RESTO_LAT, NEXT_PUBLIC_RESTO_LNG
 
 ### Desktop Deployment
 - **Electron**: Windows NSIS installer (`electron-builder --win`)
-- **App ID**: `com.goodrest.dashboard`
+- **App ID**: `com.go4bite.dashboard`
 - **One-click install**: Disabled (allows custom directory)
 - **Assets**: Icons via `scripts/generate-icons.js`
 

@@ -1,4 +1,4 @@
-# Fix Report — Goodrest E2E + Admin Bell
+# Fix Report — Go4bite E2E + Admin Bell
 
 **2026-06-23** | All issues resolved
 

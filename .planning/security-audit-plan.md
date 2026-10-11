@@ -1,4 +1,4 @@
-# Deep-Dive Security Audit Plan — Goodrest MVP
+# Deep-Dive Security Audit Plan — Go4bite MVP
 
 > **Scope:** Full-stack security review of the food ordering platform (Next.js + Supabase + Razorpay)  
 > **Goal:** Identify critical-to-high vulnerabilities before launch. "Secure enough" for MVP handling real money.  

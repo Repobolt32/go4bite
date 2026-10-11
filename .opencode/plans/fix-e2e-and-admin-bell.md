@@ -1,4 +1,4 @@
-# Fix Plan: Goodrest E2E + Admin Bell
+# Fix Plan: Go4bite E2E + Admin Bell
 
 ## Phase 1 — Fix E2E Password Mismatch (P0)
 

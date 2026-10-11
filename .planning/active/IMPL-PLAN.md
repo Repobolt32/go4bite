@@ -670,7 +670,7 @@ export default function SettlementHistory() {
 import SettlementHistory from '@/components/owner/SettlementHistory';
 
 export const metadata = {
-  title: 'Settlements | Goodrest Admin',
+  title: 'Settlements | Go4bite Admin',
 };
 
 export const dynamic = 'force-dynamic';

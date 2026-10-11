@@ -14,7 +14,7 @@ Rider location stops updating when the Capacitor Android app goes to background 
 
 **What was happening:** When the native plugin path failed (line 144-153), the code set `geoError` and died. No web fallback was attempted. If `window.Capacitor` was absent (Vercel-loaded page), the web path ran but had no visibility recovery — once paused in background, `watchPosition` callbacks never resumed.
 
-**Verified on live:** `window.Capacitor` is `undefined` when loading `https://goodrest-claude.vercel.app/rider/login` in a browser. In the Capacitor APK WebView it should be injected, but if it's not (or native fails), tracking dies.
+**Verified on live:** `window.Capacitor` is `undefined` when loading `https://go4bite.vercel.app/rider/login` in a browser. In the Capacitor APK WebView it should be injected, but if it's not (or native fails), tracking dies.
 
 ## What Was Fixed
 
@@ -76,7 +76,7 @@ Only pre-existing warnings (12). No new warnings from `useBackgroundLocation.ts`
 1. Build APK with `npx cap sync && npx cap open android`
 2. Install on device
 3. Login as rider, go online
-4. **Check for persistent notification** "Goodrest Rider — Tracking your delivery location"
+4. **Check for persistent notification** "Go4bite Rider — Tracking your delivery location"
    - If notification appears → native plugin is working
    - If no notification → native plugin not activating, web fallback is running
 5. Open Google Maps via Navigate button

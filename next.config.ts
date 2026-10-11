@@ -45,6 +45,18 @@ const nextConfig: NextConfig = {
       'public/**',
       'playwright-report/**',
       'test-results/**',
+      // Build/output + non-runtime trees that a dynamic readFileSync path
+      // makes the tracer pull into the bundle. `release/**` is electron-builder's
+      // own output; including it recursively bloats the standalone bundle
+      // (2.8GB) and the resulting NSIS installer. `config/**` is deliberately
+      // NOT excluded — it is imported at runtime (config/restaurant).
+      'release/**',
+      'out/**',
+      'onboarding/**',
+      'artifacts/**',
+      'ref/**',
+      '*.log',
+      '*.txt',
     ],
   },
   experimental: {

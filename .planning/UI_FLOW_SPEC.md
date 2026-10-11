@@ -1,4 +1,4 @@
-# Goodrest UI Flow Specification
+# Go4bite UI Flow Specification
 
 > Document version: 2026-05-29  
 > Purpose: Prevent navigation gaps, state sync bugs, timezone mismatches, and geolocation blockers by defining explicit flows, state machines, and screen matrices.
