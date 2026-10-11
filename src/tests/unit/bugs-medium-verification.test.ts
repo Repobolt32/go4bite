@@ -123,11 +123,12 @@ describe('BUG-18: Menu Images Use External Unsplash URLs', () => {
     expect(foodImages).toHaveLength(0);
   });
 
-  it('MenuItemCard test displays external URLs directly', () => {
+  it('MenuItemCard test covers external image URLs (allowlist-aware)', () => {
     const testPath = path.resolve(process.cwd(), 'src/components/MenuItemCard.test.tsx');
     const content = fs.readFileSync(testPath, 'utf-8');
     expect(content).toMatch(/unsplash/i);
     expect(content).not.toContain('uses default placeholder for external URLs');
-    expect(content).toContain('displays external URLs directly');
+    expect(content).toContain('displays allowlisted external URLs via Next.js optimizer (unoptimized=false)');
+    expect(content).toContain('non-allowlisted external host renders unoptimized (direct src)');
   });
 });

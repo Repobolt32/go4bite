@@ -362,7 +362,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(result.error).toBe('Unauthorized');
     });
 
-    it('BUG-031: should reject when distance is null and route refetch fails', async () => {
+    it('BUG-031/BUG-060: missing stored distance accepts via haversine estimate — zero Google calls', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({
           data: {
@@ -376,14 +376,17 @@ describe('Order Lifecycle State Machine Tests', () => {
           },
           error: null,
         }) // SELECT lookup
-        .mockResolvedValueOnce({ data: { prep_time_minutes: 20 }, error: null }); // settings lookup
+        .mockResolvedValueOnce({ data: { prep_time_minutes: 20 }, error: null }) // settings lookup
+        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'preparing' }, error: null }); // UPDATE result
 
-      // Drain any leaked once-values queued by earlier tests, then fail the refetch.
+      // Drain any leaked once-values queued by earlier tests, then arm a poison
+      // value: the accept path must NOT call Google at all (BUG-060 contract).
       distanceMocks.getGoogleMapsRouteData.mockReset();
-      distanceMocks.getGoogleMapsRouteData.mockResolvedValue(null);
+      distanceMocks.getGoogleMapsRouteData.mockResolvedValue({ distanceKm: 99, durationSeconds: 9000 });
 
       const result = await ownerAcceptOrder(VALID_ORDER_ID);
-      expect(result.success).toBe(false);
+      expect(result.success).toBe(true);
+      expect(distanceMocks.getGoogleMapsRouteData).not.toHaveBeenCalled();
     });
   });
 

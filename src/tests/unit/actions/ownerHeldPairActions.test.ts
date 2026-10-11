@@ -38,16 +38,19 @@ vi.mock('@/lib/validation', () => ({
 const tripMocks = vi.hoisted(() => ({
   getGoogleMapsRouteData: vi.fn(),
   getGoogleMapsTripRouteData: vi.fn(),
+  getGoogleMapsRouteMatrixData: vi.fn(),
 }));
 
 vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: tripMocks.getGoogleMapsRouteData,
   getGoogleMapsTripRouteData: tripMocks.getGoogleMapsTripRouteData,
+  getGoogleMapsRouteMatrixData: tripMocks.getGoogleMapsRouteMatrixData,
 }));
 
 import { getLostBatchAlerts, combineHeldPair } from '@/app/actions/ownerActions';
 import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
-import { clearTripRouteCaches } from '@/lib/tripRouteCache';
+import { clearTripRouteCaches, matrixLegKey } from '@/lib/tripRouteCache';
+import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
 
 const ORDER_A_ID = '11111111-2222-3333-4444-555555555555';
 const ORDER_B_ID = '22222222-3333-4444-5555-666666666666';
@@ -113,7 +116,12 @@ const ridersChain = (data: unknown) => ({
 describe('getLostBatchAlerts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tripMocks.getGoogleMapsRouteData.mockReset();
+    tripMocks.getGoogleMapsTripRouteData.mockReset();
+    tripMocks.getGoogleMapsRouteMatrixData.mockReset();
+    tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValue(null);
     clearTripRouteCaches();
+    clearBatchMatrixCaches();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
   });
 
@@ -137,11 +145,14 @@ describe('getLostBatchAlerts', () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
       .mockReturnValueOnce(ridersChain([activeRiderRow]));
-    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-      distanceKm: 2.0,
-      durationSeconds: 400,
-      legs: [],
-    });
+    const resto = { lat: 24.79, lng: 85.01 };
+    const first = { lat: 24.8, lng: 85.02 };
+    const second = { lat: 24.806, lng: 85.026 };
+    const m = new Map<string, { distanceKm: number; durationSeconds: number }>();
+    m.set(matrixLegKey(resto, first), { distanceKm: 1.0, durationSeconds: Math.round(1.0 / 22 * 3600) });
+    m.set(matrixLegKey(first, second), { distanceKm: 1.0, durationSeconds: Math.round(1.0 / 22 * 3600) });
+    m.set(matrixLegKey(resto, second), { distanceKm: 2.2, durationSeconds: Math.round(2.2 / 22 * 3600) });
+    tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(m);
 
     const result = await getLostBatchAlerts();
     expect(result.success).toBe(true);
@@ -161,11 +172,15 @@ describe('getLostBatchAlerts', () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, oppositeB]))
       .mockReturnValueOnce(ridersChain([activeRiderRow]));
-    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-      distanceKm: 99,
-      durationSeconds: 6000,
-      legs: [],
-    });
+    const resto = { lat: 24.79, lng: 85.01 };
+    const first = { lat: 24.8, lng: 85.02 };
+    const second = { lat: 24.78, lng: 85.0 };
+    // 20km hop at 22km/h ≈ 3273s (54.5min) → batched ETA ≈ 57min > promise 15min
+    const m = new Map<string, { distanceKm: number; durationSeconds: number }>();
+    m.set(matrixLegKey(resto, first), { distanceKm: 1.0, durationSeconds: Math.round(1.0 / 22 * 3600) });
+    m.set(matrixLegKey(first, second), { distanceKm: 20.0, durationSeconds: Math.round(20.0 / 22 * 3600) });
+    m.set(matrixLegKey(resto, second), { distanceKm: 2.0, durationSeconds: Math.round(2.0 / 22 * 3600) });
+    tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(m);
 
     const result = await getLostBatchAlerts();
     expect(result.success).toBe(true);
@@ -176,11 +191,14 @@ describe('getLostBatchAlerts', () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
       .mockReturnValueOnce(ridersChain([{ ...activeRiderRow, is_online: false }]));
-    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-      distanceKm: 2.0,
-      durationSeconds: 400,
-      legs: [],
-    });
+    const resto = { lat: 24.79, lng: 85.01 };
+    const first = { lat: 24.8, lng: 85.02 };
+    const second = { lat: 24.806, lng: 85.026 };
+    const m = new Map<string, { distanceKm: number; durationSeconds: number }>();
+    m.set(matrixLegKey(resto, first), { distanceKm: 1.0, durationSeconds: Math.round(1.0 / 22 * 3600) });
+    m.set(matrixLegKey(first, second), { distanceKm: 1.0, durationSeconds: Math.round(1.0 / 22 * 3600) });
+    m.set(matrixLegKey(resto, second), { distanceKm: 2.2, durationSeconds: Math.round(2.2 / 22 * 3600) });
+    tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(m);
 
     const result = await getLostBatchAlerts();
     expect(result.success).toBe(true);
@@ -197,18 +215,21 @@ describe('getLostBatchAlerts', () => {
     expect(result.data).toEqual([]);
   });
 
-  it('BUG-017: prices merge alerts from the real Google route (same source as combine)', async () => {
+  it('BUG-017: prices merge alerts from the authoritative matrix route', async () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
       .mockReturnValueOnce(ridersChain([activeRiderRow]));
-    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-      distanceKm: 2.0,
-      durationSeconds: 400,
-      legs: [],
-    });
+    const resto = { lat: 24.79, lng: 85.01 };
+    const first = { lat: 24.8, lng: 85.02 };
+    const second = { lat: 24.806, lng: 85.026 };
+    const m = new Map<string, { distanceKm: number; durationSeconds: number }>();
+    m.set(matrixLegKey(resto, first), { distanceKm: 1.0, durationSeconds: Math.round(1.0 / 22 * 3600) });
+    m.set(matrixLegKey(first, second), { distanceKm: 1.0, durationSeconds: Math.round(1.0 / 22 * 3600) });
+    m.set(matrixLegKey(resto, second), { distanceKm: 2.2, durationSeconds: Math.round(2.2 / 22 * 3600) });
+    tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(m);
 
     const result = await getLostBatchAlerts();
-    expect(tripMocks.getGoogleMapsTripRouteData).toHaveBeenCalled();
+    expect(tripMocks.getGoogleMapsRouteMatrixData).toHaveBeenCalled();
     expect(result.success).toBe(true);
     expect(result.data).toHaveLength(1);
     expect(result.data![0].tripKm).toBe(2.0);
@@ -218,11 +239,15 @@ describe('getLostBatchAlerts', () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
       .mockReturnValueOnce(ridersChain([activeRiderRow]));
-    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-      distanceKm: 5,
-      durationSeconds: 4000,
-      legs: [],
-    });
+    const resto = { lat: 24.79, lng: 85.01 };
+    const first = { lat: 24.8, lng: 85.02 };
+    const second = { lat: 24.806, lng: 85.026 };
+    // 20km hop at 22km/h ≈ 3273s (54.5min) → batched ETA ≈ 57min > promise 15min
+    const m = new Map<string, { distanceKm: number; durationSeconds: number }>();
+    m.set(matrixLegKey(resto, first), { distanceKm: 1.0, durationSeconds: Math.round(1.0 / 22 * 3600) });
+    m.set(matrixLegKey(first, second), { distanceKm: 20.0, durationSeconds: Math.round(20.0 / 22 * 3600) });
+    m.set(matrixLegKey(resto, second), { distanceKm: 2.2, durationSeconds: Math.round(2.2 / 22 * 3600) });
+    tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(m);
 
     const result = await getLostBatchAlerts();
     expect(result.success).toBe(true);
@@ -242,7 +267,12 @@ describe('combineHeldPair', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    tripMocks.getGoogleMapsRouteData.mockReset();
+    tripMocks.getGoogleMapsTripRouteData.mockReset();
+    tripMocks.getGoogleMapsRouteMatrixData.mockReset();
+    tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValue(null);
     clearTripRouteCaches();
+    clearBatchMatrixCaches();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
 
     const chain = {
