@@ -33,6 +33,31 @@ export async function fetchTripRouteCached(
 
 const legCache = new Map<string, CacheEntry<{ distanceKm: number; durationSeconds: number }>>();
 
+export function getCachedLegRoute(key: string): { distanceKm: number; durationSeconds: number } | null {
+  const hit = legCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.ts >= TRIP_CACHE_TTL_MS) {
+    legCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+export function setCachedLegRoute(
+  key: string,
+  leg: { distanceKm: number; durationSeconds: number }
+): void {
+  legCache.set(key, { value: leg, ts: Date.now() });
+}
+
+/** Rounded-coords directional key for matrix elements (shared by fetch + cache). */
+export function matrixLegKey(
+  o: { lat: number; lng: number },
+  d: { lat: number; lng: number }
+): string {
+  return `mx:${o.lat.toFixed(4)},${o.lng.toFixed(4)}|${d.lat.toFixed(4)},${d.lng.toFixed(4)}`;
+}
+
 export function clearTripRouteCaches(): void {
   tripCache.clear();
   legCache.clear();
