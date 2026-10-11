@@ -3,9 +3,10 @@
 import bcrypt from 'bcryptjs';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { rateLimit } from '@/lib/rateLimit';
-import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from './distanceActions';
+import { getGoogleMapsRouteMatrixData, getGoogleMapsTripRouteData } from './distanceActions';
 import { revalidatePath } from 'next/cache';
 import { fetchTripRouteCached, setCachedTripRoute } from '@/lib/tripRouteCache';
+import { resolveBatchGate, makeCachedMatrixFetch, type GatePair } from '@/lib/batchMatrix';
 import { cookies } from 'next/headers';
 import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
 
@@ -901,91 +902,52 @@ export async function getOffersForRider(
     const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
     const resto = { lat: restoLat, lng: restoLng };
 
-    let distA: number | null = orderA.distance_km;
-    let soloSecA: number | null = orderA.duration_seconds;
-    if ((distA == null || soloSecA == null) && orderA.lat != null && orderA.lng != null) {
-      const routeA = await getGoogleMapsRouteData(restoLat, restoLng, orderA.lat, orderA.lng);
-      if (routeA) {
-        if (distA == null) distA = routeA.distanceKm;
-        if (soloSecA == null) soloSecA = routeA.durationSeconds;
-      }
-    }
-    if (distA == null || !Number.isFinite(distA)) {
-      return { success: true, data: [] };
-    }
     if (orderA.lat == null || orderA.lng == null) {
       return { success: true, data: [] };
     }
 
-    const batchable: OrderRecord[] = [];
-    for (const orderB of candidates) {
-      const b = orderB as unknown as { id: string; lat: number | null; lng: number | null; distance_km: number | null; order_status: string | null };
-      let distB: number | null = b.distance_km;
-      let soloSecB: number | null = (b as unknown as { duration_seconds: number | null }).duration_seconds;
-      if ((distB == null || soloSecB == null) && b.lat != null && b.lng != null) {
-        const routeB = await getGoogleMapsRouteData(restoLat, restoLng, b.lat, b.lng);
-        if (routeB) {
-          if (distB == null) distB = routeB.distanceKm;
-          if (soloSecB == null) soloSecB = routeB.durationSeconds;
-        }
-      }
-      if (distB == null || !Number.isFinite(distB)) continue;
-      if (b.lat == null || b.lng == null) continue;
-
-      const stubA = {
-        id: orderA.id,
-        order_status: orderA.order_status,
-        rider_id: riderId,
-        batch_id: null as string | null,
-        lat: orderA.lat,
-        lng: orderA.lng,
-        distance_km: distA,
+    const pairs: GatePair[] = [];
+    for (const b of candidates) {
+      const row = b as {
+        id: string; lat: number | null; lng: number | null;
+        distance_km: number | null; duration_seconds: number | null;
+        prep_deadline: string | null; order_status: string;
       };
-      const stubB = {
-        id: b.id,
-        order_status: b.order_status,
-        rider_id: null as string | null,
-        batch_id: null as string | null,
-        lat: b.lat,
-        lng: b.lng,
-        distance_km: distB,
-      };
-
-      const [firstId] = suggestStops(stubA, stubB, resto);
-      const firstIsA = firstId === stubA.id;
-      const stopLat = firstIsA ? orderA.lat : b.lat;
-      const stopLng = firstIsA ? orderA.lng : b.lng;
-      const destLat = firstIsA ? b.lat : orderA.lat;
-      const destLng = firstIsA ? b.lng : orderA.lng;
-
-      if (stopLat == null || stopLng == null || destLat == null || destLng == null) continue;
-
-      const cacheKey = `${orderA.id}:${b.id}`;
-      const trip = await fetchTripRouteCached(cacheKey, () =>
-        getGoogleMapsTripRouteData(
-          restoLat,
-          restoLng,
-          stopLat as number,
-          stopLng as number,
-          destLat as number,
-          destLng as number
-        )
-      );
-      if (!trip) continue;
-      const soloSecSecond = firstIsA ? soloSecB : soloSecA;
-      if (soloSecSecond == null || !Number.isFinite(soloSecSecond)) continue;
-      const secondRow = firstIsA
-        ? (b as unknown as { prep_deadline: string | null; order_status: string | null })
-        : orderA;
-      const prepRemMin = prepRemainingMinutes(secondRow.prep_deadline, secondRow.order_status);
-      if (!isDelayBatchable(
-        trip.durationSeconds / 60,
-        soloSecSecond / 60,
-        prepRemMin + soloSecSecond / 60 + PROMISE_BUFFER_MIN,
-      )) continue;
-      batchable.push(orderB);
+      if (row.lat == null || row.lng == null) continue;
+      pairs.push({
+        key: `${orderA.id}:${row.id}`,
+        orderA: {
+          id: orderA.id,
+          lat: orderA.lat,
+          lng: orderA.lng,
+          distance_km: orderA.distance_km,
+          duration_seconds: orderA.duration_seconds,
+          prep_deadline: orderA.prep_deadline,
+          order_status: orderA.order_status,
+        },
+        orderB: {
+          id: row.id,
+          lat: row.lat,
+          lng: row.lng,
+          distance_km: row.distance_km,
+          duration_seconds: row.duration_seconds,
+          prep_deadline: row.prep_deadline,
+          order_status: row.order_status,
+        },
+      });
     }
 
+    const verdicts = await resolveBatchGate(
+      `rider:${riderId}`,
+      resto,
+      pairs,
+      makeCachedMatrixFetch((o, d) => getGoogleMapsRouteMatrixData(o, d)),
+      { includeFirstPrep: false }
+    );
+
+    const batchable = candidates.filter(
+      (c) => verdicts.get(`${orderA.id}:${c.id}`)?.feasible === true
+    );
     return { success: true, data: batchable };
   } catch (err) {
     logger.error('getOffersForRider unexpected error:', err);
