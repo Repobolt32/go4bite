@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { listsEqualById, keyedMapsEqual } from '@/lib/listEquality';
+import { logger } from '@/lib/logger';
 import { useSearchParams } from 'next/navigation';
 import { acceptOrder, markFoodReady, dispatchOrder, markDeliveredByOwner, toggleOnlineStatus, getOrdersForOwner, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, bookForRapido, unbookRapido } from '@/app/actions/ownerActions';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
@@ -51,7 +52,7 @@ export default function OwnerDashboardClient({
     queryRef.current = searchQuery;
   }, [searchQuery]);
 
-  const refreshRecommendations = async () => {
+  const refreshRecommendations = useCallback(async () => {
     try {
       const res = await getBatchRecommendations();
       if (res.success && res.data) {
@@ -63,9 +64,9 @@ export default function OwnerDashboardClient({
     } catch {
       // Advisory only — a failed recommendation fetch never blocks the dashboard.
     }
-  };
+  }, []);
 
-  const refreshLostBatchAlerts = async () => {
+  const refreshLostBatchAlerts = useCallback(async () => {
     try {
       const res = await getLostBatchAlerts();
       if (res.success && res.data) {
@@ -77,7 +78,7 @@ export default function OwnerDashboardClient({
     } catch {
       // Advisory only — a failed alert fetch never blocks the dashboard.
     }
-  };
+  }, []);
 
   useEffect(() => {
     setOrders(initialOrders);
@@ -150,7 +151,7 @@ export default function OwnerDashboardClient({
   // Listen for dismiss events from bell popup window
   // Accepted order from bell is handled by AdminLayout now.
 
-  const handleAccept = async (orderId: string) => {
+  const handleAccept = useCallback(async (orderId: string) => {
     pendingOrderIdsRef.current.add(orderId);
     setUpdating(orderId);
     try {
@@ -169,9 +170,9 @@ export default function OwnerDashboardClient({
       pendingOrderIdsRef.current.delete(orderId);
       setUpdating(null);
     }
-  };
+  }, [push]);
 
-  const handleFoodReady = async (orderId: string) => {
+  const handleFoodReady = useCallback(async (orderId: string) => {
     pendingOrderIdsRef.current.add(orderId);
     setUpdating(orderId);
     try {
@@ -181,9 +182,9 @@ export default function OwnerDashboardClient({
       pendingOrderIdsRef.current.delete(orderId);
       setUpdating(null);
     }
-  };
+  }, [push]);
 
-  const handleDispatch = async (orderId: string) => {
+  const handleDispatch = useCallback(async (orderId: string) => {
     pendingOrderIdsRef.current.add(orderId);
     setUpdating(orderId);
     setDispatchErrors((prev) => {
@@ -212,9 +213,9 @@ export default function OwnerDashboardClient({
       pendingOrderIdsRef.current.delete(orderId);
       setUpdating(null);
     }
-  };
+  }, [push]);
 
-  const handleMarkDelivered = async (orderId: string) => {
+  const handleMarkDelivered = useCallback(async (orderId: string) => {
     pendingOrderIdsRef.current.add(orderId);
     setUpdating(orderId);
     setDispatchErrors((prev) => {
@@ -240,9 +241,9 @@ export default function OwnerDashboardClient({
       pendingOrderIdsRef.current.delete(orderId);
       setUpdating(null);
     }
-  };
+  }, [push]);
 
-  const handleCombine = async (orderAId: string, orderBId: string) => {
+  const handleCombine = useCallback(async (orderAId: string, orderBId: string) => {
     pendingOrderIdsRef.current.add(orderBId);
     pendingOrderIdsRef.current.add(orderAId);
     setUpdating(orderBId);
@@ -268,9 +269,9 @@ export default function OwnerDashboardClient({
       pendingOrderIdsRef.current.delete(orderAId);
       setUpdating(null);
     }
-  };
+  }, [push, refreshRecommendations]);
 
-  const handleMerge = async (orderAId: string, orderBId: string) => {
+  const handleMerge = useCallback(async (orderAId: string, orderBId: string) => {
     pendingOrderIdsRef.current.add(orderAId);
     pendingOrderIdsRef.current.add(orderBId);
     setUpdating(orderAId);
@@ -297,9 +298,39 @@ export default function OwnerDashboardClient({
       pendingOrderIdsRef.current.delete(orderBId);
       setUpdating(null);
     }
-  };
+  }, [push, refreshRecommendations, refreshLostBatchAlerts]);
 
-  const handleBookRapido = async (orderId: string) => {
+  const handleUnbookRapido = useCallback(
+    async (orderId: string) => {
+      pendingOrderIdsRef.current.add(orderId);
+      setUpdating(orderId);
+      let prevTime: string | null = null;
+      setOrders((prev) => {
+        const found = prev.find((o) => o.id === orderId);
+        prevTime = found?.rapido_booked_at ?? null;
+        return prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: null } as OrderRecord) : o));
+      });
+      try {
+        const result = await unbookRapido(orderId);
+        if (!result.success) {
+          setOrders((prev) => prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: prevTime } as OrderRecord) : o)));
+          push(result.error ? `Failed to unbook Rapido: ${result.error}` : 'Unbook failed', 'error');
+        } else {
+          push('Rapido booking removed', 'success');
+        }
+      } catch (err) {
+        logger.error('unbookRapido failed', err);
+        setOrders((prev) => prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: prevTime } as OrderRecord) : o)));
+        push('Failed to unbook Rapido', 'error');
+      } finally {
+        pendingOrderIdsRef.current.delete(orderId);
+        setUpdating(null);
+      }
+    },
+    [push]
+  );
+
+  const handleBookRapido = useCallback(async (orderId: string) => {
     if (!window.confirm('Book this order for Rapido delivery?')) return;
     pendingOrderIdsRef.current.add(orderId);
     setUpdating(orderId);
@@ -329,38 +360,9 @@ export default function OwnerDashboardClient({
       pendingOrderIdsRef.current.delete(orderId);
       setUpdating(null);
     }
-  };
+  }, [push, handleUnbookRapido]);
 
-  const handleUnbookRapido = async (orderId: string) => {
-    pendingOrderIdsRef.current.add(orderId);
-    setUpdating(orderId);
-    const prevOrder = orders.find((o) => o.id === orderId);
-    const prevTime = prevOrder?.rapido_booked_at ?? null;
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: null } as OrderRecord) : o))
-    );
-    try {
-      const result = await unbookRapido(orderId);
-      if (!result.success) {
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: prevTime } as OrderRecord) : o))
-        );
-        push('Failed to unbook Rapido: ' + result.error, 'error');
-      } else {
-        push('Rapido booking removed', 'success');
-      }
-    } catch {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? ({ ...o, rapido_booked_at: prevTime } as OrderRecord) : o))
-      );
-      push('Failed to unbook Rapido', 'error');
-    } finally {
-      pendingOrderIdsRef.current.delete(orderId);
-      setUpdating(null);
-    }
-  };
-
-  const handleToggleOnline = async (newState: boolean) => {
+  const handleToggleOnline = useCallback(async (newState: boolean) => {
     setToggleLoading(true);
     setOnline(newState); // Optimistic
     const result = await toggleOnlineStatus(newState);
@@ -369,14 +371,14 @@ export default function OwnerDashboardClient({
       push('Failed to update status', 'error');
     }
     setToggleLoading(false);
-  };
+  }, [push]);
 
-  const handlePrintBill = async (orderId: string) => {
+  const handlePrintBill = useCallback(async (orderId: string) => {
     const res = await printReceipt('bill', orderId);
     if (!res.ok) {
       push(res.error === PRINT_SKIPPED ? 'Printing requires the desktop app' : 'Print failed: ' + res.error, 'error');
     }
-  };
+  }, [push]);
 
   const confirmedOrders = orders.filter(o => o.order_status === 'confirmed');
   const activeOrders = orders.filter(o => o.order_status === 'preparing' || o.order_status === 'ready');

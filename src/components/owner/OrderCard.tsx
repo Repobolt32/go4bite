@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, memo } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Truck, MapPin, Zap, Bike, Printer } from 'lucide-react';
 import type { OrderRecord } from '@/types/orders';
@@ -84,7 +84,7 @@ function OFDElapsedTimer({ startedAt, isRapido, overdueAfter = 60, remindPhone, 
   );
 }
 
-export default function OrderCard({
+function OrderCardInner({
   order,
   updating,
   onAccept,
@@ -418,3 +418,5 @@ export default function OrderCard({
     </motion.div>
   );
 }
+
+export default memo(OrderCardInner);
