@@ -23,17 +23,22 @@ describe('HUNT-024 — Android/Electron hardening (static criteria)', () => {
 
   it('Electron sandbox switches are dev-gated and renderers run sandboxed', () => {
     const main = fs.readFileSync(path.resolve('electron/main.js'), 'utf-8');
-    // No unconditional sandbox disable at top level
+    // No unconditional sandbox or GPU disable at top level
     const lines = main.split('\n');
-    // No sandbox disable at column 0 (top level); gated ones are indented inside if (isDev)
+    // No sandbox/GPU disable at column 0 (top level); gated ones are indented inside if (isDev)
     for (const line of lines) {
       if (
         line.startsWith("app.commandLine.appendSwitch('no-sandbox');") ||
-        line.startsWith("app.commandLine.appendSwitch('disable-gpu-sandbox');")
+        line.startsWith("app.commandLine.appendSwitch('disable-gpu-sandbox');") ||
+        line.startsWith("app.disableHardwareAcceleration();") ||
+        line.startsWith("app.commandLine.appendSwitch('disable-gpu');") ||
+        line.startsWith("app.commandLine.appendSwitch('disable-software-rasterizer');")
       ) {
-        throw new Error(`unconditional sandbox disable found: ${line}`);
+        throw new Error(`unconditional GPU/sandbox disable found: ${line}`);
       }
     }
+    // Ensure GPU flags live inside the isDev block
+    expect(main).toMatch(/if\s*\(\s*isDev\s*\)\s*\{[^}]*disableHardwareAcceleration/s);
     expect(main).toMatch(/if\s*\(\s*isDev\s*\)\s*\{[^}]*no-sandbox/s);
     const sandboxCount = (main.match(/sandbox:\s*true/g) ?? []).length;
     expect(sandboxCount).toBeGreaterThanOrEqual(2);

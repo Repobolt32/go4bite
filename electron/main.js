@@ -3,14 +3,13 @@ const path = require('path');
 
 const isDev = !app.isPackaged;
 
-// Disable hardware acceleration to prevent GPU crashes in restricted/virtual environments
-app.disableHardwareAcceleration();
-app.commandLine.appendSwitch('disable-gpu');
-app.commandLine.appendSwitch('disable-software-rasterizer');
-// HUNT-024: sandbox must stay enabled in packaged builds. These switches are
-// dev-gated because headless CI / virtualized dev machines cannot run the
-// Chromium sandbox, but production must never ship with it disabled.
 if (isDev) {
+  // BUG-063: GPU-off flags are a dev-machine workaround (restricted /
+  // virtualized environments crash on GPU). Production must ship with
+  // hardware acceleration enabled for POS smoothness.
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('disable-gpu');
+  app.commandLine.appendSwitch('disable-software-rasterizer');
   app.commandLine.appendSwitch('no-sandbox');
   app.commandLine.appendSwitch('disable-gpu-sandbox');
 }
