@@ -35,6 +35,7 @@ import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { useToast } from '@/components/ui/ToastProvider';
 import { printReceipt, PRINT_SKIPPED } from '@/lib/printing/client';
 import { logger } from '@/lib/logger';
+import { recordsEqual, listsEqualById } from '@/lib/listEquality';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getIsElectron = () => typeof window !== 'undefined' && !!(window as any).electronAPI;
@@ -106,6 +107,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         setConfirmedOrders((prev) => {
           const exists = prev.some((o) => o.id === order.id);
           if (exists) {
+            const current = prev.find((o) => o.id === order.id);
+            if (current && recordsEqual(current, order)) return prev;
             return prev.map((o) => (o.id === order.id ? order : o));
           } else {
             return [order, ...prev];
@@ -119,6 +122,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       setConfirmedOrders((prev) => {
         const exists = prev.some((o) => o.id === order.id);
         if (exists) {
+          const current = prev.find((o) => o.id === order.id);
+          if (current && recordsEqual(current, order)) return prev;
           return prev.map((o) => (o.id === order.id ? order : o));
         } else {
           return [order, ...prev];
@@ -182,7 +187,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         try {
           const cancelledData = await getTodayCancelledOrders();
           if (!cancelled && cancelledData) {
-            setCancelledOrders(cancelledData as unknown as OrderRow[]);
+            setCancelledOrders((prev) => listsEqualById(prev, cancelledData as unknown as { id: string }[]) ? prev : (cancelledData as unknown as OrderRow[]));
           }
         } catch {}
       }
@@ -190,7 +195,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         try {
           const autoRows = await getAutoCompletedOrders();
           if (!cancelled) {
-            setAutoCompleted(autoRows);
+            setAutoCompleted((prev) => listsEqualById(prev, autoRows) ? prev : autoRows);
           }
         } catch {}
       }

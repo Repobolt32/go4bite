@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import { listsEqualById, keyedMapsEqual } from '@/lib/listEquality';
 import { useSearchParams } from 'next/navigation';
 import { acceptOrder, markFoodReady, dispatchOrder, markDeliveredByOwner, toggleOnlineStatus, getOrdersForOwner, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, bookForRapido, unbookRapido } from '@/app/actions/ownerActions';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
@@ -54,7 +55,10 @@ export default function OwnerDashboardClient({
     try {
       const res = await getBatchRecommendations();
       if (res.success && res.data) {
-        setRecommendations(new Map(res.data.map((r) => [r.orderBId, r])));
+        setRecommendations((prev) => {
+          const next = new Map(res.data!.map((r) => [r.orderBId, r]));
+          return keyedMapsEqual(prev, next) ? prev : next;
+        });
       }
     } catch {
       // Advisory only — a failed recommendation fetch never blocks the dashboard.
@@ -65,7 +69,10 @@ export default function OwnerDashboardClient({
     try {
       const res = await getLostBatchAlerts();
       if (res.success && res.data) {
-        setLostBatchAlerts(new Map(res.data.map((a) => [a.orderAId, a])));
+        setLostBatchAlerts((prev) => {
+          const next = new Map(res.data!.map((a) => [a.orderAId, a]));
+          return keyedMapsEqual(prev, next) ? prev : next;
+        });
       }
     } catch {
       // Advisory only — a failed alert fetch never blocks the dashboard.
@@ -88,14 +95,15 @@ export default function OwnerDashboardClient({
       if (!cancelled && res.success && res.data) {
         const freshOrders = res.data.map(toOrderRecord);
         if (pendingOrderIdsRef.current.size === 0) {
-          setOrders(freshOrders);
+          setOrders((prev) => (listsEqualById(prev, freshOrders) ? prev : freshOrders));
         } else {
           setOrders((prev) => {
             const pending = pendingOrderIdsRef.current;
             const freshFiltered = freshOrders.filter((o) => !pending.has(o.id));
             const keep = prev.filter((o) => pending.has(o.id));
             const keepIds = new Set(keep.map((o) => o.id));
-            return [...freshFiltered.filter((o) => !keepIds.has(o.id)), ...keep];
+            const merged = [...freshFiltered.filter((o) => !keepIds.has(o.id)), ...keep];
+            return listsEqualById(prev, merged) ? prev : merged;
           });
         }
         // A dispatch error is stale once its order leaves ready.
@@ -246,7 +254,10 @@ export default function OwnerDashboardClient({
         }
         const res = await getOrdersForOwner(undefined, queryRef.current || undefined);
         if (res.success && res.data) {
-          setOrders(res.data.map(toOrderRecord));
+          setOrders((prev) => {
+            const next = res.data.map(toOrderRecord);
+            return listsEqualById(prev, next) ? prev : next;
+          });
         }
         await refreshRecommendations();
       } else {
@@ -271,7 +282,10 @@ export default function OwnerDashboardClient({
         }
         const res = await getOrdersForOwner(undefined, queryRef.current || undefined);
         if (res.success && res.data) {
-          setOrders(res.data.map(toOrderRecord));
+          setOrders((prev) => {
+            const next = res.data.map(toOrderRecord);
+            return listsEqualById(prev, next) ? prev : next;
+          });
         }
         await refreshRecommendations();
         await refreshLostBatchAlerts();
