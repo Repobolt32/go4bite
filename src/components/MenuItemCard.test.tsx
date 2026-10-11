@@ -34,7 +34,7 @@ const mockItemNoImage: MenuItem = {
 };
 
 describe('MenuItemCard', () => {
-  it('displays external URLs directly', () => {
+  it('displays allowlisted external URLs via Next.js optimizer (unoptimized=false)', () => {
     render(
       <MenuItemCard
         item={mockItem}
@@ -43,12 +43,13 @@ describe('MenuItemCard', () => {
         onRemove={() => {}}
       />
     );
-    
     const img = screen.getByRole('img', { name: /butter chicken/i });
-    expect(img).toHaveAttribute('src', mockItem.image_url);
+    // images.unsplash.com is allowlisted => canOptimize true => unoptimized false => /_next/image optimizer url
+    expect(img.getAttribute('src')).toContain('_next/image');
+    expect(img.getAttribute('src')).toContain(encodeURIComponent(mockItem.image_url as string));
   });
 
-  it('uses local image path when provided', () => {
+  it('uses local image path via Next.js optimizer (unoptimized=false)', () => {
     render(
       <MenuItemCard
         item={mockItemLocal}
@@ -57,9 +58,26 @@ describe('MenuItemCard', () => {
         onRemove={() => {}}
       />
     );
-    
     const img = screen.getByRole('img', { name: /jeera rice/i });
-    expect(img).toHaveAttribute('src', expect.stringContaining('/images/jeera-rice.png'));
+    expect(img.getAttribute('src')).toContain('_next/image');
+    expect(img.getAttribute('src')).toContain(encodeURIComponent('/images/jeera-rice.png'));
+  });
+
+  it('non-allowlisted external host renders unoptimized (direct src)', async () => {
+    const nonAllowlisted: MenuItem = {
+      ...mockItem,
+      image_url: 'https://evil.example.com/photo.jpg',
+    };
+    render(
+      <MenuItemCard
+        item={nonAllowlisted}
+        quantity={0}
+        onAdd={() => {}}
+        onRemove={() => {}}
+      />
+    );
+    const img = screen.getByRole('img', { name: /butter chicken/i });
+    expect(img.getAttribute('src')).toBe('https://evil.example.com/photo.jpg');
   });
 
   it('does not render image when no image_url', () => {
