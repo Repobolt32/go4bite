@@ -4,20 +4,42 @@ import { resolve } from 'node:path';
 
 const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
 
+function extractBody(source: string, fnName: string): string {
+  const marker = `export async function ${fnName}(`;
+  const start = source.indexOf(marker);
+  if (start === -1) return '';
+  const next = source.indexOf('\nexport async function ', start + marker.length);
+  return next === -1 ? source.slice(start) : source.slice(start, next);
+}
+
 describe('no per-pair Google loops (BUG-061)', () => {
   const ownerActions = read('../../../../src/app/actions/ownerActions.ts');
   const riderActions = read('../../../../src/app/actions/riderActions.server.ts');
 
-  it('ownerActions no longer calls getGoogleMapsRouteData pairwise', () => {
-    expect(ownerActions).not.toMatch(/getGoogleMapsRouteData\s*\(/);
+  const ownerRecBody = extractBody(ownerActions, 'getBatchRecommendations');
+  const ownerAlertsBody = extractBody(ownerActions, 'getLostBatchAlerts');
+  const riderOffersBody = extractBody(riderActions, 'getOffersForRider');
+
+  it('owner advisory sweeps contain no pairwise Google call', () => {
+    expect(ownerRecBody).not.toMatch(/getGoogleMapsRouteData\s*\(/);
+    expect(ownerAlertsBody).not.toMatch(/getGoogleMapsRouteData\s*\(/);
   });
 
-  it('riderActions no longer calls getGoogleMapsRouteData pairwise', () => {
-    expect(riderActions).not.toMatch(/getGoogleMapsRouteData\s*\(/);
+  it('rider advisory sweep contains no pairwise Google call (expected fail until B5)', () => {
+    expect(riderOffersBody).not.toMatch(/getGoogleMapsRouteData\s*\(/);
   });
 
-  it('both batch paths route through resolveBatchGate', () => {
-    expect(ownerActions).toMatch(/resolveBatchGate\(/);
-    expect(riderActions).toMatch(/resolveBatchGate\(/);
+  it('owner advisory sweeps route through resolveBatchGate', () => {
+    expect(ownerRecBody).toMatch(/resolveBatchGate\(/);
+    expect(ownerAlertsBody).toMatch(/resolveBatchGate\(/);
+  });
+
+  it('rider advisory sweep routes through resolveBatchGate (expected fail until B5)', () => {
+    expect(riderOffersBody).toMatch(/resolveBatchGate\(/);
+  });
+
+  it('combine/instant-dispatch paths intentionally keep authoritative Google validation (fail-closed money path)', () => {
+    // Guard that nobody over-removes the authoritative getGoogleMapsRouteData calls in combineAndDispatch/combineHeldPair.
+    expect(ownerActions).toMatch(/getGoogleMapsRouteData\s*\(/);
   });
 });

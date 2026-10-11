@@ -523,11 +523,6 @@ function toBatchableOrder(row: BatchOrderRow): BatchableOrder {
   };
 }
 
-function stopLatLngOrNull(order: BatchableOrder): LatLng | null {
-  if (order.lat === null || order.lng === null) return null;
-  return { lat: order.lat, lng: order.lng };
-}
-
 /**
  * Phase 2 (batch delivery): suggest owner-confirmed combines.
  * For every `ready` + unassigned order (B-candidate), finds the best rider-held
