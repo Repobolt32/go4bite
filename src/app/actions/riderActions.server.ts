@@ -5,14 +5,14 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { rateLimit } from '@/lib/rateLimit';
 import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from './distanceActions';
 import { revalidatePath } from 'next/cache';
-import { fetchTripRouteCached } from '@/lib/tripRouteCache';
+import { fetchTripRouteCached, setCachedTripRoute } from '@/lib/tripRouteCache';
 import { cookies } from 'next/headers';
 import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
 
 import { calculateRiderEarning, calculateNightlyBonus, calculateEarningBreakdown, calculateBonusProgress, calculateDeliveryFee } from '@/lib/pricing';
 import { getRestoCoordinates, isValidUUID, isValidLatLng } from '@/lib/validation';
 import { logger } from '@/lib/logger';
-import { isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops } from '@/lib/batch';
+import { estimateRoadRoute, estimateTripRoute, isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops } from '@/lib/batch';
 import { isOrderStale } from '@/lib/orderStaleness';
 import type { OrderRecord } from '@/types/orders';
 
@@ -248,13 +248,12 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     durationSeconds = order.duration_seconds;
     earning = calculateRiderEarning(distanceKm);
   } else if (order.lat != null && order.lng != null) {
+    // BUG-060: estimate, never a blocking Google call.
     const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
-    const routeData = await getGoogleMapsRouteData(restoLat, restoLng, order.lat, order.lng);
-    if (routeData) {
-      distanceKm = routeData.distanceKm;
-      durationSeconds = routeData.durationSeconds;
-      earning = calculateRiderEarning(distanceKm);
-    }
+    const est = estimateRoadRoute({ lat: restoLat, lng: restoLng }, { lat: order.lat, lng: order.lng });
+    distanceKm = est.distanceKm;
+    durationSeconds = est.durationSeconds;
+    earning = calculateRiderEarning(distanceKm);
   }
 
   const { data: rider } = await supabaseAdmin
@@ -302,21 +301,17 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     let distA: number | null = existingActive.distance_km;
     let soloSecA: number | null = existingActive.duration_seconds;
     if ((distA == null || soloSecA == null) && existingActive.lat != null && existingActive.lng != null) {
-      const routeA = await getGoogleMapsRouteData(restoLat, restoLng, existingActive.lat, existingActive.lng);
-      if (routeA) {
-        if (distA == null) distA = routeA.distanceKm;
-        if (soloSecA == null) soloSecA = routeA.durationSeconds;
-      }
+      const estA = estimateRoadRoute(resto, { lat: existingActive.lat, lng: existingActive.lng });
+      if (distA == null) distA = estA.distanceKm;
+      if (soloSecA == null) soloSecA = estA.durationSeconds;
     }
 
     let distB: number | null = (order?.distance_km as number | null) ?? distanceKm;
     if (distB == null && order?.lat != null && order?.lng != null) {
-      const routeB = await getGoogleMapsRouteData(restoLat, restoLng, order.lat, order.lng);
-      distB = routeB?.distanceKm ?? null;
-      if (distB != null) {
-        distanceKm = distB;
-        if (routeB?.durationSeconds != null) durationSeconds = routeB.durationSeconds;
-      }
+      const estB = estimateRoadRoute(resto, { lat: order.lat, lng: order.lng });
+      distB = estB.distanceKm;
+      distanceKm = estB.distanceKm;
+      durationSeconds = estB.durationSeconds;
     }
 
     if (distA == null || distB == null || !Number.isFinite(distA) || !Number.isFinite(distB)) {
@@ -353,16 +348,29 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     const destLat = firstIsA ? order.lat : existingActive.lat;
     const destLng = firstIsA ? order.lng : existingActive.lng;
 
-    const trip = await getGoogleMapsTripRouteData(
-      restoLat,
-      restoLng,
-      stopLat as number,
-      stopLng as number,
-      destLat as number,
-      destLng as number
+    // BUG-060: genuine new-info call (2-stop trip) goes through the shared
+    // cache with a rounded-coords key; a Google failure falls back to the
+    // additive estimate — the click is never blocked on the API.
+    const tripKey = `trip:${restoLat.toFixed(4)},${restoLng.toFixed(4)}:${(stopLat as number).toFixed(4)},${(stopLng as number).toFixed(4)}:${(destLat as number).toFixed(4)},${(destLng as number).toFixed(4)}`;
+    let trip = await fetchTripRouteCached(tripKey, () =>
+      getGoogleMapsTripRouteData(
+        restoLat,
+        restoLng,
+        stopLat as number,
+        stopLng as number,
+        destLat as number,
+        destLng as number
+      )
     );
     if (!trip) {
-      return { success: false, error: 'Order too far to batch with your current order' };
+      const est = estimateTripRoute(
+        resto,
+        { lat: stopLat as number, lng: stopLng as number },
+        { lat: destLat as number, lng: destLng as number }
+      );
+      // Cache the fallback so the next accept within TTL reuses it (no 2nd Google hit)
+      trip = est as unknown as import('@/lib/distance').TripRouteData;
+      setCachedTripRoute(tripKey, trip);
     }
 
     const soloSecSecond = firstIsA
@@ -370,11 +378,10 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
       : soloSecA;
     let resolvedSoloSecSecond: number | null = soloSecSecond;
     if (resolvedSoloSecSecond == null || !Number.isFinite(resolvedSoloSecSecond)) {
-      const r2 = await getGoogleMapsRouteData(restoLat, restoLng, destLat as number, destLng as number);
-      resolvedSoloSecSecond = r2 ? r2.durationSeconds : null;
-    }
-    if (resolvedSoloSecSecond == null || !Number.isFinite(resolvedSoloSecSecond)) {
-      return { success: false, error: 'Order too far to batch with your current order' };
+      resolvedSoloSecSecond = estimateRoadRoute(
+        resto,
+        { lat: destLat as number, lng: destLng as number }
+      ).durationSeconds;
     }
     const secondRowForPrep = firstIsA
       ? { prep_deadline: (order?.prep_deadline as string | null) ?? null, order_status: ((order as unknown as { order_status?: string | null })?.order_status as string | null) ?? 'preparing' }
