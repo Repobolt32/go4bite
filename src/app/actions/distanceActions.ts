@@ -53,12 +53,22 @@ async function postComputeRoutes(
       },
       body: JSON.stringify(body),
       next: { revalidate: 0 },
+      // Without this, a slow/hanging Google response (quota throttling,
+      // billing issues, network blips) stalls the whole caller — acceptOrder,
+      // dispatch, and checkout all await this directly with no other
+      // safeguard, so a hang here reads as "the Accept button does nothing."
+      // Fail fast instead so callers get a clear null → clear error message.
+      signal: AbortSignal.timeout(8000),
     });
     const data = await res.json();
     const routes = (data as { routes?: GoogleRoute[] }).routes;
     return Array.isArray(routes) ? routes : null;
   } catch (err) {
-    logger.error('[postComputeRoutes] API error:', err);
+    if (err instanceof Error && err.name === 'TimeoutError') {
+      logger.error('[postComputeRoutes] Google Routes API timed out after 8s');
+    } else {
+      logger.error('[postComputeRoutes] API error:', err);
+    }
     return null;
   }
 }
