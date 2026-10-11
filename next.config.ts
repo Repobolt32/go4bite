@@ -27,6 +27,26 @@ const nextConfig: NextConfig = {
   // dir. Next refuses two `next dev` processes sharing one dist dir, so the
   // keyless server gets its own via NEXT_DIST_DIR.
   distDir: process.env.NEXT_DIST_DIR || '.next',
+  // BUG-062: gcpVertex.ts readFileSync resolves credential paths at runtime,
+  // which makes the output-file tracer pull whole non-runtime trees into
+  // serverless bundles (6.12MB). These trees are never imported by server
+  // code; public/ + .next/static ship via CDN and scripts/copy-standalone.js
+  // copies them explicitly for Electron.
+  outputFileTracingExcludes: {
+    '*': [
+      'supabase/**',
+      'docs/**',
+      '.planning/**',
+      'scripts/**',
+      'src/tests/**',
+      'tests/**',
+      'android/**',
+      'electron/**',
+      'public/**',
+      'playwright-report/**',
+      'test-results/**',
+    ],
+  },
   experimental: {
     serverActions: {
       bodySizeLimit: '10mb',
