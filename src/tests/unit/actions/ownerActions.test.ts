@@ -53,21 +53,26 @@ vi.mock('@/lib/razorpay', () => ({
 const tripMocks = vi.hoisted(() => ({
   getGoogleMapsRouteData: vi.fn(),
   getGoogleMapsTripRouteData: vi.fn(),
+  getGoogleMapsRouteMatrixData: vi.fn(),
 }));
 
 vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: tripMocks.getGoogleMapsRouteData,
   getGoogleMapsTripRouteData: tripMocks.getGoogleMapsTripRouteData,
+  getGoogleMapsRouteMatrixData: tripMocks.getGoogleMapsRouteMatrixData,
 }));
 
 import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
 import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
-import { clearTripRouteCaches } from '@/lib/tripRouteCache';
+import { clearTripRouteCaches, matrixLegKey } from '@/lib/tripRouteCache';
+import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
 
 describe('ownerActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearTripRouteCaches();
+    clearBatchMatrixCaches();
+    tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValue(null);
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
     rzpFactory.getRazorpayClient.mockResolvedValue(razorpayMocks);
 
@@ -756,14 +761,20 @@ describe('ownerActions', () => {
         .mockReturnValueOnce(candidatesChain([orderBRow]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
         .mockReturnValueOnce(ridersChain([riderRow]));
-      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-        distanceKm: 3.0,
-        durationSeconds: 600,
-        legs: [],
-      });
+      const resto = { lat: 24.79, lng: 85.01 };
+      const first = { lat: 24.80, lng: 85.02 };
+      const second = { lat: 24.806, lng: 85.026 };
+      const legRestoFirst = { distanceKm: 1.5, durationSeconds: Math.round(1.5 / 22 * 3600) };
+      const legFirstSecond = { distanceKm: 1.5, durationSeconds: Math.round(1.5 / 22 * 3600) };
+      const m = new Map<string, { distanceKm: number; durationSeconds: number }>();
+      m.set(matrixLegKey(resto, first), legRestoFirst);
+      m.set(matrixLegKey(first, second), legFirstSecond);
+      m.set(matrixLegKey(resto, second), { distanceKm: 2.2, durationSeconds: Math.round(2.2 / 22 * 3600) });
+      tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(m);
 
       const result = await getBatchRecommendations();
       expect(result.success).toBe(true);
+      expect(tripMocks.getGoogleMapsRouteMatrixData).toHaveBeenCalledTimes(1);
       expect(result.data).toHaveLength(1);
       const rec = result.data![0];
       expect(rec.orderBId).toBe(ORDER_B_ID);
@@ -792,15 +803,19 @@ describe('ownerActions', () => {
         .mockReturnValueOnce(candidatesChain([orderBRow]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
         .mockReturnValueOnce(ridersChain([riderRow]));
-      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-        distanceKm: 99,
-        durationSeconds: 6000,
-        legs: [],
-      });
+      const resto = { lat: 24.79, lng: 85.01 };
+      const first = { lat: 24.80, lng: 85.02 };
+      const second = { lat: 24.806, lng: 85.026 };
+      // huge trip: 99km at 22km/h => ~16200s (270min) >> promise 18min => infeasible
+      const m = new Map<string, { distanceKm: number; durationSeconds: number }>();
+      m.set(matrixLegKey(resto, first), { distanceKm: 1.5, durationSeconds: Math.round(1.5 / 22 * 3600) });
+      m.set(matrixLegKey(first, second), { distanceKm: 97.5, durationSeconds: Math.round(97.5 / 22 * 3600) });
+      m.set(matrixLegKey(resto, second), { distanceKm: 2.2, durationSeconds: Math.round(2.2 / 22 * 3600) });
+      tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(m);
 
       const result = await getBatchRecommendations();
       expect(result.success).toBe(true);
-      expect(tripMocks.getGoogleMapsTripRouteData).toHaveBeenCalled();
+      expect(tripMocks.getGoogleMapsRouteMatrixData).toHaveBeenCalled();
       expect(result.data).toEqual([]);
     });
 
@@ -809,24 +824,46 @@ describe('ownerActions', () => {
         .mockReturnValueOnce(candidatesChain([orderBRow]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
         .mockReturnValueOnce(ridersChain([riderRow]));
-      // batched ETA 50 min > promise 18 min (prep 0 + solo 8 + buffer 10) → blocked
-      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
-        distanceKm: 5,
-        durationSeconds: 3000,
-        legs: [],
-      });
+      const resto = { lat: 24.79, lng: 85.01 };
+      const first = { lat: 24.80, lng: 85.02 };
+      const second = { lat: 24.806, lng: 85.026 };
+      // batched 11.5km ~1881s (31min) > promise 18min => blocked
+      const m = new Map<string, { distanceKm: number; durationSeconds: number }>();
+      m.set(matrixLegKey(resto, first), { distanceKm: 1.5, durationSeconds: Math.round(1.5 / 22 * 3600) });
+      m.set(matrixLegKey(first, second), { distanceKm: 10, durationSeconds: Math.round(10 / 22 * 3600) });
+      m.set(matrixLegKey(resto, second), { distanceKm: 2.2, durationSeconds: Math.round(2.2 / 22 * 3600) });
+      tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(m);
 
       const result = await getBatchRecommendations();
       expect(result.success).toBe(true);
       expect(result.data).toEqual([]);
     });
 
-    it('BUG-017: suppresses chips when route is unavailable and no stored distance basis exists', async () => {
+    it('BUG-017: matrix unavailable falls back to haversine estimate so still batchable (advisory)', async () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([{ ...orderBRow, distance_km: null }]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
         .mockReturnValueOnce(ridersChain([riderRow]));
-      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(null);
+      tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(null);
+
+      const result = await getBatchRecommendations();
+      expect(result.success).toBe(true);
+      expect(tripMocks.getGoogleMapsRouteMatrixData).toHaveBeenCalled();
+      // fallback estimate for these coords is ~3.12km and still within promise, so advisory chip appears
+      expect(result.data).toHaveLength(1);
+      expect(result.data![0].orderBId).toBe(ORDER_B_ID);
+    });
+
+    it('chip suppression on ETA miss via estimate fallback still holds', async () => {
+      // use far coordinates so even estimate is infeasible
+      const farOrder = { ...orderBRow, lat: 24.95, lng: 85.15, distance_km: 8, duration_seconds: 1300 };
+      const farAnchor = { ...anchorRow, lat: 24.80, lng: 85.02 };
+      mocks.mockFrom
+        .mockReturnValueOnce(candidatesChain([farOrder]))
+        .mockReturnValueOnce(anchorsChain([farAnchor]))
+        .mockReturnValueOnce(ridersChain([riderRow]));
+      // matrix returns null, fallback estimate: resto->far ~25km, trip ~27km => ~4400s >> promise => suppressed
+      tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(null);
 
       const result = await getBatchRecommendations();
       expect(result.success).toBe(true);
