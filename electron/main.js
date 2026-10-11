@@ -267,6 +267,13 @@ ipcMain.on('accept-order', (event, orderData) => {
   mainWindow?.webContents.send('accept-order-from-bell', orderData);
 });
 
+// Round-trip: the main window reports back whether acceptOrder actually
+// succeeded server-side, so the bell popup can show real state instead of
+// a fixed-timer "Accepted!" regardless of outcome.
+ipcMain.on('accept-order-result', (event, result) => {
+  bellWindow?.webContents.send('accept-order-result-from-main', result);
+});
+
 const printerService = require('./printer/printReceipt');
 
 ipcMain.handle('print-receipt', async (_event, kind, dto) => {

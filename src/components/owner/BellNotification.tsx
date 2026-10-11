@@ -8,11 +8,29 @@ import { formatFriendlyId } from '@/lib/formatFriendlyId';
 
 interface BellNotificationProps {
   orders: OrderRecord[];
-  onAccept: (orderId: string) => void;
+  onAccept: (orderId: string) => void | Promise<void>;
 }
 
 export default function BellNotification({ orders, onAccept }: BellNotificationProps) {
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  // Without this, a slow accept (e.g. Google Maps route lookup) leaves the
+  // button looking dead with no feedback, inviting a double-click that fires
+  // a second concurrent accept for the same order.
+  const [accepting, setAccepting] = useState<Set<string>>(new Set());
+
+  const handleAcceptClick = async (orderId: string) => {
+    if (accepting.has(orderId)) return;
+    setAccepting(prev => new Set(prev).add(orderId));
+    try {
+      await onAccept(orderId);
+    } finally {
+      setAccepting(prev => {
+        const next = new Set(prev);
+        next.delete(orderId);
+        return next;
+      });
+    }
+  };
   const hasConfirmedOrders = orders.some(o => o.order_status === 'confirmed' && !dismissed.has(o.id));
 
   // Audio loop: play bell sound continuously while confirmed orders exist
@@ -93,10 +111,11 @@ export default function BellNotification({ orders, onAccept }: BellNotificationP
                   Auto-reject in 5 min
                 </div>
                 <button
-                  onClick={() => onAccept(order.id)}
-                  className="flex-1 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors"
+                  onClick={() => handleAcceptClick(order.id)}
+                  disabled={accepting.has(order.id)}
+                  className="flex-1 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  Accept Order
+                  {accepting.has(order.id) ? 'Accepting\u2026' : 'Accept Order'}
                 </button>
               </div>
             </motion.div>

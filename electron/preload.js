@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateTrayBadge: (count) => ipcRenderer.send('update-tray-badge', count),
   playNotificationSound: () => ipcRenderer.send('play-notification-sound'),
   acceptOrder: (orderData) => ipcRenderer.send('accept-order', orderData),
+  reportAcceptResult: (result) => ipcRenderer.send('accept-order-result', result),
   dismissOrder: (orderData) => ipcRenderer.send('dismiss-order', orderData),
   printReceipt: (kind, dto) => ipcRenderer.invoke('print-receipt', kind, dto),
   testPrint: () => ipcRenderer.invoke('test-print'),
@@ -21,6 +22,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = (event, data) => callback(data);
     ipcRenderer.on('accept-order-from-bell', handler);
     return () => ipcRenderer.removeListener('accept-order-from-bell', handler);
+  },
+  onAcceptOrderResult: (callback) => {
+    const handler = (event, data) => callback(data);
+    ipcRenderer.on('accept-order-result-from-main', handler);
+    return () => ipcRenderer.removeListener('accept-order-result-from-main', handler);
   },
   onDismissOrderFromBell: (callback) => {
     const handler = (event, data) => callback(data);

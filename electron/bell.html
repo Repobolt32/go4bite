@@ -112,6 +112,7 @@
     let countdownInterval = null;
     let ringInterval = null;
     let accepted = false;
+    let acceptResultTimeout = null;
 
     const countdownEl = document.getElementById('countdown');
     const acceptBtn = document.getElementById('acceptBtn');
@@ -196,6 +197,7 @@
     function startCountdown() {
       remaining = TOTAL_SECONDS;
       accepted = false;
+      if (acceptResultTimeout) { clearTimeout(acceptResultTimeout); acceptResultTimeout = null; }
       countdownEl.textContent = 'Auto-reject in 5:00';
       countdownEl.className = 'countdown green';
       acceptBtn.disabled = false;
@@ -206,35 +208,76 @@
       startRinging();
     }
 
-    // Accept handler — Doherty Threshold: immediate feedback
+    function handleAcceptSuccess() {
+      acceptBtn.textContent = 'Accepted!';
+      acceptBtn.classList.add('accepted');
+      countdownEl.textContent = 'Order accepted';
+      countdownEl.className = 'countdown green';
+      setTimeout(() => {
+        if (window.electronAPI) window.electronAPI.hideBellWindow();
+      }, 1200);
+    }
+
+    function handleAcceptFailure(message) {
+      accepted = false;
+      acceptBtn.textContent = 'Retry Accept';
+      acceptBtn.disabled = false;
+      acceptBtn.style.background = '#dc2626';
+      countdownEl.textContent = message || 'Accept failed — tap to retry';
+      countdownEl.className = 'countdown red';
+    }
+
+    // Accept handler — Doherty Threshold: immediate feedback on click, but
+    // the "Accepted!" confirmation only fires once the dashboard confirms the
+    // order was actually accepted server-side. This used to be a fake fixed
+    // 300ms+1200ms timer that showed "Accepted!" no matter what happened on
+    // the server — if acceptOrder failed or was slow (e.g. Google Maps route
+    // lookup), the owner saw a false confirmation while the order sat
+    // unaccepted in the dashboard.
     acceptBtn.addEventListener('click', () => {
       if (accepted || acceptBtn.disabled) return;
       accepted = true;
       clearInterval(countdownInterval);
       stopRinging();
+      acceptBtn.style.background = '';
+
+      // Immediate visual feedback
+      acceptBtn.textContent = 'Accepting...';
+      acceptBtn.disabled = true;
+      countdownEl.textContent = 'Waiting for confirmation\u2026';
+      countdownEl.className = 'countdown amber';
 
       // Trigger actual acceptance in database via IPC!
       if (window.electronAPI && currentOrderId) {
         window.electronAPI.acceptOrder({ id: currentOrderId });
       }
 
-      // Immediate visual feedback
-      acceptBtn.textContent = 'Accepting...';
-      acceptBtn.disabled = true;
-
-      // Brief delay then show confirmed state
-      setTimeout(() => {
-        acceptBtn.textContent = 'Accepted!';
-        acceptBtn.classList.add('accepted');
-        countdownEl.textContent = 'Order accepted';
-        countdownEl.className = 'countdown green';
-
-        // Hide window after showing confirmation
-        setTimeout(() => {
-          if (window.electronAPI) window.electronAPI.hideBellWindow();
-        }, 1200);
-      }, 300);
+      // Safety net: if the dashboard never reports back (IPC hiccup, main
+      // window not loaded, etc.), don't lie about success — tell the owner to
+      // go check the dashboard instead of silently closing on a fake success.
+      if (acceptResultTimeout) clearTimeout(acceptResultTimeout);
+      acceptResultTimeout = setTimeout(() => {
+        handleAcceptFailure('No confirmation received — check the dashboard');
+      }, 15000);
     });
+
+    // Real result of the accept call, forwarded from the main dashboard
+    // window (which calls the actual acceptOrder server action) via the main
+    // process.
+    if (window.electronAPI && window.electronAPI.onAcceptOrderResult) {
+      window.electronAPI.onAcceptOrderResult((result) => {
+        if (!result || result.id !== currentOrderId || !accepted) return;
+        if (acceptResultTimeout) {
+          clearTimeout(acceptResultTimeout);
+          acceptResultTimeout = null;
+        }
+        if (result.success) {
+          handleAcceptSuccess();
+        } else {
+          handleAcceptFailure(result.error || 'Accept failed — tap to retry');
+        }
+      });
+    }
 
     // Dismiss handler — send dismiss-order event so dashboard can track it
     dismissBtn.addEventListener('click', () => {
