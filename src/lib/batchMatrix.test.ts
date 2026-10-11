@@ -14,7 +14,7 @@ const in30min = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 function pair(idA: string, a: MatrixPoint, idB: string, b: MatrixPoint): GatePair {
   return {
     key: `${idA}:${idB}`,
-    orderA: { id: idA, lat: a.lat, lng: a.lng, distance_km: null, duration_seconds: null, prep_deadline: in30min, order_status: 'preparing' },
+    orderA: { id: idA, lat: a.lat, lng: a.lng, distance_km: null, duration_seconds: null, prep_deadline: in30min, order_status: 'ready' },
     orderB: { id: idB, lat: b.lat, lng: b.lng, distance_km: null, duration_seconds: null, prep_deadline: in30min, order_status: 'ready' },
   };
 }
@@ -23,7 +23,7 @@ const realFetchSpy: MatrixFetch = async (origins, destinations) => {
   const m: MatrixResult = new Map();
   for (const o of origins) {
     for (const d of destinations) {
-      m.set(matrixLegKey(o, d), { distanceKm: 3.5, durationSeconds: 700 });
+      m.set(matrixLegKey(o, d), { distanceKm: 3.5, durationSeconds: Math.round(3.5 / 22 * 3600) });
     }
   }
   return m;
@@ -38,7 +38,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe('resolveBatchGate (BUG-061 Option A)', () => {
   it('makes 0 HTTP calls when the pre-filter kills every pair', async () => {
     const spy = vi.fn(realFetchSpy);
-    const verdicts = await resolveBatchGate('t', RESTO, [pair('a', NEAR_A, 'b', FAR_OPPOSITE)], spy, { includeFirstPrep: true });
+    const verdicts = await resolveBatchGate('t', RESTO, [pair('a', NEAR_B, 'b', FAR_OPPOSITE)], spy, { includeFirstPrep: true });
     expect(spy).not.toHaveBeenCalled();
     expect(verdicts.size).toBe(0);
   });

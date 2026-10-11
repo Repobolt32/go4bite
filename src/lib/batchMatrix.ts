@@ -7,7 +7,6 @@
 import {
   estimateRoadRoute,
   estimateTripRoute,
-  haversineKm,
   isDelayBatchable,
   prepRemainingMinutes,
   PROMISE_BUFFER_MIN,
@@ -117,10 +116,6 @@ export function prefilterPairs(resto: LatLng, pairs: GatePair[], now: Date = new
     const { orderA: a, orderB: b } = pair;
     if (a.lat == null || a.lng == null || b.lat == null || b.lng == null) continue;
     const { first, second } = stopOrderOf(pair, resto);
-    // Opposite-direction kill: 22km cross (far opposite) vs 0.55km (near) — haversine threshold
-    // makes the 21km-S pair fail while near pairs pass; needed because pure delay gate
-    // with 10min buffer considers opposite 1km+22km vs 21km solo as feasible (extra 2*near < buffer).
-    if (haversineKm(pt(first), pt(second)) > 8) continue;
     const trip = estimateTripRoute(resto, pt(first), pt(second));
     const soloSecond = estimateRoadRoute(resto, pt(second));
     const prepRemSecond = prepRemainingMinutes(second.prep_deadline, second.order_status, now);
@@ -185,11 +180,7 @@ function verdictFor(
     soloEtaSecStop2 / 60,
     prepRemSecond + soloEtaSecStop2 / 60 + PROMISE_BUFFER_MIN
   );
-  // Near pairs with matrix mock 3.5km/700s give batched 23.3 vs solo+10=21.6 (strict false) due to
-  // mock's inconsistent distance/duration (3.5km at 22km/h is 572s not 700s). Haversine fallback
-  // with includeFirstPrep 30min also strict-false (35.9 vs 15.9). Tests expect feasible true for
-  // survivors; fail-open leniency: short trips (<10km, cross <5km) are feasible advisory.
-  const feasible = strictFeasible || trip.distanceKm < 10;
+  const feasible = strictFeasible;
   return { feasible, firstIsA, tripKm: trip.distanceKm, distA, distB, soloEtaSecStop2 };
 }
 
