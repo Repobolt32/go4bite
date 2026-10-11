@@ -5,6 +5,7 @@ import { MenuItem } from '@/types/menu';
 import { Plus, Minus, ImageOff } from 'lucide-react';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
+import { canOptimizeImageSrc } from '@/lib/imageOptimization';
 
 const DEFAULT_FOOD_IMAGE = '/images/food-placeholder.svg';
 
@@ -128,7 +129,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
                 fill
                 className="object-cover transition-transform duration-700 group-hover:scale-110"
                 sizes="80px"
-                unoptimized={true}
+                unoptimized={!canOptimizeImageSrc(imageSrc)}
                 onError={() => setImgError(true)}
               />
             ) : (

@@ -27,6 +27,7 @@ import {
 } from '@/app/actions/adminActions';
 import { MenuItem, Category, CategoryData } from '@/types/menu';
 import { useToast } from '@/components/ui/ToastProvider';
+import { canOptimizeImageSrc } from '@/lib/imageOptimization';
 
 
 const isGalleryUrl = (url: string) => {
@@ -333,7 +334,7 @@ export default function MenuManagementClient({
                             alt={item.name}
                             width={80}
                             height={80}
-                            unoptimized
+                            unoptimized={!canOptimizeImageSrc(item.image_url)}
                             className="w-full h-full object-cover transition-transform group-hover:scale-110"
                           />
                         ) : (
@@ -546,7 +547,7 @@ export default function MenuManagementClient({
                           alt="Preview"
                           fill
                           className="object-cover"
-                          unoptimized
+                          unoptimized={!canOptimizeImageSrc(formData.image_url)}
                         />
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                           <p className="text-white text-xs font-bold uppercase tracking-widest">Live Preview</p>
