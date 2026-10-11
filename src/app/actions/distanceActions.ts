@@ -6,6 +6,9 @@ import { isValidLatLng } from '@/lib/validation';
 import { headers } from 'next/headers';
 import { getClientIp } from '@/lib/clientIp';
 import { rateLimit } from '@/lib/rateLimit';
+import type { LatLng } from '@/lib/batch';
+import type { MatrixResult } from '@/lib/batchMatrix';
+import { matrixLegKey } from '@/lib/tripRouteCache';
 
 const getGoogleMapsApiKey = () => process.env.GOOGLE_MAPS_API_KEY;
 
@@ -203,4 +206,101 @@ export async function getGoogleMapsTripRouteData(
         }))
       : [{ distanceKm, durationSeconds }];
   return { distanceKm, durationSeconds, legs };
+}
+
+interface RouteMatrixElement {
+  originIndex?: number;
+  destinationIndex?: number;
+  distanceMeters?: number;
+  duration?: string;
+  status?: { code?: number; message?: string };
+}
+
+const MATRIX_MAX_ELEMENTS = 625; // Google cap: 25 origins x 25 destinations
+
+async function postComputeRouteMatrix(
+  apiKey: string,
+  origins: LatLng[],
+  destinations: LatLng[]
+): Promise<RouteMatrixElement[] | null> {
+  const toWaypoint = (p: LatLng) => ({
+    waypoint: { location: { latLng: { latitude: p.lat, longitude: p.lng } } },
+  });
+  const body = {
+    origins: origins.map(toWaypoint),
+    destinations: destinations.map(toWaypoint),
+    travelMode: 'TWO_WHEELER',
+  };
+  try {
+    const res = await fetch('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'originIndex,destinationIndex,distanceMeters,duration,status',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+      next: { revalidate: 0 },
+    });
+    if (!res.ok) {
+      logger.error('[postComputeRouteMatrix] Google Route Matrix HTTP error', { status: res.status });
+      return null;
+    }
+    const data: unknown = await res.json();
+    if (Array.isArray(data)) return data as RouteMatrixElement[];
+    if (data && typeof data === 'object' && Array.isArray((data as { elements?: unknown }).elements)) {
+      return (data as { elements: RouteMatrixElement[] }).elements;
+    }
+    logger.error('[postComputeRouteMatrix] Google Route Matrix: unexpected response shape');
+    return null;
+  } catch (err) {
+    if (err instanceof Error && err.name === 'TimeoutError') {
+      logger.error('[postComputeRouteMatrix] Google Route Matrix timed out', { timeoutMs: 8000 });
+    } else {
+      logger.error('[postComputeRouteMatrix] Google Route Matrix request failed', { err });
+    }
+    return null;
+  }
+}
+
+export async function getGoogleMapsRouteMatrixData(
+  origins: LatLng[],
+  destinations: LatLng[]
+): Promise<MatrixResult | null> {
+  if (origins.length === 0 || destinations.length === 0) return null;
+  if (origins.length * destinations.length > MATRIX_MAX_ELEMENTS) {
+    logger.warn(
+      '[getGoogleMapsRouteMatrixData] Route Matrix request exceeds 625-element cap',
+      { origins: origins.length, destinations: destinations.length }
+    );
+    return null;
+  }
+  // Global backstop only — internal callers (batch gate), never user-facing.
+  if (!rateLimit('gmaps_matrix_global', 60).allowed) {
+    logger.warn('[getGoogleMapsRouteMatrixData] Google Route Matrix global rate limit hit');
+    return null;
+  }
+  for (const p of [...origins, ...destinations]) {
+    if (!isValidLatLng(p.lat, p.lng)) return null;
+  }
+  const apiKey = getGoogleMapsApiKey();
+  if (!apiKey) {
+    logger.error('[getGoogleMapsRouteMatrixData] GOOGLE_MAPS_API_KEY missing');
+    return null;
+  }
+  const elements = await postComputeRouteMatrix(apiKey, origins, destinations);
+  if (!elements) return null;
+  const out: MatrixResult = new Map();
+  origins.forEach((o, oi) => {
+    destinations.forEach((d, di) => {
+      const el = elements.find((e) => e.originIndex === oi && e.destinationIndex === di);
+      if (!el || el.distanceMeters == null || el.duration == null) return;
+      out.set(matrixLegKey(o, d), {
+        distanceKm: el.distanceMeters / 1000,
+        durationSeconds: parseDurationSeconds(el.duration),
+      });
+    });
+  });
+  return out;
 }
