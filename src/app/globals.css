@@ -16,7 +16,7 @@
   --color-surface-glass: rgba(255, 255, 255, 0.7);
   --color-surface-muted: #f8fafc;
   
-  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), system-ui, sans-serif;
   --font-mono: "Fira Code", monospace;
   
   --radius-bento: 2rem;
@@ -47,7 +47,7 @@
   --radius-store-lg: 16px;
   --radius-store-pill: 999px;
 
-  --font-display: var(--font-fraunces), serif;
+  --font-display: var(--font-jakarta), sans-serif;
   --font-body: var(--font-jakarta), sans-serif;
 }
 

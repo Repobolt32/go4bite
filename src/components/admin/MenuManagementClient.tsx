@@ -168,11 +168,7 @@ export default function MenuManagementClient({
     <div className="space-y-12 pb-32">
       {/* Header Actions */}
       <div className="flex flex-col gap-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white p-5 md:p-8 rounded-3xl border border-slate-100 shadow-sm relative overflow-hidden group">
-          <div className="relative z-10">
-            <h1 className="font-heading text-2xl font-bold text-slate-900 mb-1 uppercase tracking-tight">Menu Management</h1>
-            <p className="text-slate-500 font-medium tracking-wide text-sm md:text-base">Control your dishes, prices, and availability</p>
-          </div>
+        <div className="flex items-center justify-end gap-6 bg-white p-5 md:p-8 rounded-3xl border border-slate-100 shadow-sm relative overflow-hidden group">
           <button
             onClick={handleOpenAddModal}
             className="flex items-center justify-center gap-2 bg-primary text-white px-6 py-4 md:py-3 rounded-2xl font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20"
