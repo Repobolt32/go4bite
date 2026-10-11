@@ -255,7 +255,7 @@ export default function MenuManagementClient({
       <div className="flex flex-col gap-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white p-5 md:p-8 rounded-3xl border border-slate-100 shadow-sm relative overflow-hidden group">
           <div className="relative z-10">
-            <h1 className="text-2xl font-black text-slate-900 mb-1 uppercase tracking-tight">Menu Management</h1>
+            <h1 className="font-heading text-2xl font-bold text-slate-900 mb-1 uppercase tracking-tight">Menu Management</h1>
             <p className="text-slate-500 font-medium tracking-wide text-sm md:text-base">Control your dishes, prices, and availability</p>
           </div>
           <button
@@ -308,7 +308,7 @@ export default function MenuManagementClient({
             <div className="p-2 bg-primary/10 rounded-xl">
               <ChefHat className="text-primary" size={20} />
             </div>
-            <h2 className="text-xl font-black tracking-tight text-slate-800 uppercase tracking-widest">{cat.name}</h2>
+            <h2 className="font-heading text-xl font-bold tracking-tight text-slate-800 uppercase tracking-widest">{cat.name}</h2>
             <div className="flex-1 h-[1px] bg-slate-100" />
           </div>
 
@@ -467,7 +467,7 @@ export default function MenuManagementClient({
               <div className="p-8">
                 <div className="flex items-center justify-between mb-8">
                   <div>
-                    <h2 className="text-2xl font-black text-slate-900">
+                    <h2 className="font-heading text-2xl font-bold text-slate-900">
                       {modalMode === 'add' ? 'Add New Dish' : 'Edit Dish'}
                     </h2>
                     <p className="text-slate-500 text-sm">Fill in the details below</p>
