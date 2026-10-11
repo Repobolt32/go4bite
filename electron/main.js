@@ -3,6 +3,14 @@ const path = require('path');
 
 const isDev = !app.isPackaged;
 
+// Module-scope refs declared once. Without this, any path that skips
+// assignment (e.g. remote-server mode never spawns) leaves the identifier
+// undeclared and readers like stopServer() throw ReferenceError on quit.
+let mainWindow = null;
+let bellWindow = null;
+let tray = null;
+let serverProcess = null;
+
 if (isDev) {
   // BUG-063: GPU-off flags are a dev-machine workaround (restricted /
   // virtualized environments crash on GPU). Production must ship with
