@@ -1,12 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ASSUMED_TWO_WHEELER_KMPH,
   BATCH_MAX_SIZE,
   estimateOwnerSaving,
+  estimateRoadRoute,
+  estimateTripRoute,
   findLostBatchPairs,
   haversineKm,
   isDelayBatchable,
   prepRemainingMinutes,
   PROMISE_BUFFER_MIN,
+  ROAD_FACTOR_KM,
   suggestStops,
   type BatchableOrder,
   type LatLng,
@@ -220,6 +224,41 @@ describe('batch — simplified rule tripKm <= distA + distB', () => {
   describe('BATCH_MAX_SIZE', () => {
     it('caps MVP batches at 2 stops', () => {
       expect(BATCH_MAX_SIZE).toBe(2);
+    });
+  });
+
+  describe('road/trip estimators (BUG-060 accept-time fallback)', () => {
+    it('estimateRoadRoute scales haversine by ROAD_FACTOR_KM and derives duration at 22 km/h', () => {
+      const km = haversineKm(RESTO, NORTH_FAR);
+      const est = estimateRoadRoute(RESTO, NORTH_FAR);
+      expect(est.distanceKm).toBeCloseTo(km * ROAD_FACTOR_KM, 6);
+      expect(est.durationSeconds).toBeCloseTo(((km * ROAD_FACTOR_KM) / ASSUMED_TWO_WHEELER_KMPH) * 3600, 6);
+    });
+
+    it('estimateRoadRoute fails closed to 0 on invalid or identical input', () => {
+      expect(estimateRoadRoute(RESTO, { lat: NaN, lng: 79.35 }).distanceKm).toBe(0);
+      expect(estimateRoadRoute(RESTO, { lat: NaN, lng: 79.35 }).durationSeconds).toBe(0);
+      expect(estimateRoadRoute(RESTO, { ...RESTO }).distanceKm).toBe(0);
+      expect(estimateRoadRoute(RESTO, { ...RESTO }).durationSeconds).toBe(0);
+    });
+
+    it('estimateTripRoute adds the resto→first and first→second road legs', () => {
+      const est = estimateTripRoute(RESTO, NORTH_NEAR, NORTH_FAR);
+      expect(est.distanceKm).toBeCloseTo(
+        estimateRoadRoute(RESTO, NORTH_NEAR).distanceKm +
+          estimateRoadRoute(NORTH_NEAR, NORTH_FAR).distanceKm,
+        6,
+      );
+      expect(est.durationSeconds).toBeCloseTo(
+        estimateRoadRoute(RESTO, NORTH_NEAR).durationSeconds +
+          estimateRoadRoute(NORTH_NEAR, NORTH_FAR).durationSeconds,
+        6,
+      );
+    });
+
+    it('estimateTripRoute fails closed to 0 on invalid input', () => {
+      expect(estimateTripRoute(RESTO, { lat: Infinity, lng: 0 }, NORTH_FAR).distanceKm).toBe(0);
+      expect(estimateTripRoute(RESTO, { lat: Infinity, lng: 0 }, NORTH_FAR).durationSeconds).toBe(0);
     });
   });
 });

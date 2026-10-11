@@ -63,6 +63,42 @@ export function haversineKm(a: LatLng, b: LatLng): number {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(clampedH));
 }
 
+/** BUG-060 fallback constants: straight-line → road scaling and the assumed
+ *  average two-wheeler city speed used to derive an ETA from distance. */
+export const ROAD_FACTOR_KM = 1.3;
+export const ASSUMED_TWO_WHEELER_KMPH = 22;
+
+export interface EstimatedLeg {
+  distanceKm: number;
+  durationSeconds: number;
+}
+
+function secondsForKm(km: number): number {
+  if (km <= 0) return 0;
+  return (km / ASSUMED_TWO_WHEELER_KMPH) * 3600;
+}
+
+/**
+ * Haversine straight line scaled by a road factor — the fail-open estimate an
+ * accept path uses when the order row has no stored route data. Mirrors
+ * haversineKm's fail-closed 0 on invalid input. Estimates are advisory: never
+ * gate money or dispatch feasibility on them alone.
+ */
+export function estimateRoadRoute(from: LatLng, to: LatLng): EstimatedLeg {
+  const km = haversineKm(from, to) * ROAD_FACTOR_KM;
+  return { distanceKm: km, durationSeconds: secondsForKm(km) };
+}
+
+/**
+ * Additive trip estimate resto → first → second (stop order must already be
+ * resolved by suggestStops). Fails closed to 0 on invalid input.
+ */
+export function estimateTripRoute(resto: LatLng, first: LatLng, second: LatLng): EstimatedLeg {
+  const km =
+    estimateRoadRoute(resto, first).distanceKm + estimateRoadRoute(first, second).distanceKm;
+  return { distanceKm: km, durationSeconds: secondsForKm(km) };
+}
+
 function stopLatLng(order: BatchableOrder): LatLng | null {
   if (order.lat === null || order.lng === null) return null;
   return { lat: order.lat, lng: order.lng };
