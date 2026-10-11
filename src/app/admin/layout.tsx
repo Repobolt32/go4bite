@@ -194,7 +194,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           }
         } catch {}
       }
-    }, 5000);
+    }, 15000);
 
     return () => {
       cancelled = true;
@@ -295,7 +295,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       const api = getElectronAPI();
       if (api && api.onAcceptOrderFromBell) {
         const unsubscribe = api.onAcceptOrderFromBell(async (orderData: { id: string }) => {
-          if (orderData && orderData.id) {
+          if (!orderData || !orderData.id) return;
+          // Previously unguarded: a thrown error here (network blip, Vercel
+          // function timeout, etc.) became an unhandled rejection — no toast,
+          // no state change, and the bell popup had already shown a fake
+          // "Accepted!" on its own fixed timer regardless of this outcome.
+          // Both sides are now reconciled: errors are surfaced, and the real
+          // result is reported back so the popup reflects what actually
+          // happened server-side.
+          try {
             const { acceptOrder } = await import('@/app/actions/ownerActions');
             const result = await acceptOrder(orderData.id);
             if (result.success) {
@@ -306,9 +314,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   push('KOT print failed: ' + res.error, 'error');
                 }
               });
+              api.reportAcceptResult?.({ id: orderData.id, success: true });
             } else {
               push('Failed to accept: ' + result.error, 'error');
+              api.reportAcceptResult?.({ id: orderData.id, success: false, error: result.error });
             }
+          } catch (err) {
+            const message = err instanceof Error ? err.message : 'Network error — check connection and try again';
+            push('Failed to accept: ' + message, 'error');
+            api.reportAcceptResult?.({ id: orderData.id, success: false, error: message });
           }
         });
         return unsubscribe;
@@ -317,18 +331,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [push]);
 
   const handleAcceptFromBell = async (orderId: string) => {
-    const { acceptOrder } = await import('@/app/actions/ownerActions');
-    const result = await acceptOrder(orderId);
-    if (result.success) {
-      setConfirmedOrders(prev => prev.filter(o => o.id !== orderId));
-      notifiedOrderIdsRef.current.delete(orderId);
-      printReceipt('kot', orderId).then((res) => {
-        if (!res.ok && res.error !== PRINT_SKIPPED) {
-          push('KOT print failed: ' + res.error, 'error');
-        }
-      });
-    } else {
-      push('Failed to accept: ' + result.error, 'error');
+    try {
+      const { acceptOrder } = await import('@/app/actions/ownerActions');
+      const result = await acceptOrder(orderId);
+      if (result.success) {
+        setConfirmedOrders(prev => prev.filter(o => o.id !== orderId));
+        notifiedOrderIdsRef.current.delete(orderId);
+        printReceipt('kot', orderId).then((res) => {
+          if (!res.ok && res.error !== PRINT_SKIPPED) {
+            push('KOT print failed: ' + res.error, 'error');
+          }
+        });
+      } else {
+        push('Failed to accept: ' + result.error, 'error');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Network error — check connection and try again';
+      push('Failed to accept: ' + message, 'error');
     }
   };
 

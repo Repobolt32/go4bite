@@ -57,8 +57,8 @@ describe('OwnerDashboardClient poll gate (F1)', () => {
     const recBefore = vi.mocked(getBatchRecommendations).mock.calls.length;
     const alertsBefore = vi.mocked(getLostBatchAlerts).mock.calls.length;
 
-    await act(async () => { vi.advanceTimersByTime(5000); });
-    await act(async () => { vi.advanceTimersByTime(5000); });
+    await act(async () => { vi.advanceTimersByTime(15000); });
+    await act(async () => { vi.advanceTimersByTime(15000); });
 
     expect(vi.mocked(getBatchRecommendations).mock.calls.length).toBe(recBefore);
     expect(vi.mocked(getLostBatchAlerts).mock.calls.length).toBe(alertsBefore);

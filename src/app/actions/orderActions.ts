@@ -10,6 +10,7 @@ import { CartItem } from '@/types/menu';
 import { Database } from '@/types/database.types';
 import { RazorpayPaymentCallback } from '@/types/payment';
 import { getGoogleMapsRouteData } from './distanceActions';
+import { fetchLegRouteCached } from '@/lib/tripRouteCache';
 import { calculateDeliveryFee } from '@/lib/pricing';
 import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
 import {
@@ -137,22 +138,14 @@ export async function createOrder(input: OrderInput) {
       }
     }
 
-    try {
-      const licenseState = await getLicenseState();
-      if (licenseState === 'locked') {
-        return {
-          success: false as const,
-          error: 'Online ordering is temporarily unavailable. Please call the restaurant to place your order.',
-        };
-      }
-    } catch {
-      if (process.env.LICENSE_FAIL_MODE === 'closed') {
-        return {
-          success: false as const,
-          error: 'Online ordering is temporarily unavailable. Please call the restaurant to place your order.',
-        };
-      }
-      // fail open — allow order when license check throws
+    const licenseStatus = await getLicenseState()
+      .then((state) => (state === 'locked' ? 'locked' : 'ok'))
+      .catch(() => (process.env.LICENSE_FAIL_MODE === 'closed' ? 'closed' : 'ok'));
+    if (licenseStatus !== 'ok') {
+      return {
+        success: false as const,
+        error: 'Online ordering is temporarily unavailable. Please call the restaurant to place your order.',
+      };
     }
     const limitResult = rateLimit(`create_order_${input.customer_phone}`, 10);
     if (!limitResult.allowed) {
@@ -161,14 +154,17 @@ export async function createOrder(input: OrderInput) {
 
     // Fetch actual menu item prices from DB to prevent client-side price tampering
     const menuItemIds = input.items.map(item => item.id);
-    let priceMap = new Map<string, number>();
-    let serverTotal = 0;
 
-    const { data: menuItems, error: menuError } = await supabaseAdmin
-      .from('menu_items')
-      .select('id, price, name')
-      .eq('is_available', true)
-      .in('id', menuItemIds);
+    // One round trip instead of four: these reads are independent (validation
+    // order below is unchanged) so they are fetched concurrently.
+    const [menuRes, offersRes, settingsRes, appSettingsRes] = await Promise.all([
+      supabaseAdmin.from('menu_items').select('id, price, name').eq('is_available', true).in('id', menuItemIds),
+      supabaseAdmin.from('offers').select('*').eq('active', true),
+      supabaseAdmin.from('restaurant_settings').select('min_order_amount, open_time, close_time').eq('id', 1).single(),
+      supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius').eq('id', 'global').single(),
+    ]);
+
+    const { data: menuItems, error: menuError } = menuRes;
 
     if (menuError || !menuItems || menuItems.length !== menuItemIds.length) {
       const availableIds = new Set((menuItems || []).map(m => m.id));
@@ -185,9 +181,10 @@ export async function createOrder(input: OrderInput) {
     }
 
     // Build price and name lookup
-    priceMap = new Map(menuItems.map(m => [m.id, m.price]));
+    const priceMap = new Map(menuItems.map(m => [m.id, m.price]));
 
     // Recalculate total server-side
+    let serverTotal = 0;
     for (const item of input.items) {
       const dbPrice = priceMap.get(item.id);
       if (dbPrice == null) {
@@ -198,11 +195,8 @@ export async function createOrder(input: OrderInput) {
 
     logger.log(`[createOrder] Price validation: client total=${input.total_amount}, server total=${serverTotal}`);
 
-    // Fetch active offers and filter by time window
-    const { data: activeOffers } = await supabaseAdmin
-      .from('offers')
-      .select('*')
-      .eq('active', true);
+    // Filter active offers by time window
+    const { data: activeOffers } = offersRes;
 
     const now = new Date();
     const validOffers = (activeOffers || []).filter(offer => {
@@ -213,11 +207,7 @@ export async function createOrder(input: OrderInput) {
 
     // Check restaurant settings before creating order (operating hours, min order amount).
     // Spec D1: the on/off gate is delivery_enabled below (single source of truth).
-    const { data: settings } = await supabaseAdmin
-      .from('restaurant_settings')
-      .select('min_order_amount, open_time, close_time')
-      .eq('id', 1)
-      .single();
+    const { data: settings } = settingsRes;
 
     if (settings) {
       if (!isWithinOperatingHours(settings.open_time, settings.close_time)) {
@@ -231,11 +221,7 @@ export async function createOrder(input: OrderInput) {
     }
 
     // Check app-level serviceability settings (delivery toggle + radius)
-    const { data: appSettings } = await supabaseAdmin
-      .from('app_settings')
-      .select('delivery_enabled, max_delivery_radius')
-      .eq('id', 'global')
-      .single();
+    const { data: appSettings } = appSettingsRes;
 
     if (appSettings && appSettings.delivery_enabled === false) {
       logger.warn('[createOrder] FAILURE: Delivery is disabled in app_settings');
@@ -261,7 +247,10 @@ export async function createOrder(input: OrderInput) {
     } catch {
       return { success: false, error: 'Restaurant location not configured. Contact support.' };
     }
-    const routeData = await getGoogleMapsRouteData(restoCoords.lat, restoCoords.lng, input.lat, input.lng);
+    const legKey = `leg:${restoCoords.lat.toFixed(4)},${restoCoords.lng.toFixed(4)}:${input.lat.toFixed(4)},${input.lng.toFixed(4)}`;
+    const routeData = await fetchLegRouteCached(legKey, () =>
+      getGoogleMapsRouteData(restoCoords.lat, restoCoords.lng, input.lat, input.lng)
+    );
     if (!routeData) {
       logger.warn('[createOrder] FAILURE: Could not calculate delivery route. Google Maps unavailable.');
       return { success: false, error: 'Unable to calculate delivery route. Please try again.' };

@@ -36,7 +36,7 @@ export default function LiveOrderBanner() {
         };
 
         checkActiveOrders();
-        const interval = setInterval(checkActiveOrders, 10000);
+        const interval = setInterval(checkActiveOrders, 30000);
         return () => {
             cancelled = true;
             clearInterval(interval);

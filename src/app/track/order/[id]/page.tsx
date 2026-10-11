@@ -78,7 +78,7 @@ export default function SingleOrderPage() {
       if (freshData && freshData.order_status !== orderStatusRef.current) {
         setOrder(freshData);
       }
-    }, 5000);
+    }, 10000);
 
     return () => {
       if (pollForLoad) clearInterval(pollForLoad);
@@ -103,7 +103,7 @@ export default function SingleOrderPage() {
       <div className="min-h-screen bg-gray-50">
         <Header />
         <div className="text-center pt-20">
-          <h2 className="text-2xl font-black text-gray-900">Order Not Found</h2>
+          <h2 className="font-heading text-2xl font-bold text-gray-900">Order Not Found</h2>
         </div>
       </div>
     );
@@ -140,7 +140,7 @@ export default function SingleOrderPage() {
             Back to List
           </Link>
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <h2 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight text-center sm:text-left">{order.friendly_id}</h2>
+            <h2 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight text-center sm:text-left">{order.friendly_id}</h2>
             <div className="text-center sm:text-right">
               <span className="block text-[10px] font-black text-gray-300 uppercase tracking-widest mb-1">Status</span>
               <span
@@ -174,7 +174,7 @@ export default function SingleOrderPage() {
         {/* Right Column: Order Details */}
         <section className="space-y-6">
           <div className="bg-white p-5 sm:p-8 rounded-bento shadow-xl shadow-gray-200 border border-gray-100">
-            <h3 className="text-xl font-black text-gray-900 mb-6 flex items-center gap-3">
+            <h3 className="font-heading text-xl font-bold text-gray-900 mb-6 flex items-center gap-3">
               <ReceiptText size={22} className="text-primary" />
               Order Summary
             </h3>

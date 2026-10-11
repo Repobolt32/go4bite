@@ -222,7 +222,7 @@ export default function RiderDashboardPage() {
     if (!rider?.id) return;
     const pollInterval = setInterval(() => {
       refreshDataRef.current();
-    }, 5000);
+    }, 10000);
     return () => clearInterval(pollInterval);
   }, [rider?.id]);
 
@@ -354,7 +354,7 @@ export default function RiderDashboardPage() {
       {/* Header */}
       <header className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Hi, {rider.name}</h1>
+          <h1 className="font-heading text-2xl font-bold tracking-tight">Hi, {rider.name}</h1>
           <p className="text-[#9C9C9C] text-xs font-medium tracking-wide mt-1">
             {isOnline ? '● Online & Ready' : '○ Currently Offline'}
           </p>

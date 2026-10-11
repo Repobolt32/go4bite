@@ -22,11 +22,16 @@ function getAnonKey(): string {
   );
 }
 
-function makeClient(): SupabaseClient<Database> {
-  return createClient<Database>(
-    requireEnv(process.env.NEXT_PUBLIC_SUPABASE_URL, 'NEXT_PUBLIC_SUPABASE_URL'),
-    getAnonKey()
-  );
+let cachedClient: SupabaseClient<Database> | null = null;
+
+function getClient(): SupabaseClient<Database> {
+  if (!cachedClient) {
+    cachedClient = createClient<Database>(
+      requireEnv(process.env.NEXT_PUBLIC_SUPABASE_URL, 'NEXT_PUBLIC_SUPABASE_URL'),
+      getAnonKey()
+    );
+  }
+  return cachedClient;
 }
 
 // Lazy proxy: defers env validation to first use so `next build` and CI
@@ -36,7 +41,7 @@ export const supabase: SupabaseClient<Database> = new Proxy(
   {} as SupabaseClient<Database>,
   {
     get(_target, prop, receiver) {
-      const client = makeClient();
+      const client = getClient();
       const value = Reflect.get(client as object, prop, receiver);
       return typeof value === 'function' ? value.bind(client) : value;
     },

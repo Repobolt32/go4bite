@@ -20,10 +20,15 @@ function getServiceKey(): string {
   );
 }
 
-function makeAdminClient(): SupabaseClient<Database> {
-  return createClient<Database>(requireEnv('NEXT_PUBLIC_SUPABASE_URL'), getServiceKey(), {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+let cachedAdminClient: SupabaseClient<Database> | null = null;
+
+function getAdminClient(): SupabaseClient<Database> {
+  if (!cachedAdminClient) {
+    cachedAdminClient = createClient<Database>(requireEnv('NEXT_PUBLIC_SUPABASE_URL'), getServiceKey(), {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return cachedAdminClient;
 }
 
 /**
@@ -34,7 +39,7 @@ export const supabaseAdmin: SupabaseClient<Database> = new Proxy(
   {} as SupabaseClient<Database>,
   {
     get(_target, prop, receiver) {
-      const client = makeAdminClient();
+      const client = getAdminClient();
       const value = Reflect.get(client as object, prop, receiver);
       return typeof value === 'function' ? value.bind(client) : value;
     },
