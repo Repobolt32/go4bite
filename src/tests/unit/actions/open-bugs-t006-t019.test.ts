@@ -256,6 +256,18 @@ describe('Open Bugs Verification (T-006, T-010, T-011, T-012, T-015, T-019)', ()
             }),
           };
         }
+        if (table === 'app_settings') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                single: vi.fn().mockResolvedValue({
+                  data: { delivery_enabled: true, max_delivery_radius: null },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
         return {};
       });
 
@@ -325,6 +337,18 @@ describe('Open Bugs Verification (T-006, T-010, T-011, T-012, T-015, T-019)', ()
                 single: vi.fn().mockResolvedValue({
                   // Set operating hours to 00:00 - 00:01 (closed almost always)
                   data: { online_status: true, min_order_amount: 0, open_time: '04:00', close_time: '04:01' },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'app_settings') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                single: vi.fn().mockResolvedValue({
+                  data: { delivery_enabled: true, max_delivery_radius: null },
                   error: null,
                 }),
               }),
