@@ -1,6 +1,6 @@
 # KNOWN-BUGS
 
-Performance wounds found during the 2026-10-11 investigation. **BUG-060, BUG-061, BUG-062 and BUG-063 are FIXED** on branch `new` (2026-10-11). Verification per section below; post-deploy checks at the end.
+Performance wounds found during the 2026-10-11/2026-10-12 investigation. **BUG-060, BUG-061, BUG-062, BUG-063 and BUG-064 are FIXED** (2026-10-12). Verification per section below; post-deploy checks at the end.
 
 Root infra context (fixed 2026-10-11, commit `0c63242`, deployed): `iad1`→`bom1` region pin, sequential-read parallelization, checkout route cache, poll slowdowns; warm prod latencies ~90-120ms.
 
@@ -75,6 +75,32 @@ All three advisory sweeps (`getBatchRecommendations`, `getLostBatchAlerts` in `s
 - Rider accept caches the haversine fallback as a trip-cache entry: a transient Google failure suppresses a Google retry for the 120s TTL (intent: keep the 2nd accept at 1 API call).
 - `makeCachedMatrixFetch` over-fetches the miss rectangle (missed destinations × origins) — accepted to keep the one-call invariant.
 - `recordsEqual` is JSON.stringify-based (key-order sensitive; fixtures control order).
+
+---
+
+## BUG-064 — FIXED: frozen rider dot passed off as "live" when the writer died
+
+2026-10-12 live incident (Ankit Kumar ₹385 order): the customer tracker polled
+`getRiderLocationForOrder` every 10s (verified: 44 polls/5min, all 200) while
+the write path was dead — `rider_locations` newest row frozen at 06:36:20 UTC,
+0 POSTs to `/api/rider/location`. The page kept re-baselining the stale stored
+fix as "fresh" on every visit because freshness was measured from client
+arrival, not server write-time.
+
+- `locationTs` — `getRiderLocationForOrder` now returns the server write-time
+  (newest `rider_locations.created_at`) alongside the fix; composite index
+  `idx_rider_locations_rider_created (rider_id, created_at DESC)` added.
+- Tracker badge `rider-fix-age` counts from server time (clock-skew offset
+  applied); a working-but-stationary rider keeps history rows flowing so the
+  badge stays hidden; a dead writer surfaces "Location updated N min ago".
+- Diagnostic driver for write-path proof: `scripts/drive_rider_location.mjs`.
+
+Open observation (environment, not code): the rider simulation stopped posting
+at 06:36:20 UTC — whatever carried it (tunnel/dev server/sim tab) died. The
+APK (`android/app/src/main/assets/capacitor.config.json`) points at prod;
+the web dashboard streams while mounted.
+
+---
 
 ## Not in scope / parked
 - Printer code not working — user: "leave it, for now."
