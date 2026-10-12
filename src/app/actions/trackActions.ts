@@ -6,6 +6,50 @@ import type { OrderRecord, OrderSummary, OrderRow } from '@/types/orders';
 import { toOrderRecord, toOrderSummary } from '@/types/orders';
 import { isValidUUID } from '@/lib/validation';
 import { logger } from '@/lib/logger';
+import { rateLimit } from '@/lib/rateLimit';
+import { headers } from 'next/headers';
+
+// BUG-064 follow-up: rate limits are scoped per (client, order) so independent
+// viewers of one shared tracking link never starve each other. The legacy
+// per-order reader keeps its own distinct bucket.
+const UNIFIED_READ_LIMIT = 40;
+const LEGACY_READ_LIMIT = 20;
+
+async function clientKey(): Promise<string> {
+  try {
+    const h = await headers();
+    const forwarded = h.get('x-forwarded-for') ?? '';
+    const ip = forwarded.split(',')[0]?.trim();
+    return ip || 'unknown';
+  } catch {
+    // No request scope (e.g. direct invocation in tests): fall back to a
+    // shared per-order bucket rather than failing.
+    return 'unknown';
+  }
+}
+
+/** Parse a timestamp to ISO, or null when absent/malformed (never throws). */
+function safeIso(ts: unknown): string | null {
+  if (typeof ts !== 'string' || ts.length === 0) return null;
+  const ms = new Date(ts).getTime();
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/**
+ * Authoritative "now" from the DB clock — the same clock that stamps
+ * riders.location_updated_at — so writer and reader can never disagree.
+ * Falls back to the app clock if the db_now() function is unavailable.
+ */
+async function dbServerNow(): Promise<string> {
+  try {
+    const { data, error } = await supabaseAdmin.rpc('db_now');
+    if (!error && data) return safeIso(data) ?? new Date().toISOString();
+    if (error) logger.warn('db_now() unavailable, falling back to app clock:', error.message);
+  } catch (err) {
+    logger.warn('db_now() call failed, falling back to app clock:', err);
+  }
+  return new Date().toISOString();
+}
 
 export async function getOrdersByPhone(phone: string): Promise<OrderSummary[]> {
   const auth = await verifyCustomerSession();
@@ -90,17 +134,28 @@ export async function getServerNow(): Promise<string> {
   return new Date().toISOString();
 }
 
-export type RiderLocationResult = {
-  riderId: string;
-  location: { lat: number; lng: number } | null;
-  /** ISO write-time of the rider's newest history row; null when no history. */
-  locationTs: string | null;
-};
+export type RiderLocationResult =
+  | {
+      success: true;
+      riderId: string;
+      location: { lat: number; lng: number } | null;
+      /** ISO write-time of the rider's newest fix; null when no timestamp. */
+      locationTs: string | null;
+    }
+  | {
+      success: false;
+      error?: string;
+    };
 
 export async function getRiderLocationForOrder(
   orderId: string
 ): Promise<RiderLocationResult | null> {
   if (!isValidUUID(orderId)) return null;
+
+  const limitResult = rateLimit(`rider_location_read_${orderId}`, LEGACY_READ_LIMIT);
+  if (!limitResult.allowed) {
+    return { success: false, error: 'Too many requests' };
+  }
 
   const { data: order } = await supabaseAdmin
     .from('orders')
@@ -112,20 +167,94 @@ export async function getRiderLocationForOrder(
 
   const { data: rider } = await supabaseAdmin
     .from('riders')
-    .select('current_location')
+    .select('current_location, location_updated_at')
     .eq('id', order.rider_id)
     .single();
 
-  const { data: latestFix } = await supabaseAdmin
-    .from('rider_locations')
-    .select('created_at')
-    .eq('rider_id', order.rider_id)
-    .order('created_at', { ascending: false })
-    .limit(1);
+  const rawTs = (rider as { location_updated_at?: string | null })?.location_updated_at;
+  const locationTs = safeIso(rawTs);
 
   return {
+    success: true,
     riderId: order.rider_id,
     location: (rider?.current_location as { lat: number; lng: number }) || null,
-    locationTs: latestFix?.[0]?.created_at ?? null,
+    locationTs,
+  };
+}
+
+export type OrderTrackingDataResult =
+  | {
+      success: true;
+      order: OrderRecord;
+      serverNow: string;
+      riderLocation: RiderLocationResult | null;
+    }
+  | {
+      success: false;
+      reason: 'not_found' | 'server_error' | 'rate_limited';
+    };
+
+/**
+ * Unified tracking reader (IB5).
+ * Fetches order record, fresh DB-clock serverNow, and assigned rider location in
+ * a single RPC chain, rate-limited to 40/min per (client, order) so independent
+ * viewers of a shared link never starve each other.
+ */
+export async function getOrderTrackingData(
+  orderId: string
+): Promise<OrderTrackingDataResult> {
+  if (!isValidUUID(orderId)) {
+    return { success: false, reason: 'not_found' };
+  }
+
+  const limitResult = rateLimit(
+    `order_tracking_read_${await clientKey()}_${orderId}`,
+    UNIFIED_READ_LIMIT
+  );
+  if (!limitResult.allowed) {
+    return { success: false, reason: 'rate_limited' };
+  }
+
+  const { data: orderRow, error: orderErr } = await supabaseAdmin
+    .from('orders')
+    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at')
+    .eq('id', orderId)
+    .single();
+
+  if (orderErr) {
+    if (orderErr.code === 'PGRST116') {
+      return { success: false, reason: 'not_found' };
+    }
+    logger.error('Error fetching order for tracking:', orderErr);
+    return { success: false, reason: 'server_error' };
+  }
+
+  const orderRecord = toOrderRecord(orderRow as OrderRow);
+  const serverNow = await dbServerNow();
+
+  let riderLocation: RiderLocationResult | null = null;
+  if (orderRecord.rider_id) {
+    const { data: rider } = await supabaseAdmin
+      .from('riders')
+      .select('current_location, location_updated_at')
+      .eq('id', orderRecord.rider_id)
+      .single();
+
+    const rawTs = (rider as { location_updated_at?: string | null })?.location_updated_at;
+    const locationTs = safeIso(rawTs);
+
+    riderLocation = {
+      success: true,
+      riderId: orderRecord.rider_id,
+      location: (rider?.current_location as { lat: number; lng: number }) || null,
+      locationTs,
+    };
+  }
+
+  return {
+    success: true,
+    order: orderRecord,
+    serverNow,
+    riderLocation,
   };
 }

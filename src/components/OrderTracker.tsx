@@ -56,6 +56,9 @@ export default function OrderTracker({
   initialCustomerHelpMessage = null,
   createdAt = null,
   serverNow = null,
+  riderLocationProp = undefined,
+  locationTsProp = undefined,
+  disableInternalPolling = false,
   onCancel,
   onSendHelp,
 }: {
@@ -72,6 +75,9 @@ export default function OrderTracker({
   initialCustomerHelpMessage?: string | null;
   createdAt?: string | null;
   serverNow?: string | null;
+  riderLocationProp?: { lat: number; lng: number } | null;
+  locationTsProp?: string | null;
+  disableInternalPolling?: boolean;
   onCancel?: (reason?: string) => Promise<{ success: boolean; error?: string }>;
   onSendHelp?: (message: string) => Promise<{ success: boolean; error?: string }>;
 }) {
@@ -84,12 +90,15 @@ export default function OrderTracker({
   const [etaMins, setEtaMins] = useState<number | null>(null);
   const [isMapMaximized, setIsMapMaximized] = useState(false);
 
-  // Clock skew correction: compute offset between server time and client time
+  // Clock skew correction: compute offset between server time and client time.
+  // A malformed serverNow must be ignored (keep the last good offset) rather
+  // than poisoning the offset with NaN and silently disabling freshness.
   const [clockOffset, setClockOffset] = useState(0);
   useEffect(() => {
-    if (serverNow) {
-      setClockOffset(new Date(serverNow).getTime() - Date.now());
-    }
+    if (!serverNow) return;
+    const serverMs = new Date(serverNow).getTime();
+    if (!Number.isFinite(serverMs)) return;
+    setClockOffset(serverMs - Date.now());
   }, [serverNow]);
   const getServerTime = useCallback(() => Date.now() + clockOffset, [clockOffset]);
 
@@ -207,10 +216,30 @@ export default function OrderTracker({
     };
   }, [orderId]);
 
+  const updateFixTs = useCallback((rawTs: string | null | undefined) => {
+    if (!rawTs) return;
+    const parsed = new Date(rawTs).getTime();
+    if (Number.isFinite(parsed)) {
+      setFixTs(parsed);
+    }
+  }, []);
+
+  // IB5: Sync rider location and fix timestamp from props when parent drives the poll
+  useEffect(() => {
+    if (riderLocationProp !== undefined) {
+      if (riderLocationProp) {
+        acceptFix(riderLocationProp);
+      }
+      updateFixTs(locationTsProp);
+    }
+  }, [riderLocationProp, locationTsProp, updateFixTs]);
+
   useEffect(() => {
     // Rapido deliveries have no in-app rider: never poll, never arm the 30s
     // "Rider location unavailable" timeout.
     if (status !== 'out_for_delivery' || rapidoBookedAt) return;
+    // IB5: When parent drives the tracking poll, disable duplicate internal polling
+    if (disableInternalPolling) return;
 
     let cancelled = false;
     let locationTimeout: ReturnType<typeof setTimeout> | null = setTimeout(() => {
@@ -223,13 +252,11 @@ export default function OrderTracker({
       if (cancelled) return;
       const res = await getRiderLocationForOrder(orderId);
       if (cancelled) return;
-      if (res && res.location) {
+      if (res && res.success !== false && res.location) {
         acceptFix(res.location);
-        // BUG-064: badge age is anchored to the SERVER write-time, not the
-        // client's arrival wall-clock — a page reload no longer re-baselines a
-        // stale stored fix as fresh. Same coords are accepted for ts updates so
-        // a healthy stationary rider's badge does not count up.
-        setFixTs(res.locationTs ? new Date(res.locationTs).getTime() : null);
+        // BUG-064 / IB3: safely guard timestamp parsing. Invalid/NaN values retain
+        // the last known valid fixTs so badge age remains stable without disappearing.
+        updateFixTs(res.locationTs);
         if (locationTimeout) {
           clearTimeout(locationTimeout);
           locationTimeout = null;
@@ -240,13 +267,9 @@ export default function OrderTracker({
     const firstFetch = async () => {
       const res = await getRiderLocationForOrder(orderId);
       if (cancelled) return;
-      if (res && res.location) {
+      if (res && res.success !== false && res.location) {
         acceptFix(res.location);
-        // BUG-064: badge age is anchored to the SERVER write-time, not the
-        // client's arrival wall-clock — a page reload no longer re-baselines a
-        // stale stored fix as fresh. Same coords are accepted for ts updates so
-        // a healthy stationary rider's badge does not count up.
-        setFixTs(res.locationTs ? new Date(res.locationTs).getTime() : null);
+        updateFixTs(res.locationTs);
         if (locationTimeout) {
           clearTimeout(locationTimeout);
           locationTimeout = null;
@@ -260,7 +283,7 @@ export default function OrderTracker({
       if (pollInterval) clearInterval(pollInterval);
       if (locationTimeout) clearTimeout(locationTimeout);
     };
-  }, [orderId, status, rapidoBookedAt]);
+  }, [orderId, status, rapidoBookedAt, disableInternalPolling, updateFixTs]);
 
   const currentStepIndex = steps.findIndex((s) => s.id === status);
 
@@ -465,7 +488,7 @@ export default function OrderTracker({
                     {isMapMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                   </button>
                 )}
-                {riderLocation && fixTs !== null && now !== null &&
+                {riderLocation && fixTs !== null && Number.isFinite(fixTs) && now !== null &&
                   getServerTime() - fixTs > 60000 && (
                   <span
                     data-testid="rider-fix-age"

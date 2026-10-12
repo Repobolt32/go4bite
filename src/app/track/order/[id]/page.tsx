@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useParams } from 'next/navigation';
-import { getOrderById, getServerNow } from '@/app/actions/trackActions';
+import { getOrderTrackingData, type RiderLocationResult } from '@/app/actions/trackActions';
 import { cancelOrder, sendHelpMessage } from '@/app/actions/orderActions';
 import Header from '@/components/Header';
 import OrderTracker from '@/components/OrderTracker';
@@ -17,6 +17,7 @@ export default function SingleOrderPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [serverNow, setServerNow] = useState<string | null>(null);
+  const [riderLocation, setRiderLocation] = useState<RiderLocationResult | null>(null);
 
   // BUG-03 fix: Use ref to avoid stale closure in polling callback.
   // This lets the interval always compare against the latest status without
@@ -27,26 +28,24 @@ export default function SingleOrderPage() {
     orderStatusRef.current = order?.order_status ?? null;
   }, [order?.order_status]);
 
-  const fetchOrder = useCallback(async (): Promise<boolean> => {
-    if (!params.id) return false;
+  const fetchOrder = useCallback(async (): Promise<'ok' | 'not_found' | 'server_error' | 'rate_limited'> => {
+    if (!params.id) return 'not_found';
     try {
-      const [result, now] = await Promise.all([
-        getOrderById(params.id as string),
-        getServerNow(),
-      ]);
+      const result = await getOrderTrackingData(params.id as string);
       if (result.success) {
         setOrder(result.order);
-        setServerNow(now);
+        setServerNow(result.serverNow);
+        setRiderLocation(result.riderLocation);
         setLoadError(false);
         setLoading(false);
-        return true;
+        return 'ok';
       }
       if (result.reason === 'server_error') setLoadError(true);
-      return false;
+      return result.reason;
     } catch (err) {
       logger.error('[Track] Fetch error:', err);
       setLoadError(true);
-      return false;
+      return 'server_error';
     }
   }, [params.id]);
 
@@ -59,13 +58,22 @@ export default function SingleOrderPage() {
 
     const init = async () => {
       const success = await fetchOrder();
-      if (success) return;
+      if (success === 'ok') return;
 
       // Poll until order appears (handles newly placed orders)
       pollForLoad = setInterval(async () => {
-        attempts++;
         const found = await fetchOrder();
-        if (found || attempts >= maxAttempts) {
+        if (found === 'ok') {
+          if (pollForLoad) clearInterval(pollForLoad);
+          setLoading(false);
+          return;
+        }
+        // BUG-064: rate_limited is transient — keep retrying instead of
+        // finalizing to a misleading "Order Not Found".
+        if (found === 'rate_limited') return;
+
+        attempts++;
+        if (attempts >= maxAttempts) {
           if (pollForLoad) clearInterval(pollForLoad);
           setLoading(false);
         }
@@ -74,13 +82,16 @@ export default function SingleOrderPage() {
 
     init();
 
-    // Polling only: Realtime on views never fires (BUG-021). Keep poll as primary.
-    // Dependency array is [params.id] only, so this interval is NOT recreated on
-    // every status change.
+    // IB5: Single unified poll chain fetching order + serverNow + rider location together.
     const pollInterval = setInterval(async () => {
-      const result = await getOrderById(params.id as string);
-      if (result.success && result.order.order_status !== orderStatusRef.current) {
-        setOrder(result.order);
+      const result = await getOrderTrackingData(params.id as string);
+      if (result.success) {
+        setServerNow(result.serverNow);
+        setRiderLocation(result.riderLocation);
+        if (result.order.order_status !== orderStatusRef.current) {
+          setOrder(result.order);
+        }
+        setLoading(false);
       }
     }, 10000);
 
@@ -172,6 +183,9 @@ export default function SingleOrderPage() {
             initialCustomerHelpMessage={order.customer_help_message}
             createdAt={order.created_at}
             serverNow={serverNow}
+            riderLocationProp={riderLocation && riderLocation.success ? riderLocation.location : null}
+            locationTsProp={riderLocation && riderLocation.success ? riderLocation.locationTs : null}
+            disableInternalPolling={true}
             onCancel={handleCancel}
             onSendHelp={handleSendHelp}
           />

@@ -65,6 +65,8 @@ export async function POST(req: NextRequest) {
   const lngNum = lng as number;
 
   const location = { lat: latNum, lng: lngNum };
+  // location_updated_at is stamped by the DB trigger (db clock) — see
+  // 20261012020000_rider_location_updated_at_db_clock.sql.
   const { error: updateError } = await supabaseAdmin
     .from('riders')
     .update({ current_location: location })

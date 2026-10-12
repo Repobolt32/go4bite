@@ -68,7 +68,10 @@ async function main() {
   'supabase/migrations/20261004000000_owner_credentials.sql',
   'supabase/migrations/20261004010000_restaurant_payment_settings.sql',
   'supabase/migrations/20261004020000_restaurant_profile.sql',
-  'supabase/migrations/20261009000000_restaurant_profile_tax_enabled.sql'
+  'supabase/migrations/20261009000000_restaurant_profile_tax_enabled.sql',
+  'supabase/migrations/20261012000000_rider_locations_rider_created_index.sql',
+  'supabase/migrations/20261012010000_add_rider_location_updated_at.sql',
+  'supabase/migrations/20261012020000_rider_location_updated_at_db_clock.sql'
 ];
 
   // Drop old settle_rider_week if return type differed

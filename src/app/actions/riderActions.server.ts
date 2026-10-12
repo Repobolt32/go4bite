@@ -606,6 +606,8 @@ export async function updateLocation(sessionToken: string, riderId: string, lat:
   if (!riderCheck.success) return riderCheck;
 
   const location = { lat, lng };
+  // location_updated_at is stamped by the DB trigger (db clock) — see
+  // 20261012020000_rider_location_updated_at_db_clock.sql.
   const { error: updateError } = await supabaseAdmin
     .from('riders')
     .update({ current_location: location })

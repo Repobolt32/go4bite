@@ -15,59 +15,46 @@ describe('getRiderLocationForOrder — locationTs (BUG-064)', () => {
     vi.clearAllMocks();
   });
 
-  it('returns locationTs from the newest history row', async () => {
+  it('returns location and locationTs from the riders row', async () => {
     const singleResults: Record<string, unknown> = {
       orders: { rider_id: 'r1' },
-      riders: { current_location: { lat: 24.7, lng: 85.0 } },
+      riders: {
+        current_location: { lat: 24.7, lng: 85.0 },
+        location_updated_at: '2026-10-12T11:00:00Z',
+      },
     };
 
     mockFrom.mockImplementation((table: string) => {
       const b: Record<string, unknown> = {};
-      if (table === 'rider_locations') {
-        b.select = vi.fn().mockReturnValue(b);
-        b.eq = vi.fn().mockReturnValue(b);
-        b.order = vi.fn().mockReturnValue(b);
-        b.limit = vi.fn().mockResolvedValue({
-          data: [{ created_at: '2026-10-12T11:00:00Z' }],
-          error: null,
-        });
-      } else {
-        b.select = vi.fn().mockReturnValue(b);
-        b.eq = vi.fn().mockReturnValue(b);
-        b.single = vi.fn().mockResolvedValue({ data: singleResults[table], error: null });
-      }
+      b.select = vi.fn().mockReturnValue(b);
+      b.eq = vi.fn().mockReturnValue(b);
+      b.single = vi.fn().mockResolvedValue({ data: singleResults[table], error: null });
       return b;
     });
 
     const res = await getRiderLocationForOrder('ce829371-28e3-4095-be54-7cbd25aa3ce7');
     expect(res).toEqual({
+      success: true,
       riderId: 'r1',
       location: { lat: 24.7, lng: 85.0 },
-      locationTs: '2026-10-12T11:00:00Z',
+      locationTs: new Date('2026-10-12T11:00:00Z').toISOString(),
     });
 
     const locCalls = mockFrom.mock.calls.filter((c) => c[0] === 'rider_locations').length;
-    expect(locCalls).toBe(1);
+    expect(locCalls).toBe(0);
   });
 
-  it('returns locationTs null when no history rows exist', async () => {
+  it('returns locationTs null when location_updated_at is null', async () => {
     const singleResults: Record<string, unknown> = {
       orders: { rider_id: 'r2' },
-      riders: { current_location: null },
+      riders: { current_location: null, location_updated_at: null },
     };
 
     mockFrom.mockImplementation((table: string) => {
       const b: Record<string, unknown> = {};
-      if (table === 'rider_locations') {
-        b.select = vi.fn().mockReturnValue(b);
-        b.eq = vi.fn().mockReturnValue(b);
-        b.order = vi.fn().mockReturnValue(b);
-        b.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else {
-        b.select = vi.fn().mockReturnValue(b);
-        b.eq = vi.fn().mockReturnValue(b);
-        b.single = vi.fn().mockResolvedValue({ data: singleResults[table], error: null });
-      }
+      b.select = vi.fn().mockReturnValue(b);
+      b.eq = vi.fn().mockReturnValue(b);
+      b.single = vi.fn().mockResolvedValue({ data: singleResults[table], error: null });
       return b;
     });
 

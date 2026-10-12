@@ -904,6 +904,7 @@ export type Database = {
           id: string
           is_active: boolean | null
           is_online: boolean | null
+          location_updated_at: string | null
           name: string
           password_hash: string
           phone: string
@@ -920,6 +921,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           is_online?: boolean | null
+          location_updated_at?: string | null
           name: string
           password_hash: string
           phone: string
@@ -936,6 +938,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           is_online?: boolean | null
+          location_updated_at?: string | null
           name?: string
           password_hash?: string
           phone?: string
@@ -1097,6 +1100,7 @@ export type Database = {
         Returns: number
       }
       auto_reject_expired_orders: { Args: never; Returns: undefined }
+      db_now: { Args: Record<PropertyKey, never>; Returns: string }
       deliver_order: {
         Args: {
           p_order_id: string
