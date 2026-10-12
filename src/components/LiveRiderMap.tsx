@@ -1,0 +1,136 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { loadGoogleMaps } from '@/lib/googleMapsLoader';
+
+interface MapObj {
+  fitBounds: (bounds: { east: number; north: number; south: number; west: number }) => void;
+}
+interface MarkerObj {
+  setPosition: (pos: { lat: number; lng: number }) => void;
+}
+interface DirectionsResult {
+  // Opaque to us; only handed back to DirectionsRenderer.
+  routes?: unknown[];
+}
+interface DirectionsServiceObj {
+  route: (
+    req: Record<string, unknown>,
+    cb: (res: DirectionsResult | null, status: string) => void,
+  ) => void;
+}
+interface RendererObj {
+  setDirections: (dir: DirectionsResult) => void;
+}
+type MapsApi = {
+  Map: new (el: HTMLElement, opts: Record<string, unknown>) => MapObj;
+  Marker: new (opts: Record<string, unknown>) => MarkerObj;
+  DirectionsService: new () => DirectionsServiceObj;
+  DirectionsRenderer: new (opts: Record<string, unknown>) => RendererObj;
+};
+
+function mapsApi(): MapsApi | undefined {
+  const w = window as unknown as { google?: { maps?: MapsApi } | undefined };
+  return w.google?.maps;
+}
+
+/**
+ * Live rider map on the Google Maps JS API. The rider marker slides in place
+ * on every accepted fix — no document reload, no white flash (the previous
+ * directions <iframe> remounted itself every ~10s poll and could die
+ * mid-navigation, freezing the customer view).
+ */
+export default function LiveRiderMap({
+  riderLat,
+  riderLng,
+  orderLat,
+  orderLng,
+}: {
+  riderLat: number;
+  riderLng: number;
+  orderLat: number;
+  orderLng: number;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MapObj | null>(null);
+  const riderRef = useRef<MarkerObj | null>(null);
+  const destRef = useRef<MarkerObj | null>(null);
+  const rendererRef = useRef<RendererObj | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  // Mount-only init. Later coordinate changes flow through the update effect
+  // below — marker positions and the route mutate in place.
+  useEffect(() => {
+    let cancelled = false;
+    loadGoogleMaps(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '')
+      .then(() => {
+        if (cancelled || !containerRef.current) return;
+        const g = mapsApi();
+        if (!g) {
+          setFailed(true);
+          return;
+        }
+        const map = new g.Map(containerRef.current, {
+          center: { lat: (riderLat + orderLat) / 2, lng: (riderLng + orderLng) / 2 },
+          zoom: 14,
+          mapTypeControl: false,
+          streetViewControl: false,
+          fullscreenControl: false,
+        });
+        mapRef.current = map;
+        riderRef.current = new g.Marker({
+          map,
+          position: { lat: riderLat, lng: riderLng },
+          title: 'Your rider',
+        });
+        destRef.current = new g.Marker({
+          map,
+          position: { lat: orderLat, lng: orderLng },
+          title: 'Delivery location',
+        });
+        rendererRef.current = new g.DirectionsRenderer({ map, suppressMarkers: true });
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const g = mapsApi();
+    if (!g || !mapRef.current) return;
+    riderRef.current?.setPosition({ lat: riderLat, lng: riderLng });
+    destRef.current?.setPosition({ lat: orderLat, lng: orderLng });
+    new g.DirectionsService().route(
+      {
+        origin: { lat: riderLat, lng: riderLng },
+        destination: { lat: orderLat, lng: orderLng },
+        travelMode: 'DRIVING',
+      },
+      (res, status) => {
+        if (status === 'OK' && res) rendererRef.current?.setDirections(res);
+      },
+    );
+    const pad = 0.002;
+    mapRef.current.fitBounds({
+      north: Math.max(riderLat, orderLat) + pad,
+      south: Math.min(riderLat, orderLat) - pad,
+      east: Math.max(riderLng, orderLng) + pad,
+      west: Math.min(riderLng, orderLng) - pad,
+    });
+  }, [riderLat, riderLng, orderLat, orderLng]);
+
+  if (failed) {
+    return (
+      <div className="h-full w-full bg-slate-900 flex flex-col items-center justify-center gap-3 px-8 text-center">
+        <p className="text-xs font-bold text-white/60 uppercase tracking-widest">
+          Map unavailable right now
+        </p>
+      </div>
+    );
+  }
+  return <div ref={containerRef} data-testid="live-rider-map" className="h-full w-full" />;
+}

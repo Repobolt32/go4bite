@@ -47,6 +47,10 @@ jobs:
         run: mkdir -p out
 
       - name: Sync Android Platform
+        # Baked into the WebView shell at sync time; falls back to
+        # http://localhost:3000 when the secret is missing (dev builds).
+        env:
+          CAPACITOR_SERVER_URL: ${{ secrets.CAPACITOR_SERVER_URL }}
         run: |
           if [ -d "android" ]; then
             npx cap sync android

@@ -294,7 +294,7 @@ test.describe.serial('W2-W5 manual verification', () => {
       timeout: 20000,
     });
     await expect(page.getByTestId('rapido-delivery-card')).toHaveCount(0);
-    await expect(page.locator('iframe[src*="maps/embed"]')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId('live-rider-map')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('text=Call Rider')).toBeVisible({ timeout: 20000 });
   });
 

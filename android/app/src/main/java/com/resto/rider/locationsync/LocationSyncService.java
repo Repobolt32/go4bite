@@ -233,9 +233,13 @@ public class LocationSyncService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        // App was swiped away â€” stop tracking rather than lingering as a ghost service.
-        stopTracking();
-        stopSelf();
+        // App was swiped away — KEEP tracking: the rider's live position must
+        // keep flowing to the customer while an order is in flight, even if
+        // they background/swipe the app. The service previously stopped here,
+        // which froze riders.current_location mid-trip (customer side showed a
+        // never-updating map). The foreground notification keeps the service
+        // compliant and visible; the rider can still stop sharing explicitly
+        // from the app (go offline / log out).
         super.onTaskRemoved(rootIntent);
     }
 

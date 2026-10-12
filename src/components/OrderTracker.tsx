@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Maximize2, Minimize2, Bike } from 'lucide-react';
 import { calculateETA } from '@/lib/distance';
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
+import LiveRiderMap from '@/components/LiveRiderMap';
 import { restaurant } from '../../config/restaurant';
 import { supabase } from '@/lib/supabase';
 
@@ -173,6 +174,25 @@ export default function OrderTracker({
   const [riderLocation, setRiderLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationTimedOut, setLocationTimedOut] = useState(false);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
+  // Wall-clock of the LAST CHANGED fix; prevCoordsRef detects real movement so a
+  // stationary rider neither re-renders the map nor fakes freshness (VC2).
+  const [lastFixAt, setLastFixAt] = useState<number | null>(null);
+  const prevCoordsRef = useRef<string | null>(null);
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const tick: ReturnType<typeof setInterval> = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(tick);
+  }, []);
+
+  const acceptFix = (loc: { lat: number; lng: number }) => {
+    const key = `${loc.lat},${loc.lng}`;
+    if (prevCoordsRef.current === key) return;
+    prevCoordsRef.current = key;
+    setRiderLocation(loc);
+    setLastFixAt(Date.now());
+    setLocationTimedOut(false);
+  };
 
   // BUG-053: the badge must reflect a real connection, not a hardcoded true.
   // BUG-021: subscribing to `orders` (or any RLS-blocked table / view) yields a
@@ -207,8 +227,7 @@ export default function OrderTracker({
       const res = await getRiderLocationForOrder(orderId);
       if (cancelled) return;
       if (res && res.location) {
-        setRiderLocation(res.location);
-        setLocationTimedOut(false);
+        acceptFix(res.location);
         if (locationTimeout) {
           clearTimeout(locationTimeout);
           locationTimeout = null;
@@ -220,8 +239,7 @@ export default function OrderTracker({
       const res = await getRiderLocationForOrder(orderId);
       if (cancelled) return;
       if (res && res.location) {
-        setRiderLocation(res.location);
-        setLocationTimedOut(false);
+        acceptFix(res.location);
         if (locationTimeout) {
           clearTimeout(locationTimeout);
           locationTimeout = null;
@@ -440,14 +458,20 @@ export default function OrderTracker({
                     {isMapMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                   </button>
                 )}
+                {riderLocation && lastFixAt !== null && now !== null && now - lastFixAt > 60000 && (
+                  <span
+                    data-testid="rider-fix-age"
+                    className="absolute bottom-3 left-3 z-20 px-3 py-1.5 rounded-full bg-amber-500/90 text-white text-[9px] font-black uppercase tracking-widest font-mono shadow-lg"
+                  >
+                    Location updated {Math.floor((now - lastFixAt) / 60000)} min ago
+                  </span>
+                )}
                 {riderLocation && orderLat && orderLng ? (
-                  <iframe
-                    width="100%"
-                    height="100%"
-                    style={{ border: 0 }}
-                    referrerPolicy="no-referrer-when-downgrade"
-                    src={`https://www.google.com/maps/embed/v1/directions?key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}&origin=${riderLocation.lat},${riderLocation.lng}&destination=${orderLat},${orderLng}&mode=driving`}
-                    allowFullScreen
+                  <LiveRiderMap
+                    riderLat={riderLocation.lat}
+                    riderLng={riderLocation.lng}
+                    orderLat={orderLat}
+                    orderLng={orderLng}
                   />
                 ) : locationTimedOut ? (
                   // BUG-04 fix: After 30s with no location, show informative message instead of eternal loading
