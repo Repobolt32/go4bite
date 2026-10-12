@@ -93,6 +93,10 @@ export default function RiderDashboardPage() {
     riderRef.current = rider;
   }, [rider]);
 
+  // Consecutive *definitive* auth-expiry results. Transient/network failures
+  // never increment this — a single hiccup must not log the rider out.
+  const authExpiryStreak = useRef(0);
+
   // ─── Online state sync (F13: optimistic + rollback) ───────────────────────
   const { isOnline, setIsOnline } = useRiderOnlineSync(
     rider ? { token: rider.token, id: rider.id } : null,
@@ -176,11 +180,18 @@ export default function RiderDashboardPage() {
         getRider24HHistory(currentRider.token, currentRider.id),
       ]);
 
-      // Detect auth expiry from active orders response
+      // Detect auth expiry from active orders response. Only a run of
+      // consecutive *definitive* expiries (epoch bump / deactivation) logs the
+      // rider out — a single result, or a thrown network error below, does not.
       if (ordersResult.authExpired) {
-        handleAuthExpired();
+        authExpiryStreak.current += 1;
+        logger.warn(`[RiderDashboard] authExpired (${authExpiryStreak.current}/3)`);
+        if (authExpiryStreak.current >= 3) {
+          handleAuthExpired();
+        }
         return;
       }
+      authExpiryStreak.current = 0;
 
       if (statsData) setStats(statsData as RiderStats);
       setActiveOrders((ordersResult.data as unknown as ActiveOrder[]) || []);
@@ -189,7 +200,8 @@ export default function RiderDashboardPage() {
         setHistoryOrders(historyRes.data || []);
       }
     } catch (err) {
-      logger.error('[RiderDashboard] refreshData error:', err);
+      // Transient/network failure — do NOT count toward logout; retry next poll.
+      logger.error('[RiderDashboard] refreshData transient error (not logging out):', err);
     } finally {
       setHistoryLoading(false);
     }
@@ -202,14 +214,19 @@ export default function RiderDashboardPage() {
     }
   }, [rider, refreshData]);
 
-  // Silently refresh the JWT token only once when the session is initialized
-  const tokenRefreshed = useRef(false);
+  // Silently refresh the JWT on mount and periodically (24h) so the sliding
+  // cookie never lapses for a rider who keeps the app open. Keyed on rider id
+  // (not the rider object) because tryRefreshToken replaces the token state.
   useEffect(() => {
-    if (rider && !tokenRefreshed.current) {
-      tokenRefreshed.current = true;
-      tryRefreshToken(rider).catch(() => {});
-    }
-  }, [rider, tryRefreshToken]);
+    if (!rider?.id) return;
+    const refresh = () => {
+      const current = riderRef.current;
+      if (current) tryRefreshToken(current).catch(() => {});
+    };
+    refresh();
+    const interval = setInterval(refresh, 24 * 60 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [rider?.id, tryRefreshToken]);
 
   // Keep a stable ref to refreshData to prevent subscription recreation loops
   const refreshDataRef = useRef(refreshData);

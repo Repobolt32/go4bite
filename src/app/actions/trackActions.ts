@@ -52,10 +52,20 @@ export async function getOrdersByPhone(phone: string): Promise<OrderSummary[]> {
   });
 }
 
-export async function getOrderById(id: string): Promise<OrderRecord | null> {
-  const auth = await verifyCustomerSession();
-  if (!auth.success || !auth.session) {
-    return null;
+export type OrderLookupResult =
+  | { success: true; order: OrderRecord }
+  | { success: false; reason: 'not_found' | 'server_error' };
+
+/**
+ * Bearer-capability lookup: the unguessable order UUID is the access credential
+ * for the per-order tracking page, so no customer_session is required. The
+ * session cookie stays an optional enhancement (see getOrdersByPhone).
+ * Fails explicitly instead of a silent null so the page can tell "no such
+ * order" apart from a backend error.
+ */
+export async function getOrderById(id: string): Promise<OrderLookupResult> {
+  if (!isValidUUID(id)) {
+    return { success: false, reason: 'not_found' };
   }
 
   const { data, error } = await supabaseAdmin
@@ -65,15 +75,15 @@ export async function getOrderById(id: string): Promise<OrderRecord | null> {
     .single();
 
   if (error) {
+    // PGRST116 = "0 rows" from .single(): a valid UUID that matches no order.
+    if (error.code === 'PGRST116') {
+      return { success: false, reason: 'not_found' };
+    }
     logger.error('Error fetching order:', error);
-    return null;
+    return { success: false, reason: 'server_error' };
   }
 
-  if (data.customer_phone !== auth.session.phone || !auth.session.orderIds.includes(id)) {
-    return null;
-  }
-
-  return toOrderRecord(data as OrderRow);
+  return { success: true, order: toOrderRecord(data as OrderRow) };
 }
 
 export async function getServerNow(): Promise<string> {
@@ -81,20 +91,15 @@ export async function getServerNow(): Promise<string> {
 }
 
 export async function getRiderLocationForOrder(orderId: string): Promise<{ riderId: string; location: { lat: number; lng: number } | null } | null> {
-  const auth = await verifyCustomerSession();
-  if (!auth.success || !auth.session) {
-    return null;
-  }
-
   if (!isValidUUID(orderId)) return null;
 
   const { data: order } = await supabaseAdmin
     .from('orders')
-    .select('rider_id, customer_phone')
+    .select('rider_id')
     .eq('id', orderId)
     .single();
 
-  if (!order?.rider_id || order.customer_phone !== auth.session.phone || !auth.session.orderIds.includes(orderId)) return null;
+  if (!order?.rider_id) return null;
 
   const { data: rider } = await supabaseAdmin
     .from('riders')

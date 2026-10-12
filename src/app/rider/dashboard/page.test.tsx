@@ -275,7 +275,7 @@ describe('RiderDashboardPage', () => {
     });
     await waitFor(() => {
       expect(mocks.setRiderOnline).toHaveBeenCalledWith(
-        riderSession.token,
+        expect.any(String),
         riderSession.id,
         false,
       );
@@ -300,5 +300,66 @@ describe('RiderDashboardPage', () => {
       false,
     );
     expect(mockPush).toHaveBeenCalledWith('/rider/login');
+  });
+
+  // ─── Transient-failure tolerance (VC6) ────────────────────────────
+  it('a single authExpired poll does not redirect to login (VC6)', async () => {
+    mocks.getRiderActiveOrders.mockResolvedValue({ data: [], authExpired: true });
+    render(<RiderDashboardPage />);
+
+    await screen.findByTestId('terminal-view');
+    expect(mockPush).not.toHaveBeenCalledWith('/rider/login');
+    expect(screen.queryByText(/Session Expired/)).not.toBeInTheDocument();
+  });
+
+  it('a thrown network error during refresh does not redirect to login (VC6)', async () => {
+    mocks.getRiderActiveOrders.mockRejectedValue(new Error('network down'));
+    render(<RiderDashboardPage />);
+
+    await screen.findByTestId('terminal-view');
+    expect(mockPush).not.toHaveBeenCalledWith('/rider/login');
+  });
+
+  it('three consecutive definitive auth expiries trigger handleAuthExpired (VC6)', async () => {
+    mocks.getRiderActiveOrders.mockResolvedValue({ data: [], authExpired: true });
+    render(<RiderDashboardPage />);
+
+    await screen.findByTestId('terminal-view');
+
+    // Initial refreshData already counted as #1; two manual refreshes reach 3.
+    const refreshBtn = screen.getByTitle('Refresh');
+    await act(async () => { fireEvent.click(refreshBtn); });
+    await act(async () => { fireEvent.click(refreshBtn); });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Session Expired/)).toBeInTheDocument();
+    });
+  });
+
+  // ─── Refresh cadence (VC7) ────────────────────────────────────────
+  it('refreshes the rider session token on mount and again every 24h (VC7)', async () => {
+    // Freeze the data fetches so the 10s poll cannot cause render churn while
+    // the clock jumps by 24h.
+    const pending = () => new Promise<never>(() => {});
+    mocks.getRiderStats.mockReturnValue(pending());
+    mocks.getRiderActiveOrders.mockReturnValue(pending());
+    mocks.getRider24HHistory.mockReturnValue(pending());
+
+    vi.useFakeTimers();
+    try {
+      render(<RiderDashboardPage />);
+
+      // Flush hydration + mount effects (promise microtasks).
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(mocks.refreshRiderSessionToken).toHaveBeenCalled();
+
+      const afterMount = mocks.refreshRiderSessionToken.mock.calls.length;
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000); });
+      expect(mocks.refreshRiderSessionToken.mock.calls.length).toBe(afterMount + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

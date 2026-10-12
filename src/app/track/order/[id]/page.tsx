@@ -15,6 +15,7 @@ export default function SingleOrderPage() {
   const params = useParams();
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [serverNow, setServerNow] = useState<string | null>(null);
 
   // BUG-03 fix: Use ref to avoid stale closure in polling callback.
@@ -29,19 +30,22 @@ export default function SingleOrderPage() {
   const fetchOrder = useCallback(async (): Promise<boolean> => {
     if (!params.id) return false;
     try {
-      const [data, now] = await Promise.all([
+      const [result, now] = await Promise.all([
         getOrderById(params.id as string),
         getServerNow(),
       ]);
-      if (data) {
-        setOrder(data);
+      if (result.success) {
+        setOrder(result.order);
         setServerNow(now);
+        setLoadError(false);
         setLoading(false);
         return true;
       }
+      if (result.reason === 'server_error') setLoadError(true);
       return false;
     } catch (err) {
       logger.error('[Track] Fetch error:', err);
+      setLoadError(true);
       return false;
     }
   }, [params.id]);
@@ -74,9 +78,9 @@ export default function SingleOrderPage() {
     // Dependency array is [params.id] only, so this interval is NOT recreated on
     // every status change.
     const pollInterval = setInterval(async () => {
-      const freshData = await getOrderById(params.id as string);
-      if (freshData && freshData.order_status !== orderStatusRef.current) {
-        setOrder(freshData);
+      const result = await getOrderById(params.id as string);
+      if (result.success && result.order.order_status !== orderStatusRef.current) {
+        setOrder(result.order);
       }
     }, 10000);
 
@@ -103,7 +107,9 @@ export default function SingleOrderPage() {
       <div className="min-h-screen bg-gray-50">
         <Header />
         <div className="text-center pt-20">
-          <h2 className="font-heading text-2xl font-bold text-gray-900">Order Not Found</h2>
+          <h2 className="font-heading text-2xl font-bold text-gray-900">
+            {loadError ? 'Something went wrong loading this order' : 'Order Not Found'}
+          </h2>
         </div>
       </div>
     );

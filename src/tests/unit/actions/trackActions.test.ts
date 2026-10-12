@@ -95,52 +95,47 @@ describe('trackActions', () => {
   });
 
   describe('getOrderById', () => {
-    it('should return order for valid id with matching session phone', async () => {
-      const mockData = { id: 'order-1', friendly_id: 'F001', order_status: 'created', total_amount: 200, customer_phone: '1234567890', items: '[{"name":"Pizza","quantity":1}]' };
-      mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
+    const VALID_UUID = '11111111-1111-1111-1111-111111111111';
 
-      const result = await getOrderById('order-1');
-      expect(result).not.toBeNull();
-      expect(result?.id).toBe('order-1');
-    });
-
-    it('should return null on DB error', async () => {
-      mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: null, error: { message: 'Not found' } }) }) });
-
-      const result = await getOrderById('nonexistent');
-      expect(result).toBeNull();
-    });
-
-    it('should reject access when session phone does not match order customer_phone', async () => {
-      authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9999999999', orderIds: ['order-1'] } });
-      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'created', total_amount: 200, items: '[]' };
-      mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
-
-      const result = await getOrderById('order-1');
-      expect(result).toBeNull();
-    });
-
-    it('should reject access when order id is not in the session, even with a matching phone', async () => {
-      authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['some-other-order'] } });
-      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'created', total_amount: 200, items: '[]' };
-      mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
-
-      const result = await getOrderById('order-1');
-      expect(result).toBeNull();
-    });
-
-    it('should reject access when no customer session exists', async () => {
+    it('returns the order for a valid UUID without any customer session (bearer-capability)', async () => {
       authMocks.verifyCustomerSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+      const mockData = { id: VALID_UUID, friendly_id: 'F001', order_status: 'created', total_amount: 200, customer_phone: '1234567890', items: '[{"name":"Pizza","quantity":1}]' };
+      mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
 
+      const result = await getOrderById(VALID_UUID);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.order.id).toBe(VALID_UUID);
+      }
+      // The per-order URL is authorized by the unguessable UUID alone.
+      expect(authMocks.verifyCustomerSession).not.toHaveBeenCalled();
+    });
+
+    it('rejects a non-UUID id as not_found without querying the DB', async () => {
       const result = await getOrderById('order-1');
-      expect(result).toBeNull();
+      expect(result).toEqual({ success: false, reason: 'not_found' });
+      expect(mocks.mockSelect).not.toHaveBeenCalled();
+    });
+
+    it('maps a missing-row PGRST116 error to not_found', async () => {
+      mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: null, error: { code: 'PGRST116', message: 'no rows' } }) }) });
+
+      const result = await getOrderById(VALID_UUID);
+      expect(result).toEqual({ success: false, reason: 'not_found' });
+    });
+
+    it('surfaces an unexpected DB error as server_error (not a silent null)', async () => {
+      mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: null, error: { code: '08006', message: 'connection failure' } }) }) });
+
+      const result = await getOrderById(VALID_UUID);
+      expect(result).toEqual({ success: false, reason: 'server_error' });
     });
 
     it('should not expose internal columns (batch_id, deleted_at, razorpay_payment_id)', async () => {
-      const mockData = { id: 'order-1', customer_phone: '1234567890', order_status: 'created', total_amount: 200, items: '[]' };
+      const mockData = { id: VALID_UUID, customer_phone: '1234567890', order_status: 'created', total_amount: 200, items: '[]' };
       mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
 
-      await getOrderById('order-1');
+      await getOrderById(VALID_UUID);
 
       // Verify select was called with explicit columns, not '*'
       const selectCall = mocks.mockSelect.mock.calls[0]?.[0];

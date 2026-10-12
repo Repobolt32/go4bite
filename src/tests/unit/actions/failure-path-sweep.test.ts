@@ -445,23 +445,34 @@ describe('3.2 payment succeeds but confirmation lost (idempotency)', () => {
 });
 
 describe('2.6 stale or expired tracking link / session access rejection', () => {
-  it('expired customer session rejects order lookup and tracking details', async () => {
+  it('missing/expired customer session does not block the capability order lookup', async () => {
     auth.verifyCustomerSession.mockResolvedValue({
       success: false,
       error: 'Session expired',
     });
+    currentOrder = {
+      id: VALID_ORDER_ID,
+      customer_phone: '1234567890',
+      total_amount: 500,
+      order_status: 'preparing',
+      rider_id: VALID_RIDER_ID,
+    };
+    currentRider = { id: VALID_RIDER_ID, current_location: { lat: 24.79, lng: 85.01 } };
 
+    // Bearer-capability: the unguessable order UUID authorizes the order page.
     const order = await getOrderById(VALID_ORDER_ID);
-    expect(order).toBeNull();
+    expect(order.success).toBe(true);
 
+    // /track/{phone} stays session-gated: no session => no order enumeration.
     const orders = await getOrdersByPhone('1234567890');
     expect(orders).toEqual([]);
 
+    // Live location for the capability order still resolves.
     const location = await getRiderLocationForOrder(VALID_ORDER_ID);
-    expect(location).toBeNull();
+    expect(location?.riderId).toBe(VALID_RIDER_ID);
   });
 
-  it('valid session for different order rejects unauthorized order tracking', async () => {
+  it('a session scoped to a different order does not gate the capability URL', async () => {
     auth.verifyCustomerSession.mockResolvedValue({
       success: true,
       session: { phone: '1234567890', orderIds: ['different-order-uuid'] },
@@ -471,11 +482,13 @@ describe('2.6 stale or expired tracking link / session access rejection', () => 
       customer_phone: '1234567890',
       total_amount: 500,
       order_status: 'preparing',
+      rider_id: null,
     };
 
     const order = await getOrderById(VALID_ORDER_ID);
-    expect(order).toBeNull();
+    expect(order.success).toBe(true);
 
+    // No assigned rider => no location to expose.
     const location = await getRiderLocationForOrder(VALID_ORDER_ID);
     expect(location).toBeNull();
   });

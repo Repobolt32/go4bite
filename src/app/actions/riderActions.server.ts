@@ -182,12 +182,26 @@ export async function getRiderSession(): Promise<{
 }
 
 /**
- * Silently re-sign the rider JWT for another 7 days.
- * Returns the new token on success, null on failure (caller should redirect to login).
+ * Silently re-sign the rider JWT for another 7 days and persist it back into
+ * the httpOnly cookie (sliding window — a rider active once a week is never
+ * logged out). Returns the new token on success, null on failure (caller
+ * should redirect to login).
  */
 export async function refreshRiderSessionToken(oldToken: string): Promise<{ success: boolean; token?: string }> {
   const newToken = await _refreshRiderToken(oldToken);
   if (!newToken) return { success: false };
+
+  // BUG-011 (c): write the re-minted token back so the httpOnly cookie is the
+  // sliding persistence source — the in-memory Bearer token alone would leave
+  // the cookie on its original 7-day clock and log the rider out.
+  (await cookies()).set('rider_session', newToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 7 * 24 * 3600,
+  });
+
   return { success: true, token: newToken };
 }
 
