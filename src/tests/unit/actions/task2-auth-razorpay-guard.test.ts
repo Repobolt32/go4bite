@@ -30,6 +30,19 @@ vi.mock('next/headers', () => ({
   }),
 }));
 
+vi.mock('@/lib/supabaseAdmin', () => {
+  const chain = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+  };
+  return { supabaseAdmin: { from: vi.fn(() => chain) } };
+});
+
+vi.mock('@/lib/license', () => ({
+  checkLicense: vi.fn().mockResolvedValue({ state: 'active' }),
+}));
+
 describe('Task 2 — authActions refuses login when unconfigured (#3)', () => {
   const ORIGINAL_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
   const ORIGINAL_JWT_SECRET = process.env.JWT_SECRET;
