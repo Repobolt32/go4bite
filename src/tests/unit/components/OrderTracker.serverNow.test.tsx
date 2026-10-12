@@ -6,7 +6,11 @@ import OrderTracker from '@/components/OrderTracker';
 const mocks = vi.hoisted(() => ({
   mockChannel: vi.fn(),
   mockRemoveChannel: vi.fn(),
-  mockGetRiderLocationForOrder: vi.fn(),
+  mockGetRiderLocationForOrder: vi.fn().mockResolvedValue({
+    riderId: '11111111-1111-1111-1111-111111111111',
+    location: { lat: 24.7803, lng: 85.0071 },
+    locationTs: '2026-10-12T11:00:00Z',
+  }),
 }));
 
 vi.mock('@/lib/supabase', () => ({

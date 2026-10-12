@@ -85,13 +85,13 @@ export default function OrderTracker({
   const [isMapMaximized, setIsMapMaximized] = useState(false);
 
   // Clock skew correction: compute offset between server time and client time
-  const clockOffsetRef = useRef(0);
+  const [clockOffset, setClockOffset] = useState(0);
   useEffect(() => {
     if (serverNow) {
-      clockOffsetRef.current = new Date(serverNow).getTime() - Date.now();
+      setClockOffset(new Date(serverNow).getTime() - Date.now());
     }
   }, [serverNow]);
-  const getServerTime = useCallback(() => Date.now() + clockOffsetRef.current, []);
+  const getServerTime = useCallback(() => Date.now() + clockOffset, [clockOffset]);
 
   // Sync from props via useEffect (avoids setState in render body)
   useEffect(() => {
@@ -174,9 +174,7 @@ export default function OrderTracker({
   const [riderLocation, setRiderLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationTimedOut, setLocationTimedOut] = useState(false);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
-  // Wall-clock of the LAST CHANGED fix; prevCoordsRef detects real movement so a
-  // stationary rider neither re-renders the map nor fakes freshness (VC2).
-  const [lastFixAt, setLastFixAt] = useState<number | null>(null);
+  const [fixTs, setFixTs] = useState<number | null>(null);
   const prevCoordsRef = useRef<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -190,7 +188,6 @@ export default function OrderTracker({
     if (prevCoordsRef.current === key) return;
     prevCoordsRef.current = key;
     setRiderLocation(loc);
-    setLastFixAt(Date.now());
     setLocationTimedOut(false);
   };
 
@@ -228,6 +225,11 @@ export default function OrderTracker({
       if (cancelled) return;
       if (res && res.location) {
         acceptFix(res.location);
+        // BUG-064: badge age is anchored to the SERVER write-time, not the
+        // client's arrival wall-clock — a page reload no longer re-baselines a
+        // stale stored fix as fresh. Same coords are accepted for ts updates so
+        // a healthy stationary rider's badge does not count up.
+        setFixTs(res.locationTs ? new Date(res.locationTs).getTime() : null);
         if (locationTimeout) {
           clearTimeout(locationTimeout);
           locationTimeout = null;
@@ -240,6 +242,11 @@ export default function OrderTracker({
       if (cancelled) return;
       if (res && res.location) {
         acceptFix(res.location);
+        // BUG-064: badge age is anchored to the SERVER write-time, not the
+        // client's arrival wall-clock — a page reload no longer re-baselines a
+        // stale stored fix as fresh. Same coords are accepted for ts updates so
+        // a healthy stationary rider's badge does not count up.
+        setFixTs(res.locationTs ? new Date(res.locationTs).getTime() : null);
         if (locationTimeout) {
           clearTimeout(locationTimeout);
           locationTimeout = null;
@@ -458,12 +465,13 @@ export default function OrderTracker({
                     {isMapMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                   </button>
                 )}
-                {riderLocation && lastFixAt !== null && now !== null && now - lastFixAt > 60000 && (
+                {riderLocation && fixTs !== null && now !== null &&
+                  getServerTime() - fixTs > 60000 && (
                   <span
                     data-testid="rider-fix-age"
                     className="absolute bottom-3 left-3 z-20 px-3 py-1.5 rounded-full bg-amber-500/90 text-white text-[9px] font-black uppercase tracking-widest font-mono shadow-lg"
                   >
-                    Location updated {Math.floor((now - lastFixAt) / 60000)} min ago
+                    Location updated {Math.max(1, Math.floor((getServerTime() - fixTs) / 60000))} min ago
                   </span>
                 )}
                 {riderLocation && orderLat && orderLng ? (

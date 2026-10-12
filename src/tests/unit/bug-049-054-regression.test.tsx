@@ -131,7 +131,7 @@ describe('BUG-050 trailingTimerRef leak', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mockGetRiderLocation.mockReset();
-    mockGetRiderLocation.mockResolvedValue({ riderId: 'r1', location: { lat: 1, lng: 1 } });
+    mockGetRiderLocation.mockResolvedValue({ riderId: 'r1', location: { lat: 1, lng: 1 }, locationTs: '2026-10-12T11:00:00Z' });
     channelSubscribeCallback = null;
   });
   afterEach(() => {
@@ -168,7 +168,7 @@ describe('BUG-050 trailingTimerRef leak', () => {
 describe('BUG-053 fake Live Sync badge', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    mockGetRiderLocation.mockResolvedValue({ riderId: 'r1', location: { lat: 1, lng: 1 } });
+    mockGetRiderLocation.mockResolvedValue({ riderId: 'r1', location: { lat: 1, lng: 1 }, locationTs: '2026-10-12T11:00:00Z' });
     channelSubscribeCallback = null;
     mockUnsubscribe.mockClear();
   });

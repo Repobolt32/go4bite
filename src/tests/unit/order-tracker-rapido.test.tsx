@@ -11,6 +11,7 @@ vi.mock('next/navigation', () => ({
 const getRiderLocationForOrder = vi.fn(() => Promise.resolve({
   riderId: 'rider-123',
   location: { lat: 24.79, lng: 85.01 },
+  locationTs: '2026-10-12T11:00:00Z',
 }));
 
 vi.mock('@/app/actions/trackActions', () => ({

@@ -22,6 +22,7 @@ vi.mock('@/app/actions/trackActions', () => ({
   getRiderLocationForOrder: vi.fn(() => Promise.resolve({
     riderId: 'rider-123',
     location: { lat: 24.79, lng: 85.01 },
+    locationTs: '2026-10-12T11:00:00Z',
   })),
 }));
 
@@ -289,7 +290,7 @@ describe('OrderTracker', () => {
     const mock = vi.mocked(getRiderLocationForOrder);
     mock
       .mockResolvedValueOnce(null) // first poll: no rider yet → outer null
-      .mockResolvedValue({ riderId: 'rider-123', location: { lat: 24.79, lng: 85.01 } });
+      .mockResolvedValue({ riderId: 'rider-123', location: { lat: 24.79, lng: 85.01 }, locationTs: '2026-10-12T11:00:00Z' });
 
     render(<OrderTracker orderId="123" initialStatus="out_for_delivery" />);
 
