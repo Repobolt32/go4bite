@@ -74,12 +74,12 @@ All of VC-A1, VC-B1, VC-C1, VC-D1, VC-D2, VC-D3 pass; VC-D4 and VC-D5 confirm a 
 - Consumes: the real `createOrder` app_settings read shape (`.select(...).eq(...).single()` → `{ data: { delivery_enabled, max_delivery_radius } }`).
 - Produces: n/a (test only).
 
-- [ ] **Step 1: Reproduce red**
+- [x] **Step 1: Reproduce red**
 
 Run: `npx vitest run src/tests/unit/actions/open-bugs-t006-t019.test.ts`
 Expected: FAIL — 2 failed; errors show `expected 'Internal Server Error' to contain 'Minimum order amount is ₹199'` and `...to contain 'Restaurant is currently closed'`.
 
-- [ ] **Step 2: Add the `app_settings` branch to the T-011 mock**
+- [x] **Step 2: Add the `app_settings` branch to the T-011 mock**
 
 In `src/tests/unit/actions/open-bugs-t006-t019.test.ts`, inside the T-011 `mocks.mockFrom.mockImplementation` (the block starting `it('rejects order when subtotal is below restaurant min_order_amount'`), insert this branch immediately before the final `return {};` (line 259):
 
@@ -98,21 +98,21 @@ In `src/tests/unit/actions/open-bugs-t006-t019.test.ts`, inside the T-011 `mocks
         }
 ```
 
-- [ ] **Step 3: Add the `app_settings` branch to the T-012 mock**
+- [x] **Step 3: Add the `app_settings` branch to the T-012 mock**
 
 In the T-012 `it('rejects createOrder when outside operating hours')` mock implementation, insert the identical `app_settings` branch immediately before the final `return {};` (line 334). Same block as Step 2.
 
-- [ ] **Step 4: Verify green (targeted)**
+- [x] **Step 4: Verify green (targeted)**
 
 Run: `npx vitest run src/tests/unit/actions/open-bugs-t006-t019.test.ts`
 Expected: PASS — 7 passed.
 
-- [ ] **Step 5: Run lint (Tier 1)**
+- [x] **Step 5: Run lint (Tier 1)**
 
 Run: `npm run lint`
 Expected: 0 errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/tests/unit/actions/open-bugs-t006-t019.test.ts
@@ -134,12 +134,12 @@ git commit -m "test(orders): mock app_settings in min-order/hours specs (BUG-062
 - Consumes: `clearTripRouteCaches()` from `@/lib/tripRouteCache` (already exported, `tripRouteCache.ts:61`).
 - Produces: n/a (test only).
 
-- [ ] **Step 1: Reproduce red**
+- [x] **Step 1: Reproduce red**
 
 Run: `npx vitest run src/tests/unit/actions/task6-serviceability.test.ts`
 Expected: FAIL — 2 failed: `expected 'Delivery address is outside our service area.' to be 'Unable to calculate delivery route. Please try again.'` and `expected false to be true`.
 
-- [ ] **Step 2: Import the cache reset**
+- [x] **Step 2: Import the cache reset**
 
 At the top of `src/tests/unit/actions/task6-serviceability.test.ts`, immediately after line 2 (`import type { OrderInput } ...`), add:
 
@@ -147,7 +147,7 @@ At the top of `src/tests/unit/actions/task6-serviceability.test.ts`, immediately
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 ```
 
-- [ ] **Step 3: Clear the cache in `beforeEach`**
+- [x] **Step 3: Clear the cache in `beforeEach`**
 
 Inside the `describe('Task 6: Enforce serviceability server-side', ...)` `beforeEach` block, add as the first statement (before `currentTable = '';` at line 118):
 
@@ -155,17 +155,17 @@ Inside the `describe('Task 6: Enforce serviceability server-side', ...)` `before
     clearTripRouteCaches();
 ```
 
-- [ ] **Step 4: Verify green (targeted)**
+- [x] **Step 4: Verify green (targeted)**
 
 Run: `npx vitest run src/tests/unit/actions/task6-serviceability.test.ts`
 Expected: PASS — 5 passed.
 
-- [ ] **Step 5: Run lint (Tier 1)**
+- [x] **Step 5: Run lint (Tier 1)**
 
 Run: `npm run lint`
 Expected: 0 errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/tests/unit/actions/task6-serviceability.test.ts
@@ -191,12 +191,12 @@ git commit -m "test(serviceability): clear leg cache between cases — stop dist
 - Consumes: `supabaseAdmin.from('owner_credentials').select('password_hash').eq('id','owner').maybeSingle()` → `{ data: null, error: null }`; `checkLicense()` → `{ state: 'active' }`.
 - Produces: n/a (test only).
 
-- [ ] **Step 1: Reproduce red**
+- [x] **Step 1: Reproduce red**
 
 Run: `npx vitest run src/tests/unit/actions/task2-auth-razorpay-guard.test.ts`
 Expected: FAIL — 2 failed: `expected 'Invalid password' to be 'Server configuration error'` and `expected false to be true`.
 
-- [ ] **Step 2: Add the `supabaseAdmin` mock**
+- [x] **Step 2: Add the `supabaseAdmin` mock**
 
 In `src/tests/unit/actions/task2-auth-razorpay-guard.test.ts`, after the `vi.mock('next/headers', ...)` block (after line 31), add:
 
@@ -211,7 +211,7 @@ vi.mock('@/lib/supabaseAdmin', () => {
 });
 ```
 
-- [ ] **Step 3: Pin the license check**
+- [x] **Step 3: Pin the license check**
 
 Immediately after the block from Step 2, add:
 
@@ -221,17 +221,17 @@ vi.mock('@/lib/license', () => ({
 }));
 ```
 
-- [ ] **Step 4: Verify green (targeted)**
+- [x] **Step 4: Verify green (targeted)**
 
 Run: `npx vitest run src/tests/unit/actions/task2-auth-razorpay-guard.test.ts`
 Expected: PASS — 5 passed.
 
-- [ ] **Step 5: Run lint (Tier 1)**
+- [x] **Step 5: Run lint (Tier 1)**
 
 Run: `npm run lint`
 Expected: 0 errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/tests/unit/actions/task2-auth-razorpay-guard.test.ts
@@ -244,17 +244,17 @@ git commit -m "test(auth): stub owner_credentials + license — pin env-password
 
 **Files:** none.
 
-- [ ] **Step 1: Run the full unit suite**
+- [x] **Step 1: Run the full unit suite**
 
 Run: `npx vitest run`
 Expected: `Test Files 0 failed`, `Tests 0 failed` (the previous 1962 passed / 6 failed → now 1968 passed / 0 failed; 12 skipped unchanged).
 
-- [ ] **Step 2: Run the build**
+- [x] **Step 2: Run the build**
 
 Run: `npm run build`
 Expected: ✓ compiled, all static pages generated.
 
-- [ ] **Step 3 (optional, if a milestone/PR is imminent): update `KNOWN-BUGS.md`**
+- [x] **Step 3 (optional, if a milestone/PR is imminent): update `KNOWN-BUGS.md`**
 
 Change the §Verification line to record `1968 passed / 0 failed / 12 skipped` and mark the three suites fixed; correct the stale "leftovers" bullet (leftover #3 is inaccurate — `fetchLegRouteCached` does check expiry). Commit separately as `docs:`.
 

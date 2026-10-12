@@ -61,7 +61,7 @@ All three advisory sweeps (`getBatchRecommendations`, `getLostBatchAlerts` in `s
 ## Verification (Tier-3 gate, this branch, before KNOWN-BUGS close-out)
 
 - `npm run lint` — 0 errors (25 pre-existing warnings)
-- `npx vitest run` — **1962 passed / 6 failed / 12 skipped**; the only failures are `task2-auth-razorpay-guard` (2), `task6-serviceability` (2), `open-bugs-t006-t019` (2) — all three proven failing at pre-plan base `0c63242` (auth/razorpay are off-limits by plan; serviceability/open-bugs fail identically at base, unrelated to this branch).
+- `npx vitest run` — **1973 passed / 0 failed / 12 skipped**; all suites passing (the 6 pre-existing test fixture defects in `task2-auth-razorpay-guard`, `task6-serviceability`, and `open-bugs-t006-t019` are resolved).
 - `npm run build` — ✓ compiled, 18/18 static pages.
 
 ## Post-deploy reminders
@@ -74,9 +74,7 @@ All three advisory sweeps (`getBatchRecommendations`, `getLostBatchAlerts` in `s
 
 - Rider accept caches the haversine fallback as a trip-cache entry: a transient Google failure suppresses a Google retry for the 120s TTL (intent: keep the 2nd accept at 1 API call).
 - `makeCachedMatrixFetch` over-fetches the miss rectangle (missed destinations × origins) — accepted to keep the one-call invariant.
-- Pre-existing `fetchLegRouteCached` in `tripRouteCache.ts` reads the leg cache without its expiry check.
 - `recordsEqual` is JSON.stringify-based (key-order sensitive; fixtures control order).
 
 ## Not in scope / parked
 - Printer code not working — user: "leave it, for now."
-- Open-bugs/task2/task6 pre-existing failures tracked here; do not block on them.
