@@ -90,7 +90,16 @@ export async function getServerNow(): Promise<string> {
   return new Date().toISOString();
 }
 
-export async function getRiderLocationForOrder(orderId: string): Promise<{ riderId: string; location: { lat: number; lng: number } | null } | null> {
+export type RiderLocationResult = {
+  riderId: string;
+  location: { lat: number; lng: number } | null;
+  /** ISO write-time of the rider's newest history row; null when no history. */
+  locationTs: string | null;
+};
+
+export async function getRiderLocationForOrder(
+  orderId: string
+): Promise<RiderLocationResult | null> {
   if (!isValidUUID(orderId)) return null;
 
   const { data: order } = await supabaseAdmin
@@ -107,8 +116,16 @@ export async function getRiderLocationForOrder(orderId: string): Promise<{ rider
     .eq('id', order.rider_id)
     .single();
 
+  const { data: latestFix } = await supabaseAdmin
+    .from('rider_locations')
+    .select('created_at')
+    .eq('rider_id', order.rider_id)
+    .order('created_at', { ascending: false })
+    .limit(1);
+
   return {
     riderId: order.rider_id,
-    location: (rider?.current_location as { lat: number; lng: number }) || null
+    location: (rider?.current_location as { lat: number; lng: number }) || null,
+    locationTs: latestFix?.[0]?.created_at ?? null,
   };
 }
