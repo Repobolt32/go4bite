@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { OrderInput } from '@/app/actions/orderActions';
+import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 
 const mocks = vi.hoisted(() => ({
   mockSelect: vi.fn(),
@@ -115,6 +116,7 @@ describe('Task 6: Enforce serviceability server-side', () => {
   };
 
   beforeEach(() => {
+    clearTripRouteCaches();
     currentTable = '';
     mocks.mockFrom.mockReset();
     mocks.mockSelect.mockReset();
