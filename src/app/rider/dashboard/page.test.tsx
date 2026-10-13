@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getRiderActiveOrder: vi.fn(),
   getRiderActiveOrders: vi.fn(),
   getRiderStats: vi.fn(),
+  getRiderDashboardData: vi.fn(),
   setRiderOnline: vi.fn(),
   getRider24HHistory: vi.fn(),
   refreshRiderSessionToken: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock('@/lib/supabase', () => ({
 }));
 
 vi.mock('@/app/actions/riderActions', () => ({
+  getRiderDashboardData: mocks.getRiderDashboardData,
   getRiderStats: mocks.getRiderStats,
   getRiderActiveOrder: mocks.getRiderActiveOrder,
   getRiderActiveOrders: mocks.getRiderActiveOrders,
@@ -110,7 +112,7 @@ describe('RiderDashboardPage', () => {
       rider: { id: riderSession.id, name: riderSession.name, phone: riderSession.phone },
       token: riderSession.token,
     });
-    mocks.getRiderStats.mockResolvedValue({
+    const defaultStats = {
       totalDeliveries: 50,
       totalEarnings: 30000,
       todayDeliveries: 5,
@@ -123,6 +125,13 @@ describe('RiderDashboardPage', () => {
       deliveriesUntilBonus: 1,
       bonusProgress: 5 / 6,
       bonusLabel: '₹100 bonus in 1 more deliveries',
+    };
+    mocks.getRiderStats.mockResolvedValue(defaultStats);
+    mocks.getRiderDashboardData.mockResolvedValue({
+      success: true,
+      stats: defaultStats,
+      activeOrders: [],
+      authExpired: false,
     });
     mocks.getRiderActiveOrder.mockResolvedValue(null);
     mocks.getRiderActiveOrders.mockResolvedValue({ data: [], authExpired: false });
@@ -302,9 +311,9 @@ describe('RiderDashboardPage', () => {
     expect(mockPush).toHaveBeenCalledWith('/rider/login');
   });
 
-  // ─── Transient-failure tolerance (VC6) ────────────────────────────
+  // ─── Transient-failure tolerance (VC6 / RD-6) ───────────────────
   it('a single authExpired poll does not redirect to login (VC6)', async () => {
-    mocks.getRiderActiveOrders.mockResolvedValue({ data: [], authExpired: true });
+    mocks.getRiderDashboardData.mockResolvedValue({ success: false, authExpired: true });
     render(<RiderDashboardPage />);
 
     await screen.findByTestId('terminal-view');
@@ -313,7 +322,7 @@ describe('RiderDashboardPage', () => {
   });
 
   it('a thrown network error during refresh does not redirect to login (VC6)', async () => {
-    mocks.getRiderActiveOrders.mockRejectedValue(new Error('network down'));
+    mocks.getRiderDashboardData.mockRejectedValue(new Error('network down'));
     render(<RiderDashboardPage />);
 
     await screen.findByTestId('terminal-view');
@@ -321,7 +330,7 @@ describe('RiderDashboardPage', () => {
   });
 
   it('three consecutive definitive auth expiries trigger handleAuthExpired (VC6)', async () => {
-    mocks.getRiderActiveOrders.mockResolvedValue({ data: [], authExpired: true });
+    mocks.getRiderDashboardData.mockResolvedValue({ success: false, authExpired: true });
     render(<RiderDashboardPage />);
 
     await screen.findByTestId('terminal-view');
@@ -341,9 +350,7 @@ describe('RiderDashboardPage', () => {
     // Freeze the data fetches so the 10s poll cannot cause render churn while
     // the clock jumps by 24h.
     const pending = () => new Promise<never>(() => {});
-    mocks.getRiderStats.mockReturnValue(pending());
-    mocks.getRiderActiveOrders.mockReturnValue(pending());
-    mocks.getRider24HHistory.mockReturnValue(pending());
+    mocks.getRiderDashboardData.mockReturnValue(pending());
 
     vi.useFakeTimers();
     try {
@@ -361,5 +368,70 @@ describe('RiderDashboardPage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // ─── Idle chatter & on-demand history (RD-1, RD-2, RD-3) ──────────
+  it('poll calls getRiderDashboardData, not the 3 separate actions (10s cadence) (RD-1)', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<RiderDashboardPage />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const afterMount = mocks.getRiderDashboardData.mock.calls.length;
+      expect(afterMount).toBeGreaterThanOrEqual(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(mocks.getRiderDashboardData.mock.calls.length).toBeGreaterThan(afterMount);
+      expect(mocks.getRiderStats).not.toHaveBeenCalled();
+      expect(mocks.getRiderActiveOrders).not.toHaveBeenCalled();
+      expect(mocks.getRider24HHistory).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('RD-2: History tab never whispers in the background (no calls over 120s idle)', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<RiderDashboardPage />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+      expect(mocks.getRider24HHistory).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('History tab click fetches history only (no full refresh)', async () => {
+    render(<RiderDashboardPage />);
+    await screen.findByTestId('terminal-view');
+    const callsBefore = mocks.getRiderDashboardData.mock.calls.length;
+    await act(async () => { fireEvent.click(screen.getByText('History')); });
+    expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(1);
+    expect(mocks.getRiderDashboardData.mock.calls.length).toBe(callsBefore);
+    expect(screen.getByTestId('history-view')).toBeInTheDocument();
+  });
+
+  it('History refetch is guarded within 30s (second click is free)', async () => {
+    render(<RiderDashboardPage />);
+    await screen.findByTestId('terminal-view');
+    await act(async () => { fireEvent.click(screen.getByText('History')); });
+    await act(async () => { fireEvent.click(screen.getByText('Terminal')); });
+    await act(async () => { fireEvent.click(screen.getByText('History')); });
+    expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('RD-3: History refetches after 30s TTL expiry and manual Refresh forces fresh fetch', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<RiderDashboardPage />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { fireEvent.click(screen.getByText('History')); });
+      expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(1);
+
+      // After 30s TTL expiry, visiting history again refetches
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_001); });
+      await act(async () => { fireEvent.click(screen.getByText('History')); });
+      expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(2);
+
+      // Manual Refresh button while on History forces fresh fetch
+      const refreshBtn = screen.getByTitle('Refresh');
+      await act(async () => { fireEvent.click(refreshBtn); });
+      expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
   });
 });

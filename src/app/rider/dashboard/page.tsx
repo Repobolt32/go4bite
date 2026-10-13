@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  getRiderDashboardData,
   getRiderStats,
   getRiderActiveOrders,
   startRiding,
@@ -170,20 +171,15 @@ export default function RiderDashboardPage() {
   // ─── Data refresh ─────────────────────────────────────────────────────────
   const refreshData = useCallback(async () => {
     const currentRider = riderRef.current;
-    if (!currentRider) return;
+    if (!currentRider?.token) return;
 
-    setHistoryLoading(true);
     try {
-      const [statsData, ordersResult, historyRes] = await Promise.all([
-        getRiderStats(currentRider.id, currentRider.token),
-        getRiderActiveOrders(currentRider.id, currentRider.token),
-        getRider24HHistory(currentRider.token, currentRider.id),
-      ]);
+      const res = await getRiderDashboardData(currentRider.token, currentRider.id);
 
-      // Detect auth expiry from active orders response. Only a run of
+      // Detect auth expiry from combined response. Only a run of
       // consecutive *definitive* expiries (epoch bump / deactivation) logs the
       // rider out — a single result, or a thrown network error below, does not.
-      if (ordersResult.authExpired) {
+      if (res.authExpired) {
         authExpiryStreak.current += 1;
         logger.warn(`[RiderDashboard] authExpired (${authExpiryStreak.current}/3)`);
         if (authExpiryStreak.current >= 3) {
@@ -193,26 +189,35 @@ export default function RiderDashboardPage() {
       }
       authExpiryStreak.current = 0;
 
-      if (statsData) setStats(statsData as RiderStats);
-      setActiveOrders((ordersResult.data as unknown as ActiveOrder[]) || []);
-
-      if (historyRes?.success) {
-        setHistoryOrders(historyRes.data || []);
-      }
+      if (res.stats) setStats(res.stats as RiderStats);
+      setActiveOrders((res.activeOrders as unknown as ActiveOrder[]) || []);
     } catch (err) {
       // Transient/network failure — do NOT count toward logout; retry next poll.
       logger.error('[RiderDashboard] refreshData transient error (not logging out):', err);
-    } finally {
-      setHistoryLoading(false);
     }
   }, [handleAuthExpired]);
 
+  const HISTORY_TTL_MS = 30_000;
+  const historyFetchedAtRef = useRef(0);
+  const fetchHistory = useCallback(async (force = false) => {
+    const current = riderRef.current;
+    if (!current?.token) return;
+    if (!force && Date.now() - historyFetchedAtRef.current < HISTORY_TTL_MS) return;
+    historyFetchedAtRef.current = Date.now();
+    setHistoryLoading(true);
+    try {
+      const res = await getRider24HHistory(current.token, current.id);
+      if (res?.success) setHistoryOrders(res.data || []);
+    } catch { /* transient — keep last list */ }
+    finally { setHistoryLoading(false); }
+  }, []);
+
   // Run refresh when rider loads
   useEffect(() => {
-    if (rider) {
+    if (rider?.id) {
       refreshData();
     }
-  }, [rider, refreshData]);
+  }, [rider?.id, refreshData]);
 
   // Silently refresh the JWT on mount and periodically (24h) so the sliding
   // cookie never lapses for a rider who keeps the app open. Keyed on rider id
@@ -270,7 +275,10 @@ export default function RiderDashboardPage() {
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    try { await refreshData(); } finally { setRefreshing(false); }
+    try {
+      await refreshData();
+      if (activeTab === 'history') await fetchHistory(true);
+    } finally { setRefreshing(false); }
   };
 
   const handleLogout = async () => {
@@ -442,7 +450,7 @@ export default function RiderDashboardPage() {
           <button
             onClick={() => {
               setActiveTab('history');
-              refreshData();
+              fetchHistory();
             }}
             className={`flex-1 py-4 flex flex-col items-center gap-1 transition-colors ${activeTab === 'history' ? 'text-[#E23744]' : 'text-[#696969]'
               }`}
