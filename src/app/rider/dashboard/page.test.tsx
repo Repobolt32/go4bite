@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   getRiderSession: vi.fn(),
 }));
 
+const terminalViewProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
+
 const mockPush = vi.fn();
 const mockRouter = { push: mockPush };
 
@@ -84,7 +86,10 @@ vi.mock('@/app/actions/riderActions', () => ({
 }));
 
 vi.mock('@/components/rider/TerminalView', () => ({
-  default: () => <div data-testid="terminal-view">TerminalView Mock</div>,
+  default: (props: Record<string, unknown>) => {
+    terminalViewProps.current = props;
+    return <div data-testid="terminal-view">TerminalView Mock</div>;
+  },
 }));
 
 vi.mock('@/components/rider/EarningsView', () => ({
@@ -529,5 +534,25 @@ describe('RiderDashboardPage', () => {
       expect(mockPush).toHaveBeenCalledWith('/rider/login');
       expect(sessionStorage.getItem('rider_dash_cache')).toBeNull();
     });
+  });
+
+  it('RD-11: cached activeOrders are never hydrated — no stale actionable orders', async () => {
+    // Regression: a cached delivered/out_for_delivery stop used to hydrate as an
+    // enabled action, letting the rider re-tap an already-delivered order.
+    const staleOrder = {
+      id: 'o1', friendly_id: 'A1', order_status: 'out_for_delivery',
+      customer_name: 'X', delivery_address: 'Y', distance_km: 3,
+      rider_earning: 45, lat: 1, lng: 2, manual_dispatch: true,
+      batch_id: 'b1', batch_index: 1, rider_accepted_at: null,
+    };
+    sessionStorage.setItem('rider_dash_cache', JSON.stringify({
+      rider: { id: 'cached-id', name: 'Cached Rider', phone: '9' },
+      stats: null, activeOrders: [staleOrder], savedAt: Date.now(),
+    }));
+    mocks.getRiderSession.mockReturnValue(new Promise(() => {})); // never answers
+
+    render(<RiderDashboardPage />);
+    expect(await screen.findByText(/Hi, Cached Rider/)).toBeInTheDocument();
+    expect(terminalViewProps.current?.activeOrders).toEqual([]);
   });
 });

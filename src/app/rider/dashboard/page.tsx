@@ -129,7 +129,9 @@ export default function RiderDashboardPage() {
       if (cached) {
         setRider({ id: cached.rider.id, name: cached.rider.name, phone: cached.rider.phone, token: '' });
         setStats(cached.stats as RiderStats);
-        setActiveOrders((cached.activeOrders as unknown as ActiveOrder[]) || []);
+        // activeOrders are intentionally NOT cached/hydrated — they carry
+        // actionable order_status (e.g. an already-delivered stop) that must
+        // only ever come from a fresh server read. See stale-order regression.
       }
 
       const result = await getRiderSession();
@@ -205,7 +207,6 @@ export default function RiderDashboardPage() {
         writeDashCache({
           rider: { id: currentRider.id, name: currentRider.name, phone: currentRider.phone },
           stats: res.stats ?? null,
-          activeOrders: (res.activeOrders as unknown as ActiveOrder[]) || [],
         });
       }
     } catch (err) {
