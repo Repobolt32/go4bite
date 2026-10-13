@@ -148,6 +148,7 @@ describe('RiderDashboardPage', () => {
 
   afterEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   // ─── Tab Navigation ──────────────────────────────────────────────
@@ -433,5 +434,100 @@ describe('RiderDashboardPage', () => {
       await act(async () => { fireEvent.click(refreshBtn); });
       expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(3);
     } finally { vi.useRealTimers(); }
+  });
+
+  // ─── Cache & Skeleton (RD-7, RD-8, RD-9, RD-10) ───────────────────
+  it('seeds the screen from sessionStorage cache instantly (before getRiderSession answers)', async () => {
+    sessionStorage.setItem('rider_dash_cache', JSON.stringify({
+      rider: { id: 'cached-id', name: 'Cached Rider', phone: '9' },
+      stats: null, activeOrders: [], savedAt: Date.now(),
+    }));
+    mocks.getRiderSession.mockReturnValue(new Promise(() => {})); // never answers
+    render(<RiderDashboardPage />);
+    expect(await screen.findByText(/Hi, Cached Rider/)).toBeInTheDocument();
+    expect(screen.getByTestId('terminal-view')).toBeInTheDocument();
+  });
+
+  it('no cache and pending session -> skeleton, not blank (RD-8)', async () => {
+    mocks.getRiderSession.mockReturnValue(new Promise(() => {}));
+    render(<RiderDashboardPage />);
+    expect(screen.getByText(/Loading your dashboard/)).toBeInTheDocument();
+  });
+
+  it('successful refresh persists the cache; logout clears it (RD-9, RD-10)', async () => {
+    render(<RiderDashboardPage />);
+    await screen.findByTestId('terminal-view');
+    const raw = sessionStorage.getItem('rider_dash_cache');
+    expect(raw).not.toBeNull();
+    const parsed = JSON.parse(raw!);
+    expect(parsed.rider.name).toBe('Test Rider');
+    // RD-9: token must never be in cache
+    expect(raw).not.toContain(riderSession.token);
+    expect(parsed.rider.token).toBeUndefined();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Logout' })); });
+    expect(sessionStorage.getItem('rider_dash_cache')).toBeNull();
+  });
+
+  it('RD-7: stale-then-fresh convergence (cached values display, then swap to fresh on session resolution/refresh)', async () => {
+    sessionStorage.setItem('rider_dash_cache', JSON.stringify({
+      rider: { id: 'cached-id', name: 'Cached Rider', phone: '9' },
+      stats: { totalDeliveries: 10, totalEarnings: 1000 },
+      activeOrders: [],
+      savedAt: Date.now(),
+    }));
+
+    let resolveSession!: (val: unknown) => void;
+    mocks.getRiderSession.mockReturnValue(new Promise((resolve) => { resolveSession = resolve; }));
+
+    render(<RiderDashboardPage />);
+    // Initial paint shows cached name
+    expect(await screen.findByText(/Hi, Cached Rider/)).toBeInTheDocument();
+
+    // Now session check resolves with fresh rider
+    await act(async () => {
+      resolveSession({
+        success: true,
+        rider: { id: riderSession.id, name: riderSession.name, phone: riderSession.phone },
+        token: riderSession.token,
+      });
+    });
+
+    // Converges to fresh server rider
+    expect(await screen.findByText(/Hi, Test Rider/)).toBeInTheDocument();
+  });
+
+  it('RD-9: while placeholder rider (token empty) is displayed, no authenticated calls are made', async () => {
+    sessionStorage.setItem('rider_dash_cache', JSON.stringify({
+      rider: { id: 'cached-id', name: 'Cached Rider', phone: '9' },
+      stats: null, activeOrders: [], savedAt: Date.now(),
+    }));
+    mocks.getRiderSession.mockReturnValue(new Promise(() => {})); // pending
+
+    vi.useFakeTimers();
+    try {
+      render(<RiderDashboardPage />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      // Poll and token refresh effects are gated on real token
+      expect(mocks.getRiderDashboardData).not.toHaveBeenCalled();
+      expect(mocks.refreshRiderSessionToken).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('RD-10: failed mount session check clears cache and redirects', async () => {
+    sessionStorage.setItem('rider_dash_cache', JSON.stringify({
+      rider: { id: 'cached-id', name: 'Cached Rider', phone: '9' },
+      stats: null, activeOrders: [], savedAt: Date.now(),
+    }));
+    mocks.getRiderSession.mockResolvedValue({ success: false });
+
+    render(<RiderDashboardPage />);
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith('/rider/login');
+      expect(sessionStorage.getItem('rider_dash_cache')).toBeNull();
+    });
   });
 });

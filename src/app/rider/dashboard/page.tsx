@@ -22,6 +22,7 @@ import { Bike, BarChart3, LogOut, RefreshCw, Clock } from 'lucide-react';
 import { useBackgroundLocation, LocationSync } from '@/hooks/useBackgroundLocation';
 import { useRiderOnlineSync } from '@/components/rider/useRiderOnlineSync';
 import { useToast } from '@/components/ui/ToastProvider';
+import { readDashCache, writeDashCache, clearDashCache } from '@/lib/riderDashCache';
 
 interface RiderSession {
   id: string;
@@ -97,6 +98,7 @@ export default function RiderDashboardPage() {
   // Consecutive *definitive* auth-expiry results. Transient/network failures
   // never increment this — a single hiccup must not log the rider out.
   const authExpiryStreak = useRef(0);
+  const isLoggingOutRef = useRef(false);
 
   // ─── Online state sync (F13: optimistic + rollback) ───────────────────────
   const { isOnline, setIsOnline } = useRiderOnlineSync(
@@ -125,9 +127,17 @@ export default function RiderDashboardPage() {
     let cancelled = false;
 
     (async () => {
+      const cached = readDashCache();
+      if (cached) {
+        setRider({ id: cached.rider.id, name: cached.rider.name, phone: cached.rider.phone, token: '' });
+        setStats(cached.stats as RiderStats);
+        setActiveOrders((cached.activeOrders as unknown as ActiveOrder[]) || []);
+      }
+
       const result = await getRiderSession();
       if (cancelled) return;
       if (!result.success || !result.rider || !result.token) {
+        clearDashCache();
         router.push('/rider/login');
         return;
       }
@@ -171,10 +181,11 @@ export default function RiderDashboardPage() {
   // ─── Data refresh ─────────────────────────────────────────────────────────
   const refreshData = useCallback(async () => {
     const currentRider = riderRef.current;
-    if (!currentRider?.token) return;
+    if (!currentRider?.token || isLoggingOutRef.current) return;
 
     try {
       const res = await getRiderDashboardData(currentRider.token, currentRider.id);
+      if (isLoggingOutRef.current || !riderRef.current) return;
 
       // Detect auth expiry from combined response. Only a run of
       // consecutive *definitive* expiries (epoch bump / deactivation) logs the
@@ -191,6 +202,14 @@ export default function RiderDashboardPage() {
 
       if (res.stats) setStats(res.stats as RiderStats);
       setActiveOrders((res.activeOrders as unknown as ActiveOrder[]) || []);
+
+      if (!isLoggingOutRef.current) {
+        writeDashCache({
+          rider: { id: currentRider.id, name: currentRider.name, phone: currentRider.phone },
+          stats: res.stats ?? null,
+          activeOrders: (res.activeOrders as unknown as ActiveOrder[]) || [],
+        });
+      }
     } catch (err) {
       // Transient/network failure — do NOT count toward logout; retry next poll.
       logger.error('[RiderDashboard] refreshData transient error (not logging out):', err);
@@ -212,18 +231,20 @@ export default function RiderDashboardPage() {
     finally { setHistoryLoading(false); }
   }, []);
 
-  // Run refresh when rider loads
+  // Run refresh when rider loads (deduped so token refresh does not re-trigger it)
+  const initialRefreshRiderIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (rider?.id) {
-      refreshData();
-    }
-  }, [rider?.id, refreshData]);
+    if (!rider?.id || !rider?.token) return;
+    if (initialRefreshRiderIdRef.current === rider.id) return;
+    initialRefreshRiderIdRef.current = rider.id;
+    refreshData();
+  }, [rider?.id, rider?.token, refreshData]);
 
   // Silently refresh the JWT on mount and periodically (24h) so the sliding
   // cookie never lapses for a rider who keeps the app open. Keyed on rider id
   // (not the rider object) because tryRefreshToken replaces the token state.
   useEffect(() => {
-    if (!rider?.id) return;
+    if (!rider?.id || !rider?.token) return;
     const refresh = () => {
       const current = riderRef.current;
       if (current) tryRefreshToken(current).catch(() => {});
@@ -231,7 +252,7 @@ export default function RiderDashboardPage() {
     refresh();
     const interval = setInterval(refresh, 24 * 60 * 60 * 1000);
     return () => clearInterval(interval);
-  }, [rider?.id, tryRefreshToken]);
+  }, [rider?.id, rider?.token, tryRefreshToken]);
 
   // Keep a stable ref to refreshData to prevent subscription recreation loops
   const refreshDataRef = useRef(refreshData);
@@ -241,16 +262,16 @@ export default function RiderDashboardPage() {
 
   // ─── Polling (Realtime on orders is anon-blocked; polling only BUG-021) ──────
   useEffect(() => {
-    if (!rider?.id) return;
+    if (!rider?.id || !rider?.token) return;
     const pollInterval = setInterval(() => {
       refreshDataRef.current();
     }, 10000);
     return () => clearInterval(pollInterval);
-  }, [rider?.id]);
+  }, [rider?.id, rider?.token]);
 
   // ─── App resume handler (BUG-02: background/foreground cycle) ─────────────
   useEffect(() => {
-    if (!rider?.id) return;
+    if (!rider?.id || !rider?.token) return;
 
     const onVisibilityChange = async () => {
       if (document.visibilityState !== 'visible') return;
@@ -271,7 +292,7 @@ export default function RiderDashboardPage() {
 
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [rider?.id]);
+  }, [rider?.id, rider?.token]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -282,22 +303,21 @@ export default function RiderDashboardPage() {
   };
 
   const handleLogout = async () => {
-    try { await LocationSync.stopTracking(); } catch { /* not on native */ }
-    // Mark offline in the DB while the session is still valid: otherwise
-    // is_online stays stale-true and the owner can dispatch a batched trip
-    // to a rider who already left (ghost window until the next mount sync).
-    // Best-effort — logout proceeds regardless.
+    isLoggingOutRef.current = true;
     try {
-      const current = riderRef.current;
+      localStorage.removeItem('rider_isOnline');
+      clearDashCache();
+    } catch { /* ignore */ }
+    try { await LocationSync.stopTracking(); } catch { /* not on native */ }
+    const current = riderRef.current;
+    riderRef.current = null;
+    initialRefreshRiderIdRef.current = null;
+    try {
       if (current) await setRiderOnline(current.token, current.id, false);
     } catch { /* ignore */ }
     // BUG-011 (d): server-side invalidation — bump the token epoch AND clear
     // the httpOnly cookie, so outstanding JWTs stop verifying immediately.
-    const currentForLogout = riderRef.current;
-    if (currentForLogout) await logoutRider(currentForLogout.id);
-    try {
-      localStorage.removeItem('rider_isOnline');
-    } catch { /* ignore */ }
+    if (current) await logoutRider(current.id);
     router.push('/rider/login');
   };
 
@@ -372,7 +392,14 @@ export default function RiderDashboardPage() {
     );
   }
 
-  if (!rider) return null;
+  if (!rider) {
+    return (
+      <div className="min-h-screen bg-[#1C1C1C] text-white p-6 pb-24 flex flex-col items-center justify-center">
+        <div className="w-6 h-6 border-2 border-[#E23744]/30 border-t-[#E23744] rounded-full animate-spin" />
+        <p className="mt-4 text-[#9C9C9C] text-xs">Loading your dashboard…</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#1C1C1C] text-white p-6 pb-24">
