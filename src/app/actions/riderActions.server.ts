@@ -679,6 +679,11 @@ export async function getRiderStats(riderId: string, sessionToken?: string) {
     };
   }
 
+  return computeRiderStats(riderId);
+}
+
+/** Post-auth stats computation (extracted so getRiderDashboardData can reuse it). */
+async function computeRiderStats(riderId: string) {
   const { data: rider } = await supabaseAdmin
     .from('riders')
     .select('total_deliveries, total_earnings')
@@ -769,6 +774,22 @@ export async function getRiderStats(riderId: string, sessionToken?: string) {
   };
 }
 
+async function fetchActiveOrders(riderId: string): Promise<Record<string, unknown>[]> {
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .select('*')
+    .eq('rider_id', riderId)
+    .not('order_status', 'in', '("delivered","cancelled")')
+    .order('rider_accepted_at', { ascending: true })
+    .limit(2);
+
+  if (error) {
+    logger.error('Failed to fetch rider active orders:', error);
+    return [];
+  }
+  return data || [];
+}
+
 export async function getRiderActiveOrders(riderId: string, sessionToken?: string): Promise<{ data: Record<string, unknown>[]; authExpired?: boolean }> {
   if (!isValidUUID(riderId) || !sessionToken) return { data: [], authExpired: false };
 
@@ -782,19 +803,33 @@ export async function getRiderActiveOrders(riderId: string, sessionToken?: strin
   const active = await verifyRiderExists(riderId, sessionToken);
   if (!active.success) return { data: [], authExpired: true };
 
-  const { data, error } = await supabaseAdmin
-    .from('orders')
-    .select('*')
-    .eq('rider_id', riderId)
-    .not('order_status', 'in', '("delivered","cancelled")')
-    .order('rider_accepted_at', { ascending: true })
-    .limit(2);
+  return { data: await fetchActiveOrders(riderId) };
+}
 
-  if (error) {
-    logger.error('Failed to fetch rider active orders:', error);
-    return { data: [] };
+/**
+ * One round trip for the dashboard 10s poll: single token verify
+ * (verifyRiderToken already enforces token_version + is_active) then both
+ * data reads in parallel. Replaces the 3-action poll (14 DB queries → ~5).
+ */
+export async function getRiderDashboardData(sessionToken: string, riderId: string): Promise<{
+  success: boolean;
+  stats?: Awaited<ReturnType<typeof computeRiderStats>>;
+  activeOrders?: Record<string, unknown>[];
+  authExpired?: boolean;
+  error?: string;
+}> {
+  if (!isValidUUID(riderId) || !sessionToken) {
+    return { success: false, authExpired: true };
   }
-  return { data: data || [] };
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success || session.session?.id !== riderId) {
+    return { success: false, authExpired: true };
+  }
+  const [stats, activeOrders] = await Promise.all([
+    computeRiderStats(riderId),
+    fetchActiveOrders(riderId),
+  ]);
+  return { success: true, authExpired: false, stats, activeOrders };
 }
 
 export async function getRiderActiveOrder(riderId: string, sessionToken?: string) {
