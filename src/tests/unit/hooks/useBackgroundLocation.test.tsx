@@ -279,6 +279,43 @@ describe('useBackgroundLocation', () => {
     unmount();
   });
 
+  it('native mode: visibility change must NOT start a second (web) writer', async () => {
+    // beforeEach already sets Capacitor.isNativePlatform() -> true.
+    const watchMock = vi.fn().mockReturnValue(55);
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window.navigator, 'geolocation', {
+        value: {
+          watchPosition: watchMock,
+          clearWatch: vi.fn(),
+          getCurrentPosition: vi.fn(),
+        },
+        configurable: true,
+        writable: true,
+      });
+    }
+
+    const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+
+    const { unmount } = renderHook(() => useBackgroundLocation('rider-123', true, undefined, 'token-1'));
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    // Native foreground service engaged and is the sole writer.
+    expect(mockStartTracking).toHaveBeenCalled();
+
+    await act(async () => {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    // The native service uploads on its own; a web watcher here would double-post
+    // against the shared 12/min rider budget (429 -> offline -> native stop).
+    expect(watchMock).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
   it('should throttle client-side web location updates to at most once per 5 seconds', async () => {
     delete (window as Record<string, unknown>).Capacitor;
 

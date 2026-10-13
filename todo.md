@@ -1,5 +1,13 @@
 # todo.md
 
+## Rider live-location — 2026-10-13 session (rider 715b7303 / order cc740a5e)
+
+- [ ] **Commit + push `useBackgroundLocation.ts` double-writer fix** (uncommitted in working tree): `nativeMode` guard stops `onVisibilityChange` restarting the web watcher while the native service runs (two writers → shared 12/min bucket → 429 → offline flip → native service torn down). Regression test added (`useBackgroundLocation.test.tsx` "native mode: visibility change must NOT start a second (web) writer"). 16/16 pass, lint 0 errors, build green.
+- [ ] **Native plugin never requests `ACCESS_BACKGROUND_LOCATION`** — only checks + rejects (`LocationSyncPlugin.java:102-113`; manifest declares it at line 53). On Android 10+ "While using the app" is not enough, so `startTracking` rejects → silent web fallback → location dies in background. Add runtime request in the plugin.
+- [ ] **New APK needed for the native foreground service.** JS fixes reach the installed APK without recompile (`android/app/src/main/assets/capacitor.config.json` `server.url` = prod), native Java does not. apk-latest release was rebuilt 2026-10-13T02:49Z.
+- [ ] **Live findings:** backend write→read pipeline proven healthy (13/13 scripted POSTs @ ~5.5s, `riders.location_updated_at` stamped every write). Rider-side writer is unstable: bursty (40s/83s gaps), died 03:35→04:23 (48 min), died again 04:24:41→04:27. Double-writer marker-teleporting observed live when two writers interleaved 0.2s apart. Customer badge `Location updated N min ago` (>60s) is truthful dead-writer signaling, not a tracker bug.
+- [ ] Optional: web-only writer throttles to exactly 12/min (5s) — razor-thin vs the limiter; consider 10s.
+
 ## Backlog — do later
 
 - [ ] **5 V1 findings from invisible-path audit** (`docs/invisible-path-report.md`, 2026-10-09 — unaddressed)

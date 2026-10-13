@@ -87,6 +87,10 @@ export function useBackgroundLocation(
     let cancelled = false;
     let webWatcherId: number | null = null;
     let nativeStarted = false;
+    // True once the native foreground service is the active writer. The service
+    // uploads on its own; the web watcher must stay off so the two never share
+    // the 12/min `rider_location_<id>` budget (429s → surfaced error → offline).
+    let nativeMode = false;
     let locationListener: ((data: LocationFix) => void) | null = null;
 
     const startWebTracking = () => {
@@ -141,6 +145,11 @@ export function useBackgroundLocation(
 
     const onVisibilityChange = async () => {
       if (document.visibilityState !== 'visible' || !isSubscribed) return;
+      // Native foreground service keeps uploading across background/lock and is
+      // already the writer; restarting the web watcher here would double-post on
+      // the shared rate-limit budget, and the surfaced 429 would flip the rider
+      // offline, which tears down the native service. Only recover the web path.
+      if (nativeMode) return;
       // Force an immediate location update on resume so rider position is
       // not stale after the screen was locked or app was backgrounded
       if (webWatcherId !== null) {
@@ -180,6 +189,7 @@ export function useBackgroundLocation(
         !!(window as WindowWithCapacitor).Capacitor?.isNativePlatform();
 
       if (isNative) {
+        nativeMode = true;
         try {
           // The native foreground service uploads each fix to the backend itself,
           // so this listener only mirrors the fix into state for the UI — it does
@@ -226,6 +236,9 @@ export function useBackgroundLocation(
 
         } catch (err) {
           console.error('Native location sync failed to start:', err);
+          // Native never engaged — fall back to the web writer; re-enable web
+          // visibility recovery since the foreground service is not running.
+          nativeMode = false;
           // Clean up the listener if startTracking threw after it was registered.
           if (locationListener) {
             LocationSync.removeListener('locationUpdate', locationListener).catch(() => {});

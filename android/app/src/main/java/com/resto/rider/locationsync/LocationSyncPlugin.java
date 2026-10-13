@@ -12,6 +12,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 /**
  * Capacitor plugin that bridges JS to the native {@link LocationSyncService}.
@@ -21,8 +23,26 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * This plugin only starts/stops the service and forwards each fix back to JS
  * via the {@code locationUpdate} event (so lastLat/lastLng stay populated while
  * the rider is actively using the app).
+ *
+ * Permission flow (Android 10+ separates these into two runtime grants):
+ * 1. Fine location missing  → request COARSE+FINE; on grant continue.
+ * 2. Background missing (Q+)→ request ACCESS_BACKGROUND_LOCATION; on grant
+ *    continue; on deny still start the service (foreground type=location keeps
+ *    streaming while the app is in use) but report {@code backgroundGranted:false}.
  */
-@CapacitorPlugin(name = "LocationSync")
+@CapacitorPlugin(
+    name = "LocationSync",
+    permissions = {
+        @Permission(
+            alias = "fineLocation",
+            strings = { Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION }
+        ),
+        @Permission(
+            alias = "backgroundLocation",
+            strings = { Manifest.permission.ACCESS_BACKGROUND_LOCATION }
+        )
+    }
+)
 public class LocationSyncPlugin extends Plugin {
 
     /** JS event name for each new location fix: { lat: double, lng: double }. */
@@ -43,39 +63,40 @@ public class LocationSyncPlugin extends Plugin {
      *   url                String  Absolute URL to POST {lat,lng} to
      *   intervalMillis     int     GPS sample interval (default 8000)
      *   distanceFilterMeters int    Min distance between fixes (default 10)
+     *
+     * Resolves with { backgroundGranted: boolean } once the service is running,
+     * or rejects if fine location is denied. The original PluginCall survives
+     * the permission dialogs (Capacitor keeps it across the permission launcher).
      */
     @PluginMethod
     public void startTracking(PluginCall call) {
-        String token = call.getString("token");
-        String url = call.getString("url");
+        if (!hasValidTrackingOptions(call)) return;
 
-        if (token == null || token.isEmpty()) {
-            call.reject("token is required");
+        if (!hasFineLocation()) {
+            requestPermissionForAlias("fineLocation", call, "onPermissionResult");
             return;
         }
-        if (url == null || url.isEmpty()) {
-            call.reject("url is required");
+        if (needsBackgroundPermissionRequest()) {
+            requestPermissionForAlias("backgroundLocation", call, "onPermissionResult");
             return;
         }
+        doStartTracking(call, true);
+    }
 
-        if (!hasLocationPermission()) {
-            call.reject("Location permission not granted. Grant precise location and background location in settings.");
+    @PermissionCallback
+    private void onPermissionResult(PluginCall call) {
+        if (!hasFineLocation()) {
+            call.reject("Location permission denied. Enable precise location to stream your position.");
             return;
         }
-
-        Integer intervalMillis = call.getInt("intervalMillis", LocationSyncService.DEFAULT_INTERVAL_MILLIS);
-        Integer distanceFilterMeters = call.getInt("distanceFilterMeters", LocationSyncService.DEFAULT_DISTANCE_METERS);
-
-        Intent intent = new Intent(getContext(), LocationSyncService.class)
-                .setAction(LocationSyncService.ACTION_START)
-                .putExtra(LocationSyncService.EXTRA_TOKEN, token)
-                .putExtra(LocationSyncService.EXTRA_URL, url)
-                .putExtra(LocationSyncService.EXTRA_INTERVAL_MILLIS, intervalMillis)
-                .putExtra(LocationSyncService.EXTRA_DISTANCE_METERS, distanceFilterMeters);
-
-        ContextCompat.startForegroundService(getContext(), intent);
-
-        call.resolve();
+        if (needsBackgroundPermissionRequest()) {
+            // Rider chose "While using the app". Foreground type=location still
+            // streams fixes while the app is in use; the rider can upgrade to
+            // "All the time" in settings for full background coverage.
+            doStartTracking(call, false);
+            return;
+        }
+        doStartTracking(call, true);
     }
 
     /** Stop the foreground location-sync service and release the GPS callback. */
@@ -99,16 +120,47 @@ public class LocationSyncPlugin extends Plugin {
         notifyListeners(EVENT_LOCATION_UPDATE, data);
     }
 
-    private boolean hasLocationPermission() {
-        boolean fine = ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_FINE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED;
-        if (!fine) return false;
-
-        // Background location is a separate runtime permission on Android 10+.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                    == PackageManager.PERMISSION_GRANTED;
+    private boolean hasValidTrackingOptions(PluginCall call) {
+        String token = call.getString("token");
+        String url = call.getString("url");
+        if (token == null || token.isEmpty()) {
+            call.reject("token is required");
+            return false;
+        }
+        if (url == null || url.isEmpty()) {
+            call.reject("url is required");
+            return false;
         }
         return true;
+    }
+
+    private boolean hasFineLocation() {
+        return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** True when background location still needs its own (Android 10+) request. */
+    private boolean needsBackgroundPermissionRequest() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
+        return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                != PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void doStartTracking(PluginCall call, boolean backgroundGranted) {
+        Integer intervalMillis = call.getInt("intervalMillis", LocationSyncService.DEFAULT_INTERVAL_MILLIS);
+        Integer distanceFilterMeters = call.getInt("distanceFilterMeters", LocationSyncService.DEFAULT_DISTANCE_METERS);
+
+        Intent intent = new Intent(getContext(), LocationSyncService.class)
+                .setAction(LocationSyncService.ACTION_START)
+                .putExtra(LocationSyncService.EXTRA_TOKEN, call.getString("token"))
+                .putExtra(LocationSyncService.EXTRA_URL, call.getString("url"))
+                .putExtra(LocationSyncService.EXTRA_INTERVAL_MILLIS, intervalMillis)
+                .putExtra(LocationSyncService.EXTRA_DISTANCE_METERS, distanceFilterMeters);
+
+        ContextCompat.startForegroundService(getContext(), intent);
+
+        JSObject result = new JSObject();
+        result.put("backgroundGranted", backgroundGranted);
+        call.resolve(result);
     }
 }
