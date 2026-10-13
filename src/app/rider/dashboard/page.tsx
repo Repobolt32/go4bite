@@ -241,7 +241,10 @@ export default function RiderDashboardPage() {
 
   // Silently refresh the JWT on mount and periodically (24h) so the sliding
   // cookie never lapses for a rider who keeps the app open. Keyed on rider id
-  // (not the rider object) because tryRefreshToken replaces the token state.
+  // ONLY — tryRefreshToken replaces the token in state, so including rider.token
+  // here re-runs this effect on every refresh and mints a new JWT in an endless
+  // loop (each pass churned the background-location hook → stop/start the
+  // foreground service → crash when backgrounded).
   useEffect(() => {
     if (!rider?.id || !rider?.token) return;
     const refresh = () => {
@@ -251,7 +254,8 @@ export default function RiderDashboardPage() {
     refresh();
     const interval = setInterval(refresh, 24 * 60 * 60 * 1000);
     return () => clearInterval(interval);
-  }, [rider?.id, rider?.token, tryRefreshToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rider?.id, tryRefreshToken]);
 
   // Keep a stable ref to refreshData to prevent subscription recreation loops
   const refreshDataRef = useRef(refreshData);

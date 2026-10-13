@@ -8,6 +8,7 @@ import android.os.Build;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -157,10 +158,23 @@ public class LocationSyncPlugin extends Plugin {
                 .putExtra(LocationSyncService.EXTRA_INTERVAL_MILLIS, intervalMillis)
                 .putExtra(LocationSyncService.EXTRA_DISTANCE_METERS, distanceFilterMeters);
 
-        ContextCompat.startForegroundService(getContext(), intent);
-
         JSObject result = new JSObject();
         result.put("backgroundGranted", backgroundGranted);
+
+        try {
+            ContextCompat.startForegroundService(getContext(), intent);
+        } catch (Exception e) {
+            // Android 12+ forbids starting a foreground service from the
+            // background (ForegroundServiceStartNotAllowedException). The JS hook
+            // can re-run while the app is backgrounded; surface it to JS instead of
+            // letting the exception kill the app on the Capacitor plugin thread.
+            Logger.warn("LocationSync", "startForegroundService() not allowed in current app state: " + e.getMessage());
+            result.put("started", false);
+            call.resolve(result);
+            return;
+        }
+
+        result.put("started", true);
         call.resolve(result);
     }
 }

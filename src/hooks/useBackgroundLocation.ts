@@ -52,6 +52,37 @@ export function useBackgroundLocation(
   const consecutiveErrorsRef = useRef(0);
   const lastUpdateRef = useRef<number>(0);
 
+  // Latest callback/token read *inside* the tracking effect WITHOUT making them
+  // effect deps. A token refresh (or a fresh onLocationError identity from the
+  // online-sync hook) used to re-run the effect and fire stopTracking() against
+  // a just-started foreground service, racing the OS startForeground() contract
+  // and crashing the app (see LocationSyncService.onStartCommand).
+  const onLocationErrorRef = useRef(onLocationError);
+  const sessionTokenRef = useRef(sessionToken);
+  const nativeActiveRef = useRef(false);
+  const nativeParamsRef = useRef<{
+    url: string;
+    intervalMillis: number;
+    distanceFilterMeters: number;
+  } | null>(null);
+
+  useEffect(() => {
+    onLocationErrorRef.current = onLocationError;
+  }, [onLocationError]);
+
+  useEffect(() => {
+    sessionTokenRef.current = sessionToken;
+    // Push a refreshed token to an already-running native session in place. The
+    // service re-applies params (startTracking → stopLocationUpdates + new token)
+    // without stopping, so there is no pending-start/stop race.
+    if (nativeActiveRef.current && nativeParamsRef.current && sessionToken) {
+      LocationSync.startTracking({
+        ...nativeParamsRef.current,
+        token: sessionToken,
+      }).catch(() => {});
+    }
+  }, [sessionToken]);
+
   const getCurrentPosition = async (): Promise<{ latitude: number; longitude: number }> => {
     return new Promise((resolve, reject) => {
       if (typeof window === 'undefined' || !navigator.geolocation) {
@@ -97,7 +128,7 @@ export function useBackgroundLocation(
       if (typeof window === 'undefined' || !navigator.geolocation) {
         const errorMsg = 'Geolocation not supported by this browser.';
         setGeoError(errorMsg);
-        if (onLocationError) onLocationError(errorMsg);
+        onLocationErrorRef.current?.(errorMsg);
         return;
       }
 
@@ -112,7 +143,7 @@ export function useBackgroundLocation(
             lastUpdateRef.current = now;
             // F12: the server resolves {success:false} on auth/throttle/DB
             // failure — inspect it instead of fire-and-forget.
-            const res = await updateLocation(sessionToken || '', riderId, latitude, longitude);
+            const res = await updateLocation(sessionTokenRef.current || '', riderId, latitude, longitude);
             // F12 (review): unmounted while the write was in flight — do not
             // surface a stale result against a dead subscription.
             if (!isSubscribed) return;
@@ -122,7 +153,7 @@ export function useBackgroundLocation(
               // immediately; the >=3 gate stays for flaky browser errors.
               const errorMsg = res.error || 'Location update rejected by server.';
               setGeoError(errorMsg);
-              if (onLocationError) onLocationError(errorMsg);
+              onLocationErrorRef.current?.(errorMsg);
               return;
             }
           }
@@ -136,7 +167,7 @@ export function useBackgroundLocation(
           if (consecutiveErrorsRef.current >= 3) {
             const errorMsg = err.message || 'Location access denied. Enable GPS to go online.';
             setGeoError(errorMsg);
-            if (onLocationError) onLocationError(errorMsg);
+            onLocationErrorRef.current?.(errorMsg);
           }
         },
         { enableHighAccuracy: true, timeout: 10000 }
@@ -157,7 +188,7 @@ export function useBackgroundLocation(
         webWatcherId = null;
       }
       // Get a fresh fix immediately before restarting the watch
-      if (sessionToken && riderId) {
+      if (sessionTokenRef.current && riderId) {
         navigator.geolocation.getCurrentPosition(
           async (pos) => {
             if (!isSubscribed) return;
@@ -165,13 +196,13 @@ export function useBackgroundLocation(
             setLastLat(latitude);
             setLastLng(longitude);
             lastUpdateRef.current = Date.now();
-            const res = await updateLocation(sessionToken, riderId, latitude, longitude);
+            const res = await updateLocation(sessionTokenRef.current || '', riderId, latitude, longitude);
             if (!isSubscribed) return;
             if (!res.success) {
               consecutiveErrorsRef.current += 1;
               const errorMsg = res.error || 'Location update rejected by server.';
               setGeoError(errorMsg);
-              if (onLocationError) onLocationError(errorMsg);
+              onLocationErrorRef.current?.(errorMsg);
               return;
             }
             setGeoError(null);
@@ -222,17 +253,21 @@ export function useBackgroundLocation(
             ? (process.env.CAPACITOR_SERVER_URL || rawOrigin)
             : rawOrigin;
 
-          await LocationSync.startTracking({
+          nativeParamsRef.current = {
             url: targetBaseUrl + '/api/rider/location',
-            token: sessionToken || '',
             intervalMillis: 8000,
             distanceFilterMeters: 10,
+          };
+          await LocationSync.startTracking({
+            ...nativeParamsRef.current,
+            token: sessionTokenRef.current || '',
           });
           if (!isSubscribed || cancelled) {
             LocationSync.stopTracking().catch(() => {});
             return;
           }
           nativeStarted = true;
+          nativeActiveRef.current = true;
 
         } catch (err) {
           console.error('Native location sync failed to start:', err);
@@ -260,6 +295,8 @@ export function useBackgroundLocation(
     return () => {
       isSubscribed = false;
       cancelled = true;
+      nativeActiveRef.current = false;
+      nativeParamsRef.current = null;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       if (locationListener) {
         LocationSync.removeListener('locationUpdate', locationListener).catch((err) => {
@@ -276,7 +313,7 @@ export function useBackgroundLocation(
         navigator.geolocation.clearWatch(webWatcherId);
       }
     };
-  }, [isOnline, riderId, onLocationError, sessionToken]);
+  }, [isOnline, riderId]);
 
   return {
     geoError,

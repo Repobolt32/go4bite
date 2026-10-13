@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import { loginRider } from '@/app/actions/riderActions';
+import { loginRider, getRiderSession } from '@/app/actions/riderActions';
 import { Eye, EyeOff } from 'lucide-react';
 import { logger } from '@/lib/logger';
 
@@ -29,6 +29,23 @@ export default function RiderLoginPage() {
       try { localStorage.removeItem('rider_saved_phone'); } catch { /* ignore */ }
     }
   }, []);
+
+  // Auto-redirect an already-authenticated rider. The native app boots into
+  // /rider/login on every cold start (server.url), and the session lives in the
+  // httpOnly rider_session cookie — without this check the rider would be forced
+  // to re-type their password on every relaunch even though the session is valid.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const session = await getRiderSession();
+        if (!cancelled && session.success && session.rider) {
+          router.replace('/rider/dashboard');
+        }
+      } catch { /* offline / server error — stay on the form */ }
+    })();
+    return () => { cancelled = true; };
+  }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

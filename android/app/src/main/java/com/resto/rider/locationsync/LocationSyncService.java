@@ -96,6 +96,29 @@ public class LocationSyncService extends Service {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
+        // Satisfy the startForeground() contract before any branch. A service
+        // launched with startForegroundService() must call startForeground()
+        // within a few seconds or the OS kills the entire process
+        // (ForegroundServiceDidNotStartInTimeException). JS can race a fast
+        // stopTracking() against this pending start — e.g. a token refresh re-runs
+        // the tracking hook right after it went online — so promote to foreground
+        // unconditionally (even for STOP or a system-restart null intent) before
+        // any teardown. startForeground() is idempotent.
+        //
+        // BUT on Android 12+ startForeground() throws
+        // ForegroundServiceStartNotAllowedException when the app is in the
+        // background (mAllowStartForeground false). The tracking hook churns
+        // start/stop, so a background tick must degrade gracefully — tear the
+        // service down cleanly instead of crashing the whole app.
+        try {
+            startForegroundWithNotification();
+        } catch (Exception e) {
+            Logger.warn("LocationSync", "startForeground() not allowed in current app state: " + e.getMessage());
+            stopTracking();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         if (intent == null) {
             // Service restarted by the system after a kill. Nothing to resume without params.
             stopSelf();
@@ -110,7 +133,6 @@ public class LocationSyncService extends Service {
         }
 
         if (ACTION_START.equals(action)) {
-            startForegroundWithNotification();
             startTracking(intent);
         }
         // If we've been started, keep the service alive until explicitly stopped.
