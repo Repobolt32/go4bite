@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const root = process.cwd();
 
-console.log('--- RestoLoop Clone Rename Verification ---');
+console.log('--- go4bite Clone Rename Verification ---');
 
 // 1. package.json
 const pkgPath = path.join(root, 'package.json');

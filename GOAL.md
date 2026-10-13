@@ -1,4 +1,4 @@
-# GOAL — RestoLoop: Item 3 (Template Fixes) + Item 2 (Order Quota)
+# GOAL — go4bite: Item 3 (Template Fixes) + Item 2 (Order Quota)
 
 **Execution order: Item 3 (COMPLETE), then Item 2 (COMPLETE).** Item 1 (settlement handshake) is PARKED — out of scope.
 

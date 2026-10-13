@@ -1,4 +1,4 @@
-# RestoLoop — Agent Rules
+# go4bite — Agent Rules
 
 Restaurant ordering template (clone-per-restaurant): customer menu/checkout, admin dashboard, rider delivery tracking.
 
@@ -70,7 +70,7 @@ Before implementing complex features, **ask first**:
 - Don't claim "fixed" without running verification
 - NEVER delete or move any file or directory of any size in the workspace without obtaining explicit, unambiguous user confirmation and consent.
 
-## Template Rules (RestoLoop is clone-per-restaurant; multi-tenant comes later)
+## Template Rules (go4bite is clone-per-restaurant; multi-tenant comes later)
 
 - **No restaurant-specific values in code, migrations, or tests.** Names,
   coordinates, URLs, package IDs, and storage keys flow through

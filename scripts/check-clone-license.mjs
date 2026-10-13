@@ -12,7 +12,7 @@ const serviceKey = process.env.CENTRAL_SUPABASE_SERVICE_ROLE_KEY || '';
 const key = serviceKey || anonKey;
 const restoId = process.env.NEXT_PUBLIC_RESTO_ID || '';
 
-console.log('--- RestoLoop Clone License Verification ---');
+console.log('--- go4bite Clone License Verification ---');
 console.log(`• License URL:   ${licenseUrl || 'NOT CONFIGURED'}`);
 console.log(`• Restaurant ID: ${restoId || 'NOT CONFIGURED'}`);
 console.log(`• Key:           ${serviceKey ? 'service role' : anonKey ? 'anon (public SELECT)' : 'NOT CONFIGURED'}`);
