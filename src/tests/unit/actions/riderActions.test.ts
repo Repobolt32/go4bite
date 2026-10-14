@@ -586,6 +586,41 @@ describe('riderActions', () => {
       expect(distanceMocks.getGoogleMapsRouteData).not.toHaveBeenCalled();
     });
 
+    it('BUG: estimate accept publishes INTEGER duration_seconds (DB column is integer)', async () => {
+      const mockOrder = { distance_km: null, duration_seconds: null, lat: 24.795, lng: 85.015, prep_deadline: null, created_at: new Date().toISOString(), rider_earning: null };
+      const mockRider = { phone: '8888888888', is_online: true };
+      let updatePayload: Record<string, unknown> | null = null;
+
+      mocks.mockFrom
+        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: null, rapido_booked_at: null }, error: null }) }) }) }) // early rider_id check
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: mockOrder, error: null }) }) }) }) // order details
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: mockRider, error: null }) }) }) }) // rider phone
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ not: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) }) }) // active orders check
+        .mockReturnValueOnce({ // FCFS update — capture payload
+          update: (payload: Record<string, unknown>) => {
+            updatePayload = payload;
+            return {
+              eq: () => ({
+                is: () => ({
+                  is: () => ({
+                    in: () => ({
+                      select: () => Promise.resolve({ data: [{ id: VALID_ORDER_ID }], error: null }),
+                    }),
+                  }),
+                }),
+              }),
+            };
+          },
+        });
+
+      const result = await acceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
+
+      expect(result.success).toBe(true);
+      expect(updatePayload).not.toBeNull();
+      expect(Number.isInteger(updatePayload!.duration_seconds)).toBe(true);
+    });
+
     it('should return error when order is already taken (zero rows updated)', async () => {
       const mockOrder = { distance_km: 2, lat: null, lng: null };
       const mockRider = { phone: '8888888888' };

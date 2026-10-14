@@ -409,8 +409,10 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
 
   if (distanceKm != null && durationSeconds != null) {
     // F22: only publish computed route truth; never null-out stored values.
+    // duration_seconds is INTEGER in orders — haversine estimates are floats,
+    // so round here or PostgREST rejects the cast ("invalid input syntax").
     updateData.distance_km = distanceKm;
-    updateData.duration_seconds = durationSeconds;
+    updateData.duration_seconds = Math.round(durationSeconds);
     updateData.rider_earning = earning;
   } else {
     // No computable distance: preserve any prior earning; flat ₹41 only as a
