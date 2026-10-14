@@ -308,4 +308,96 @@ describe('OrderCard unified action buttons [Gap1 rev.]', () => {
     );
     expect(screen.getByText('Bill')).toBeInTheDocument();
   });
+
+  it('shows Print KOT on confirmed orders when onPrintKot is provided', () => {
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'confirmed' }));
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+        onPrintKot={vi.fn()}
+      />
+    );
+    expect(screen.getByText('KOT')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /accept/i })).toBeInTheDocument();
+  });
+
+  it('fires onPrintKot with the order id when KOT is clicked', () => {
+    const onPrintKot = vi.fn();
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'confirmed' }));
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+        onPrintKot={onPrintKot}
+      />
+    );
+    fireEvent.click(screen.getByText('KOT'));
+    expect(onPrintKot).toHaveBeenCalledWith(order.id);
+  });
+
+  it('shows Print KOT on preparing orders when onPrintKot is provided', () => {
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'preparing' }));
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+        onPrintKot={vi.fn()}
+      />
+    );
+    expect(screen.getByText('KOT')).toBeInTheDocument();
+  });
+
+  it('hides Print KOT without the prop', () => {
+    const order = toOrderRecord(createMockOrderRow({ order_status: 'confirmed' }));
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('KOT')).not.toBeInTheDocument();
+  });
+
+  it('does not show Print KOT on ready or out_for_delivery orders', () => {
+    const readyOrder = toOrderRecord(createMockOrderRow({ order_status: 'ready' }));
+    render(
+      <OrderCard
+        order={readyOrder}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+        onPrintKot={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('KOT')).not.toBeInTheDocument();
+
+    const deliveredOrder = toOrderRecord(
+      createMockOrderRow({ order_status: 'out_for_delivery' })
+    );
+    render(
+      <OrderCard
+        order={deliveredOrder}
+        updating={false}
+        onAccept={vi.fn()}
+        onFoodReady={vi.fn()}
+        onDispatch={vi.fn()}
+        onPrintKot={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('KOT')).not.toBeInTheDocument();
+  });
 });

@@ -28,6 +28,7 @@ interface OrderCardProps {
   onMerge?: (orderAId: string, orderBId: string) => void;
   dispatchError?: string | null;
   onPrintBill?: (id: string) => void;
+  onPrintKot?: (id: string) => void;
 }
 
 const statusBadge = (status: string | null) => {
@@ -101,6 +102,7 @@ function OrderCardInner({
   onMerge,
   dispatchError,
   onPrintBill,
+  onPrintKot,
 }: OrderCardProps) {
   const [recDismissed, setRecDismissed] = useState(false);
   const [mergeDismissed, setMergeDismissed] = useState(false);
@@ -344,20 +346,44 @@ function OrderCardInner({
         {/* Action Buttons */}
         <div className="flex gap-2">
           {order.order_status === 'confirmed' && (
-            <button
-              onClick={() => onAccept(order.id)}
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press"
-            >
-              <CheckCircle2 size={14} /> Accept (5 min)
-            </button>
+            <>
+              {onPrintKot && (
+                <button
+                  type="button"
+                  onClick={() => onPrintKot(order.id)}
+                  disabled={updating}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-50"
+                >
+                  <Printer size={14} /> KOT
+                </button>
+              )}
+              <button
+                onClick={() => onAccept(order.id)}
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press"
+              >
+                <CheckCircle2 size={14} /> Accept (5 min)
+              </button>
+            </>
           )}
           {order.order_status === 'preparing' && (
-            <button
-              onClick={() => onFoodReady(order.id)}
-              className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 hover:bg-emerald-600 hover:text-white text-[10px] font-semibold uppercase tracking-wide btn-press"
-            >
-              <CheckCircle2 size={14} /> Food Ready
-            </button>
+            <>
+              {onPrintKot && (
+                <button
+                  type="button"
+                  onClick={() => onPrintKot(order.id)}
+                  disabled={updating}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-50"
+                >
+                  <Printer size={14} /> KOT
+                </button>
+              )}
+              <button
+                onClick={() => onFoodReady(order.id)}
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 hover:bg-emerald-600 hover:text-white text-[10px] font-semibold uppercase tracking-wide btn-press"
+              >
+                <CheckCircle2 size={14} /> Food Ready
+              </button>
+            </>
           )}
           {order.order_status === 'ready' && (
             <>
