@@ -324,9 +324,66 @@ describe('distanceActions', () => {
       const mockFetch = vi.fn().mockRejectedValue(new Error('Network failure'));
       vi.stubGlobal('fetch', mockFetch);
 
-      const result = await getGoogleMapsTripRouteData(24.79, 85.01, 24.80, 85.02, 24.81, 85.03);
+      const result = await getGoogleMapsTripRouteData(24.79, 85.01, 24.8, 85.02, 24.81, 85.03);
 
       expect(result).toBeNull();
     });
+  });
+});
+
+describe('A4b — travelMode: DRIVE in every route variant (Essentials SKU)', () => {
+  beforeEach(() => {
+    process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      json: () => Promise.resolve({
+        routes: [{
+          distanceMeters: 2500,
+          duration: '180s',
+          legs: [
+            { distanceMeters: 1200, duration: '90s' },
+            { distanceMeters: 1300, duration: '90s' },
+          ],
+        }],
+      }),
+    }));
+  });
+
+  it('getGoogleMapsRouteData sends travelMode: DRIVE', async () => {
+    const mockFetch = vi.fn();
+    vi.stubGlobal('fetch', mockFetch);
+
+    await getGoogleMapsRouteData(24.79, 85.01, 24.8, 85.02);
+
+    expect(mockFetch).toHaveBeenCalledOnce();
+    const [, init] = mockFetch.mock.calls[0] as [string, { body: string }];
+    expect(JSON.parse(init.body).travelMode).toBe('DRIVE');
+  });
+
+  it('getGoogleMapsTripRouteData sends travelMode: DRIVE', async () => {
+    const mockFetch = vi.fn();
+    vi.stubGlobal('fetch', mockFetch);
+
+    await getGoogleMapsTripRouteData(24.79, 85.01, 24.8, 85.02, 24.81, 85.03);
+
+    expect(mockFetch).toHaveBeenCalledOnce();
+    const [, init] = mockFetch.mock.calls[0] as [string, { body: string }];
+    expect(JSON.parse(init.body).travelMode).toBe('DRIVE');
+  });
+
+  it('getGoogleMapsRouteMatrixData sends travelMode: DRIVE', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      json: () => Promise.resolve([]),
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const { getGoogleMapsRouteMatrixData } = await import('@/app/actions/distanceActions');
+    await getGoogleMapsRouteMatrixData(
+      [{ lat: 24.79, lng: 85.01 }, { lat: 24.81, lng: 85.03 }],
+      [{ lat: 24.8, lng: 85.02 }]
+    );
+
+    expect(mockFetch).toHaveBeenCalledOnce();
+    const [, init] = mockFetch.mock.calls[0] as [string, { body: string }];
+    expect(JSON.parse(init.body).travelMode).toBe('DRIVE');
   });
 });

@@ -29,7 +29,9 @@ const eslintConfig = defineConfig([
     // Default ignores of eslint-config-next:
     ".next/**",
     ".next-drill/**",
+    ".next-e2e/**",
     ".next-keyless/**",
+    ".next-trip/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
