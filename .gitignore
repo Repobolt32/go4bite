@@ -17,6 +17,8 @@
 /.next/
 /.next-drill/
 /.next-keyless/
+/.next-e2e/
+/.next-trip/
 /out/
 
 # production

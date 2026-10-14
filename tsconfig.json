@@ -41,11 +41,16 @@
     ".next-keyless/types/**/*.ts",
     ".next-keyless/dev/types/**/*.ts",
     ".next-drill/types/**/*.ts",
-    ".next-drill/dev/types/**/*.ts"
+    ".next-drill/dev/types/**/*.ts",
+    ".next-trip/types/**/*.ts",
+    ".next-trip/dev/types/**/*.ts",
+    ".next-e2e/types/**/*.ts",
+    ".next-e2e/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
     ".next-keyless",
+    ".next-drill",
     "src/tests",
     "**/*.test.ts",
     "**/*.test.tsx",

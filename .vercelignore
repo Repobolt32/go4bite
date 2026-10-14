@@ -1,6 +1,8 @@
 .next
 .next-keyless
 .next-drill
+.next-e2e
+.next-trip
 node_modules
 release
 test-results
