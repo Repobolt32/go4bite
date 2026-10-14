@@ -28,6 +28,7 @@ import { priceTrip } from '@/lib/batchPricing';
 import { getRestoCoordinates, isValidUUID } from '@/lib/validation';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
 import { logger } from '@/lib/logger';
+import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { Database } from '@/types/database.types';
 
 // Razorpay access is tenant-scoped: every call resolves the order row's
@@ -157,6 +158,7 @@ export async function acceptOrder(orderId: string) {
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
   revalidatePath(`/track/order/${orderId}`);
+  void notifyRidersOfOrder(orderId).catch((err) => logger.error('rider push failed:', err));
   return { success: true, data: updated };
 }
 
@@ -198,6 +200,7 @@ export async function markFoodReady(orderId: string) {
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
   revalidatePath(`/track/order/${orderId}`);
+  void notifyRidersOfOrder(orderId).catch((err) => logger.error('rider push failed:', err));
   return { success: true, data: updated };
 }
 
@@ -390,7 +393,11 @@ export async function markDeliveredByOwner(orderId: string) {
   const now = new Date().toISOString();
   const { data, error } = await supabaseAdmin
     .from('orders')
-    .update({ order_status: 'delivered', delivered_at: now })
+    .update({
+      order_status: 'delivered' as const,
+      delivered_at: now,
+      payment_status: order.payment_method === 'cod' ? 'paid' : order.payment_status,
+    })
     .eq('id', orderId)
     .eq('order_status', 'out_for_delivery')
     .is('rider_id', null)
