@@ -64,6 +64,9 @@ export function usePushRegistration(enabled: boolean): void {
         if (permission !== 'granted') return;
 
         const registration = await navigator.serviceWorker.register('/sw.js');
+        // Subscribing while the worker is still installing throws AbortError
+        // ("no active Service Worker") — wait for activation on first visit.
+        await navigator.serviceWorker.ready;
         const existing = await registration.pushManager.getSubscription();
         const sub =
           existing ??

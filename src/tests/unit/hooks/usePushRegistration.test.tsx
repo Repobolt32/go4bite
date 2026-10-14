@@ -68,6 +68,47 @@ describe('usePushRegistration', () => {
     await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
     expect(saveMock).toHaveBeenCalledWith({ platform: 'web', token: 'https://push.example/reg-1', p256dh: 'P', auth: 'A' });
   });
+
+  it('waits for service worker activation before subscribing (first-visit race)', async () => {
+    const fakeSub = {
+      endpoint: 'https://push.example/reg-2',
+      toJSON: () => ({ endpoint: 'https://push.example/reg-2', keys: { p256dh: 'P2', auth: 'A2' } }),
+      unsubscribe: vi.fn(),
+    };
+    let resolveReady: () => void = () => {};
+    const ready = new Promise<void>((r) => {
+      resolveReady = r;
+    });
+    const subscribe = vi.fn(async () => fakeSub);
+    Object.defineProperty(globalThis, 'Notification', {
+      value: { requestPermission: vi.fn(async () => 'granted') },
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, 'PushManager', {
+      value: class PushManager {},
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        serviceWorker: {
+          ready,
+          register: vi.fn(async () => ({
+            pushManager: { getSubscription: vi.fn(async () => null), subscribe },
+          })),
+        },
+      },
+      configurable: true,
+    });
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = 'B-test-public-key';
+
+    renderHook(() => usePushRegistration(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(subscribe).not.toHaveBeenCalled();
+
+    resolveReady();
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalled());
+    await vi.waitFor(() => expect(saveMock).toHaveBeenCalledWith({ platform: 'web', token: 'https://push.example/reg-2', p256dh: 'P2', auth: 'A2' }));
+  });
 });
 
 describe('usePushRegistration (native)', () => {
