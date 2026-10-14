@@ -2,9 +2,9 @@
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession } from '@/lib/auth';
-import { getGoogleMapsRouteData, getGoogleMapsTripRouteData, getGoogleMapsRouteMatrixData } from './distanceActions';
+import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from './distanceActions';
 import { calculateETA } from '@/lib/distance';
-import { resolveBatchGate, makeCachedMatrixFetch, type GatePair } from '@/lib/batchMatrix';
+import { resolveBatchGate, estimateOnlyMatrixFetch, type GatePair } from '@/lib/batchMatrix';
 import {
   calculateDeliveryFee,
   calculateEarningBreakdown,
@@ -655,7 +655,7 @@ export async function getBatchRecommendations(): Promise<{
       'owner:recommendations',
       resto,
       pairs,
-      makeCachedMatrixFetch((o, d) => getGoogleMapsRouteMatrixData(o, d)),
+      estimateOnlyMatrixFetch,
       { includeFirstPrep: true }
     );
 
@@ -994,7 +994,7 @@ export async function getLostBatchAlerts(): Promise<{
       'owner:alerts',
       resto,
       pairs,
-      makeCachedMatrixFetch((o, d) => getGoogleMapsRouteMatrixData(o, d)),
+      estimateOnlyMatrixFetch,
       { includeFirstPrep: true }
     );
 

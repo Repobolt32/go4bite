@@ -2205,7 +2205,7 @@ describe('riderActions', () => {
       const firstRes = await getOffersForRider('valid_token');
       expect(firstRes.success).toBe(true);
       expect(firstRes.data).toHaveLength(1);
-      expect(distanceMocks.getGoogleMapsRouteMatrixData).toHaveBeenCalledTimes(1);
+      expect(distanceMocks.getGoogleMapsRouteMatrixData).not.toHaveBeenCalled();
 
       // second call with same pair should hit snapshot cache (no new matrix fetch)
       mocks.mockFrom
@@ -2217,7 +2217,7 @@ describe('riderActions', () => {
       const second = await getOffersForRider('valid_token');
       expect(second.success).toBe(true);
       expect(second.data).toHaveLength(1);
-      expect(distanceMocks.getGoogleMapsRouteMatrixData).toHaveBeenCalledTimes(1);
+      expect(distanceMocks.getGoogleMapsRouteMatrixData).not.toHaveBeenCalled();
     });
 
     it('excludes candidates that are booked for Rapido', async () => {

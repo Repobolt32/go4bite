@@ -3,10 +3,10 @@
 import bcrypt from 'bcryptjs';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { rateLimit } from '@/lib/rateLimit';
-import { getGoogleMapsRouteMatrixData, getGoogleMapsTripRouteData } from './distanceActions';
+import { getGoogleMapsTripRouteData } from './distanceActions';
 import { revalidatePath } from 'next/cache';
 import { fetchTripRouteCached, setCachedTripRoute } from '@/lib/tripRouteCache';
-import { resolveBatchGate, makeCachedMatrixFetch, type GatePair } from '@/lib/batchMatrix';
+import { resolveBatchGate, estimateOnlyMatrixFetch, type GatePair } from '@/lib/batchMatrix';
 import { cookies } from 'next/headers';
 import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
 
@@ -992,7 +992,7 @@ export async function getOffersForRider(
       `rider:${riderId}`,
       resto,
       pairs,
-      makeCachedMatrixFetch((o, d) => getGoogleMapsRouteMatrixData(o, d)),
+      estimateOnlyMatrixFetch,
       { includeFirstPrep: false }
     );
 

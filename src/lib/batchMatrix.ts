@@ -275,3 +275,7 @@ export function makeCachedMatrixFetch(realFetch: MatrixFetch): MatrixFetch {
     return result;
   };
 }
+
+/** Returns nothing so computeBatchGate falls through to pure road-distance estimates. */
+export const estimateOnlyMatrixFetch = async (): Promise<null> => null;
+
