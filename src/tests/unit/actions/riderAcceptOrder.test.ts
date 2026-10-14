@@ -91,22 +91,23 @@ async function acceptTokenOrder() {
 }
 
 describe('rider acceptOrder (BUG-060)', () => {
-  it('second-order gate: 0 direct route calls; trip via cache; estimate fallback when Google down', async () => {
+  it('second-order gate: 0 direct route calls; trip via estimates; zero Google calls', async () => {
     programGatePath();
     const res = await acceptTokenOrder();
     expect(res.success).toBe(true);
     expect(getGoogleMapsRouteData).not.toHaveBeenCalled();
-    // exactly one trip attempt (through fetchTripRouteCached), mocked null → estimate fallback
-    expect(getGoogleMapsTripRouteData).toHaveBeenCalledTimes(1);
+    expect(getGoogleMapsTripRouteData).not.toHaveBeenCalled();
     const expected = estimateRoadRoute(RESTO, { lat: 24.81, lng: 79.36 });
     expect(res.distanceKm).toBe(expected.distanceKm);
   });
 
-  it('second accept within TTL reuses the cached trip — still exactly 1 trip API call', async () => {
+  it('second accept reuses local estimate — still zero trip API calls', async () => {
     programGatePath();
-    await acceptTokenOrder();
+    const res1 = await acceptTokenOrder();
+    expect(res1.success).toBe(true);
     programGatePath();
-    await acceptTokenOrder();
-    expect(getGoogleMapsTripRouteData).toHaveBeenCalledTimes(1);
+    const res2 = await acceptTokenOrder();
+    expect(res2.success).toBe(true);
+    expect(getGoogleMapsTripRouteData).not.toHaveBeenCalled();
   });
 });

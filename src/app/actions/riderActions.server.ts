@@ -3,9 +3,7 @@
 import bcrypt from 'bcryptjs';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { rateLimit } from '@/lib/rateLimit';
-import { getGoogleMapsTripRouteData } from './distanceActions';
 import { revalidatePath } from 'next/cache';
-import { fetchTripRouteCached, setCachedTripRoute } from '@/lib/tripRouteCache';
 import { resolveBatchGate, estimateOnlyMatrixFetch, type GatePair } from '@/lib/batchMatrix';
 import { cookies } from 'next/headers';
 import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
@@ -363,30 +361,15 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     const destLat = firstIsA ? order.lat : existingActive.lat;
     const destLng = firstIsA ? order.lng : existingActive.lng;
 
-    // BUG-060: genuine new-info call (2-stop trip) goes through the shared
-    // cache with a rounded-coords key; a Google failure falls back to the
-    // additive estimate — the click is never blocked on the API.
-    const tripKey = `trip:${restoLat.toFixed(4)},${restoLng.toFixed(4)}:${(stopLat as number).toFixed(4)},${(stopLng as number).toFixed(4)}:${(destLat as number).toFixed(4)},${(destLng as number).toFixed(4)}`;
-    let trip = await fetchTripRouteCached(tripKey, () =>
-      getGoogleMapsTripRouteData(
-        restoLat,
-        restoLng,
-        stopLat as number,
-        stopLng as number,
-        destLat as number,
-        destLng as number
-      )
+    const est = estimateTripRoute(
+      resto,
+      { lat: stopLat as number, lng: stopLng as number },
+      { lat: destLat as number, lng: destLng as number }
     );
-    if (!trip) {
-      const est = estimateTripRoute(
-        resto,
-        { lat: stopLat as number, lng: stopLng as number },
-        { lat: destLat as number, lng: destLng as number }
-      );
-      // Cache the fallback so the next accept within TTL reuses it (no 2nd Google hit)
-      trip = est as unknown as import('@/lib/distance').TripRouteData;
-      setCachedTripRoute(tripKey, trip);
-    }
+    const trip = {
+      distanceKm: est.distanceKm,
+      durationSeconds: est.durationSeconds,
+    };
 
     const soloSecSecond = firstIsA
       ? ((order?.duration_seconds as number | null) ?? durationSeconds)
