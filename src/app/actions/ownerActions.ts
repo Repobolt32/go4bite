@@ -372,7 +372,7 @@ export async function markDeliveredByOwner(orderId: string) {
 
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, order_status, rider_id')
+    .select('id, order_status, rider_id, payment_method, payment_status')
     .eq('id', orderId)
     .single();
 
