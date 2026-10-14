@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   mockRemoveChannel: vi.fn(),
   mockGetOrdersForOwner: vi.fn(),
   printReceipt: vi.fn().mockResolvedValue({ ok: true }),
+  acceptOrder: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 vi.mock('@/lib/supabase', () => ({
@@ -26,7 +27,7 @@ vi.mock('framer-motion', () => ({
 }));
 
 vi.mock('@/app/actions/ownerActions', () => ({
-  acceptOrder: vi.fn().mockResolvedValue({ success: true }),
+  acceptOrder: mocks.acceptOrder,
   markFoodReady: vi.fn().mockResolvedValue({ success: true }),
   dispatchOrder: vi.fn().mockResolvedValue({ success: true }),
   toggleOnlineStatus: vi.fn().mockResolvedValue({ success: true, data: { online_status: true } }),
@@ -120,12 +121,13 @@ describe('OwnerDashboardClient', () => {
     expect(screen.getByText('ONLINE')).toBeDefined();
   });
 
-  it('auto-prints KOT after a successful accept', async () => {
+  it('does not auto-print KOT after a successful accept (manual print only)', async () => {
     const order = toOrderRecord(mockConfirmedOrder);
     render(<OwnerDashboardClient initialOrders={[order]} initialOnlineStatus={true} />);
     fireEvent.click(screen.getByRole('button', { name: /accept/i }));
     await waitFor(() =>
-      expect(mocks.printReceipt).toHaveBeenCalledWith('kot', '00000000-0000-0000-0000-000000000001')
+      expect(mocks.acceptOrder).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001')
     );
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 });

@@ -158,11 +158,6 @@ export default function OwnerDashboardClient({
       const result = await acceptOrder(orderId);
       if (result.success) {
         setOrders(prev => prev.filter(o => o.id !== orderId));
-        printReceipt('kot', orderId).then((res) => {
-          if (!res.ok && res.error !== PRINT_SKIPPED) {
-            push('KOT print failed: ' + res.error, 'error');
-          }
-        });
       } else {
         push('Failed to accept: ' + result.error, 'error');
       }
