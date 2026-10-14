@@ -305,7 +305,7 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     };
 
     if (existingActive.order_status === 'out_for_delivery') {
-      return { success: false, error: 'Order too far to batch with your current order' };
+      return { success: false, error: 'Finish your current delivery first — new orders unlock right after' };
     }
 
     const { lat: restoLat, lng: restoLng } = getRestoCoordinates();

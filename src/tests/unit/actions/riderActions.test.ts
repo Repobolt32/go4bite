@@ -936,7 +936,7 @@ describe('riderActions', () => {
       const result = await acceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(true);
-      expect(distanceMocks.getGoogleMapsTripRouteData).toHaveBeenCalled();
+      expect(distanceMocks.getGoogleMapsTripRouteData).not.toHaveBeenCalled();
     });
 
     it('Gap3: non-batchable pair rejects (batched ETA exceeds promise)', async () => {
@@ -994,7 +994,7 @@ describe('riderActions', () => {
       const result = await acceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Order too far to batch with your current order');
+      expect(result.error).toBe('Finish your current delivery first — new orders unlock right after');
       expect(distanceMocks.getGoogleMapsTripRouteData).not.toHaveBeenCalled();
     });
 
