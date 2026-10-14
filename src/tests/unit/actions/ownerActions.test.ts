@@ -1429,7 +1429,7 @@ describe('ownerActions', () => {
     });
 
     it('should reject when order is not out_for_delivery', async () => {
-      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null };
+      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null, payment_method: 'cod', payment_status: 'pending' };
       mocks.mockFrom.mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>);
       const result = await markDeliveredByOwner(ORDER_ID);
       expect(result.success).toBe(false);
@@ -1437,7 +1437,7 @@ describe('ownerActions', () => {
     });
 
     it('should reject rider-assigned order with RIDER_SETTLES', async () => {
-      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: 'rider-123' };
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: 'rider-123', payment_method: 'cod', payment_status: 'pending' };
       mocks.mockFrom.mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>);
       const result = await markDeliveredByOwner(ORDER_ID);
       expect(result.success).toBe(false);
@@ -1445,8 +1445,34 @@ describe('ownerActions', () => {
       expect(result.code).toBe('RIDER_SETTLES');
     });
 
-    it('should update on happy path', async () => {
-      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null };
+    it('COD order: update payload sets payment_status to paid', async () => {
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null, payment_method: 'cod', payment_status: 'pending' };
+      const updateChain = makeUpdateChain([{ id: ORDER_ID }], null);
+      mocks.mockFrom
+        .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(updateChain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(true);
+      const payload = (updateChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(payload.payment_status).toBe('paid');
+      expect(payload.order_status).toBe('delivered');
+    });
+
+    it('non-COD (Razorpay) order: update payload preserves existing payment_status', async () => {
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null, payment_method: 'razorpay', payment_status: 'paid' };
+      const updateChain = makeUpdateChain([{ id: ORDER_ID }], null);
+      mocks.mockFrom
+        .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(updateChain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await markDeliveredByOwner(ORDER_ID);
+      expect(result.success).toBe(true);
+      const payload = (updateChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(payload.payment_status).toBe('paid');
+      expect(payload.order_status).toBe('delivered');
+    });
+
+    it('should update on happy path (generic)', async () => {
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null, payment_method: 'cod', payment_status: 'pending' };
       mocks.mockFrom
         .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
         .mockReturnValueOnce(makeUpdateChain([{ id: ORDER_ID }], null) as unknown as ReturnType<typeof mocks.mockFrom>);
@@ -1455,7 +1481,7 @@ describe('ownerActions', () => {
     });
 
     it('should fail when guarded update returns zero rows', async () => {
-      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null };
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null, payment_method: 'cod', payment_status: 'pending' };
       mocks.mockFrom
         .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
         .mockReturnValueOnce(makeUpdateChain([], null) as unknown as ReturnType<typeof mocks.mockFrom>);
@@ -1465,7 +1491,7 @@ describe('ownerActions', () => {
     });
 
     it('should surface DB update error', async () => {
-      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null };
+      const order = { id: ORDER_ID, order_status: 'out_for_delivery', rider_id: null, payment_method: 'cod', payment_status: 'pending' };
       mocks.mockFrom
         .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
         .mockReturnValueOnce(makeUpdateChain(null, { message: 'DB down' }) as unknown as ReturnType<typeof mocks.mockFrom>);
