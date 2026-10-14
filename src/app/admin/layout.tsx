@@ -33,7 +33,6 @@ import { toOrderRecord, type OrderRecord } from '@/types/orders';
 import BellNotification from '@/components/owner/BellNotification';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { useToast } from '@/components/ui/ToastProvider';
-import { printReceipt, PRINT_SKIPPED } from '@/lib/printing/client';
 import { logger } from '@/lib/logger';
 import { recordsEqual, listsEqualById } from '@/lib/listEquality';
 
@@ -314,11 +313,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             if (result.success) {
               setConfirmedOrders(prev => prev.filter(o => o.id !== orderData.id));
               notifiedOrderIdsRef.current.delete(orderData.id);
-              printReceipt('kot', orderData.id).then((res) => {
-                if (!res.ok && res.error !== PRINT_SKIPPED) {
-                  push('KOT print failed: ' + res.error, 'error');
-                }
-              });
               api.reportAcceptResult?.({ id: orderData.id, success: true });
             } else {
               push('Failed to accept: ' + result.error, 'error');
@@ -342,11 +336,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       if (result.success) {
         setConfirmedOrders(prev => prev.filter(o => o.id !== orderId));
         notifiedOrderIdsRef.current.delete(orderId);
-        printReceipt('kot', orderId).then((res) => {
-          if (!res.ok && res.error !== PRINT_SKIPPED) {
-            push('KOT print failed: ' + res.error, 'error');
-          }
-        });
       } else {
         push('Failed to accept: ' + result.error, 'error');
       }
