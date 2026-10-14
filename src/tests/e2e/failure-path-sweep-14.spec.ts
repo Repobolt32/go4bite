@@ -72,7 +72,7 @@ test.describe('1.4 distance service unavailable (keyless server)', () => {
       await stubGeolocation(page, 24.8425, 85.01);
       await page.click('button:has-text("Detect Location")');
       // Client soft-warns but accepts the pin (never a dead end).
-      await expect(page.locator('p.text-xs.font-bold.mt-2')).toContainText(/fee will be confirmed/i, {
+      await expect(page.locator('p.text-xs.font-bold.mt-2')).toContainText(/Location Verified \(In Range\)/i, {
         timeout: 30000,
       });
       await expect(page.locator('input[name="lat"]')).toHaveCount(1);
