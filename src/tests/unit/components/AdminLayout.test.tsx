@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import AdminLayout from '@/app/admin/layout';
-import { getConfirmedOrders } from '@/app/actions/ownerActions';
+import { acceptOrder, getConfirmedOrders } from '@/app/actions/ownerActions';
 import type { Database } from '@/types/database.types';
 
 // Mock useRouter, usePathname
@@ -25,6 +25,12 @@ vi.mock('@/app/actions/ownerActions', () => ({
 vi.mock('@/app/actions/adminActions', () => ({
   getAdminOrderById: vi.fn().mockResolvedValue(null),
   getTodayCancelledOrders: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('@/lib/printing/client', () => ({
+  printReceipt: mocks.printReceipt,
+  canPrint: () => false,
+  PRINT_SKIPPED: 'PRINT_SKIPPED_NO_ELECTRON',
 }));
 
 // Mock Lucide icons
@@ -65,6 +71,7 @@ const mocks = vi.hoisted(() => ({
   mockGte: vi.fn(),
   mockOrder: vi.fn(),
   mockFrom: vi.fn(),
+  printReceipt: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 vi.mock('@/lib/supabase', () => {
@@ -182,6 +189,28 @@ describe('AdminLayout Electron Bell Triggers', () => {
       total_amount: mockOrderData.total_amount,
     });
     expect(mockElectronAPI.updateTrayBadge).toHaveBeenCalledWith(1);
+
+    delete (window as unknown as Record<string, unknown>).electronAPI;
+  });
+
+  it('accepts bell orders without auto-printing KOT (manual print only)', async () => {
+    const win = window as unknown as { electronAPI: typeof mockElectronAPI };
+    win.electronAPI = mockElectronAPI;
+
+    render(
+      <AdminLayout>
+        <div>Content</div>
+      </AdminLayout>
+    );
+
+    const bellAccept = mockElectronAPI.onAcceptOrderFromBell.mock
+      .calls[0][0] as (orderData: { id: string }) => Promise<void>;
+    await act(async () => {
+      await bellAccept({ id: '00000000-0000-0000-0000-000000000001' });
+    });
+
+    expect(vi.mocked(acceptOrder)).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
+    expect(mocks.printReceipt).not.toHaveBeenCalled();
 
     delete (window as unknown as Record<string, unknown>).electronAPI;
   });
