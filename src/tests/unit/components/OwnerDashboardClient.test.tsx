@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   mockGetOrdersForOwner: vi.fn(),
   printReceipt: vi.fn().mockResolvedValue({ ok: true }),
   acceptOrder: vi.fn().mockResolvedValue({ success: true }),
+  canPrint: vi.fn(() => false),
 }));
 
 vi.mock('@/lib/supabase', () => ({
@@ -45,7 +46,7 @@ vi.mock('@/app/actions/usageActions', () => ({
 
 vi.mock('@/lib/printing/client', () => ({
   printReceipt: mocks.printReceipt,
-  canPrint: () => false,
+  canPrint: mocks.canPrint,
   PRINT_SKIPPED: 'PRINT_SKIPPED_NO_ELECTRON',
 }));
 
@@ -129,5 +130,23 @@ describe('OwnerDashboardClient', () => {
       expect(mocks.acceptOrder).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001')
     );
     expect(mocks.printReceipt).not.toHaveBeenCalled();
+  });
+
+  it('prints KOT when the KOT button is clicked', async () => {
+    mocks.canPrint.mockReturnValue(true);
+    const order = toOrderRecord(mockConfirmedOrder);
+    render(<OwnerDashboardClient initialOrders={[order]} initialOnlineStatus={true} />);
+    fireEvent.click(await screen.findByRole('button', { name: /kot/i }));
+    await waitFor(() =>
+      expect(mocks.printReceipt).toHaveBeenCalledWith('kot', '00000000-0000-0000-0000-000000000001')
+    );
+  });
+
+  it('hides the KOT button when printing is not available (web browser)', async () => {
+    mocks.canPrint.mockReturnValue(false);
+    const order = toOrderRecord(mockConfirmedOrder);
+    render(<OwnerDashboardClient initialOrders={[order]} initialOnlineStatus={true} />);
+    await waitFor(() => expect(mocks.canPrint).toHaveBeenCalled());
+    expect(screen.queryByText('KOT')).not.toBeInTheDocument();
   });
 });

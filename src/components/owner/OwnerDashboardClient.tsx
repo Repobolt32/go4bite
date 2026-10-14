@@ -375,6 +375,13 @@ export default function OwnerDashboardClient({
     }
   }, [push]);
 
+  const handlePrintKot = useCallback(async (orderId: string) => {
+    const res = await printReceipt('kot', orderId);
+    if (!res.ok) {
+      push(res.error === PRINT_SKIPPED ? 'Printing requires the desktop app' : 'Print failed: ' + res.error, 'error');
+    }
+  }, [push]);
+
   const confirmedOrders = orders.filter(o => o.order_status === 'confirmed');
   const activeOrders = orders.filter(o => o.order_status === 'preparing' || o.order_status === 'ready');
   const dispatchedOrders = orders.filter(o => o.order_status === 'out_for_delivery');
@@ -417,6 +424,7 @@ export default function OwnerDashboardClient({
                   onDispatch={handleDispatch}
                   dispatchError={dispatchErrors.get(order.id) ?? null}
                   onPrintBill={printReady ? handlePrintBill : undefined}
+                  onPrintKot={printReady ? handlePrintKot : undefined}
                 />
               ))}
             </AnimatePresence>
@@ -456,6 +464,7 @@ export default function OwnerDashboardClient({
                 onUnbookRapido={handleUnbookRapido}
                 dispatchError={dispatchErrors.get(order.id) ?? null}
                 onPrintBill={printReady ? handlePrintBill : undefined}
+                onPrintKot={printReady ? handlePrintKot : undefined}
               />
             ))}
           </AnimatePresence>
