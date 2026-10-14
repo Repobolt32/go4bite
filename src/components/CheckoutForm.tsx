@@ -12,6 +12,8 @@ import { Phone, User, MapPin, CreditCard, Loader2, Navigation, ShoppingBag, Tag,
 import Script from 'next/script';
 import { RazorpayPaymentCallback, RazorpayOptions, RazorpayErrorResponse } from '@/types/payment';
 import { calculateDeliveryFee } from '@/lib/pricing';
+import { estimateRoadRoute } from '@/lib/batch';
+import { getRestoCoordinates } from '@/lib/validation';
 import { restaurant } from '../../config/restaurant';
 import { logger } from '@/lib/logger';
 // BUG-055 fix: store google.maps.MapsEventListener handle and call google.maps.event.removeListener(handle) or clearInstanceListeners on cleanup
@@ -351,23 +353,17 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
 
           try {
             const { getAppSettings } = await import('@/app/actions/settingsActions');
-            const { getGoogleMapsRouteData } = await import('@/app/actions/distanceActions');
-            const { getRestoCoordinates } = await import('@/lib/validation');
 
             const settingsRes = await getAppSettings();
             const settings = settingsRes.data;
 
             const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
-            const routeData = await getGoogleMapsRouteData(restoLat, restoLng, newLat, newLng);
-            const distance = routeData?.distanceKm ?? null;
+            const est = estimateRoadRoute(
+              { lat: restoLat, lng: restoLng },
+              { lat: newLat, lng: newLng }
+            );
+            const distance = est.distanceKm;
             const maxRadius = settings?.max_delivery_radius || 10;
-
-            if (distance === null) {
-              setDeliveryFee(0);
-              setLocationStatus({ type: 'warning', message: 'Location detected. Delivery fee will be confirmed at checkout.' });
-              setLocationConfirmed(true);
-              return;
-            }
 
             if (distance > maxRadius) {
               setLocationStatus({ type: 'error', message: `Sorry, we don't deliver in this area. (Distance: ${distance.toFixed(1)}km, Max: ${maxRadius}km)` });
@@ -427,8 +423,6 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     try {
       // Fetch Settings
       const { getAppSettings } = await import('@/app/actions/settingsActions');
-      const { getGoogleMapsRouteData } = await import('@/app/actions/distanceActions');
-      const { getRestoCoordinates } = await import('@/lib/validation');
 
       const settingsRes = await getAppSettings();
       const settings = settingsRes.data;
@@ -450,28 +444,14 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
                   return;
                 }
 
-                // 2. Check Radius via Google Maps road distance
+                // 2. Check Radius via road estimate
                 const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
-                const routeData = await getGoogleMapsRouteData(restoLat, restoLng, userLat, userLng);
-                const distance = routeData?.distanceKm ?? null;
+                const est = estimateRoadRoute(
+                  { lat: restoLat, lng: restoLng },
+                  { lat: userLat, lng: userLng }
+                );
+                const distance = est.distanceKm;
                 const maxRadius = settings?.max_delivery_radius || 10;
-
-                if (distance === null) {
-                  // Route check unavailable (no API key, or client-side call cannot
-                  // reach the server-side key). Accept the detected location with a
-                  // soft warning so the customer is never blocked from ordering.
-                  setFormData((prev) => ({
-                    ...prev,
-                    lat: userLat,
-                    lng: userLng,
-                  }));
-                  setDeliveryFee(0);
-                  setLocationStatus({ type: 'warning', message: 'Location detected. Delivery fee will be confirmed at checkout.' });
-                  setLocationConfirmed(true);
-                  setShowMap(true);
-                  setIsLocating(false);
-                  return;
-                }
 
                 if (distance > maxRadius) {
                   setLocationStatus({ type: 'error', message: `Sorry, we don't deliver in this area. (Distance: ${distance.toFixed(1)}km, Max: ${maxRadius}km)` });
