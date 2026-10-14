@@ -9,24 +9,22 @@ interface MapObj {
 interface MarkerObj {
   setPosition: (pos: { lat: number; lng: number }) => void;
 }
-interface DirectionsResult {
-  // Opaque to us; only handed back to DirectionsRenderer.
-  routes?: unknown[];
-}
-interface DirectionsServiceObj {
-  route: (
-    req: Record<string, unknown>,
-    cb: (res: DirectionsResult | null, status: string) => void,
-  ) => void;
-}
-interface RendererObj {
-  setDirections: (dir: DirectionsResult) => void;
+interface PolylineObj {
+  setMap: (m: unknown) => void;
+  setPath: (p: { lat: number; lng: number }[]) => void;
 }
 type MapsApi = {
   Map: new (el: HTMLElement, opts: Record<string, unknown>) => MapObj;
   Marker: new (opts: Record<string, unknown>) => MarkerObj;
-  DirectionsService: new () => DirectionsServiceObj;
-  DirectionsRenderer: new (opts: Record<string, unknown>) => RendererObj;
+  Polyline: new (opts: {
+    path: { lat: number; lng: number }[];
+    strokeColor: string;
+    strokeOpacity: number;
+    strokeWeight: number;
+    map: unknown;
+    icons: { icon: { path: string; strokeOpacity: number; repeat: string } }[];
+  }) => PolylineObj;
+  SymbolPath: { DASHED: string };
 };
 
 function mapsApi(): MapsApi | undefined {
@@ -55,7 +53,7 @@ export default function LiveRiderMap({
   const mapRef = useRef<MapObj | null>(null);
   const riderRef = useRef<MarkerObj | null>(null);
   const destRef = useRef<MarkerObj | null>(null);
-  const rendererRef = useRef<RendererObj | null>(null);
+  const lineRef = useRef<PolylineObj | null>(null);
   const [failed, setFailed] = useState(false);
 
   // Mount-only init. Later coordinate changes flow through the update effect
@@ -88,7 +86,14 @@ export default function LiveRiderMap({
           position: { lat: orderLat, lng: orderLng },
           title: 'Delivery location',
         });
-        rendererRef.current = new g.DirectionsRenderer({ map, suppressMarkers: true });
+        lineRef.current = new g.Polyline({
+          path: [{ lat: riderLat, lng: riderLng }, { lat: orderLat, lng: orderLng }],
+          strokeColor: '#F59E0B',
+          strokeOpacity: 0.9,
+          strokeWeight: 3,
+          map,
+          icons: [{ icon: { path: g.SymbolPath.DASHED, strokeOpacity: 0, repeat: '12px' } }],
+        });
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -104,16 +109,10 @@ export default function LiveRiderMap({
     if (!g || !mapRef.current) return;
     riderRef.current?.setPosition({ lat: riderLat, lng: riderLng });
     destRef.current?.setPosition({ lat: orderLat, lng: orderLng });
-    new g.DirectionsService().route(
-      {
-        origin: { lat: riderLat, lng: riderLng },
-        destination: { lat: orderLat, lng: orderLng },
-        travelMode: 'DRIVING',
-      },
-      (res, status) => {
-        if (status === 'OK' && res) rendererRef.current?.setDirections(res);
-      },
-    );
+    lineRef.current?.setPath([
+      { lat: riderLat, lng: riderLng },
+      { lat: orderLat, lng: orderLng },
+    ]);
     const pad = 0.002;
     mapRef.current.fitBounds({
       north: Math.max(riderLat, orderLat) + pad,
