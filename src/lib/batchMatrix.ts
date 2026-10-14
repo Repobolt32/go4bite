@@ -1,8 +1,8 @@
 // BUG-061 Option A: batch feasibility engine.
 // Pre-filter with pure haversine estimates -> ONE Distance Matrix call for
 // survivors -> authoritative delay-gate verdicts. A module-level snapshot
-// cache debounces recomputes (<=1 per 60s window per scope); polls read
-// snapshots only and never trigger Google calls on unchanged state.
+// cache debounces recomputes of unchanged state (<=1 per 60s window per
+// scope); a changed pair stamp recomputes immediately.
 
 import {
   estimateRoadRoute,
@@ -102,7 +102,10 @@ export function shouldRecompute(scope: string, stamp: string, now: number = Date
   const age = now - entry.ts;
   if (age >= SNAPSHOT_MAX_TTL_MS) return true;
   if (entry.stamp === stamp) return age > SNAPSHOT_MIN_TTL_MS;
-  return age >= SNAPSHOT_MIN_TTL_MS;
+  // State changed (new pair / status / route / prep): cached verdicts are
+  // stale — recompute now. The 60s debounce above only throttles unchanged
+  // state, whose verdicts are identical anyway.
+  return true;
 }
 
 /**

@@ -95,6 +95,24 @@ describe('resolveBatchGate (BUG-061 Option A)', () => {
     await resolveBatchGate('t', RESTO, pairs, spy, { includeFirstPrep: true });
     expect(spy).toHaveBeenCalledTimes(1);
   });
+
+  it('changed stamp within 60s -> recompute immediately (fresh verdicts)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-11T12:00:00Z'));
+    const spy = vi.fn(realFetchSpy);
+    const first = await resolveBatchGate('t', RESTO, [pair('a', NEAR_A, 'b', NEAR_B)], spy, { includeFirstPrep: true });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(first.size).toBe(1);
+    // 5s later the pair set changed (new order appeared) — the cached
+    // snapshot must not be served; verdicts must reflect the new state.
+    vi.setSystemTime(new Date(Date.now() + 5000));
+    const verdicts = await resolveBatchGate('t', RESTO, [
+      pair('a', NEAR_A, 'b', NEAR_B),
+      pair('c', NEAR_B, 'd', NEAR_A),
+    ], spy, { includeFirstPrep: true });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(verdicts.size).toBe(2);
+  });
 });
 
 describe('makeCachedMatrixFetch (BUG-061 leg-cache reuse)', () => {
