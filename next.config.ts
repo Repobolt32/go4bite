@@ -22,7 +22,7 @@ function toHttpsOrigin(origin: string): string {
 const nextConfig: NextConfig = {
   // Spec D9: electron packaging needs the standalone server bundle; Vercel builds stay default.
   ...(process.env.NEXT_OUTPUT === 'standalone' ? { output: 'standalone' as const } : {}),
-  allowedDevOrigins: ['localhost:3000'],
+  allowedDevOrigins: ['localhost:3000', '192.168.29.229', '192.168.29.229:3000'],
   // T-033: E2E runs a second (keyless) dev server on :3001 in the same project
   // dir. Next refuses two `next dev` processes sharing one dist dir, so the
   // keyless server gets its own via NEXT_DIST_DIR.
@@ -210,7 +210,7 @@ const nextConfig: NextConfig = {
               `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com ${riderOrigins}`,
               `img-src 'self' data: blob: https: ${riderOrigins}`,
               `font-src 'self' data: https://fonts.gstatic.com ${riderOrigins}`,
-              `connect-src ${riderOrigins} https://*.supabase.co wss://*.supabase.co https://api.razorpay.com`,
+              `connect-src ${riderOrigins} https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://fcm.googleapis.com https://oauth2.googleapis.com`,
               `frame-ancestors 'self' capacitor://localhost http://localhost ${riderOrigins}`,
             ].join('; ') + ';',
           },

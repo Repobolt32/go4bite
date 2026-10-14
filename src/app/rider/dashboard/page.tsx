@@ -18,6 +18,7 @@ import EarningsView from '@/components/rider/EarningsView';
 import HistoryView from '@/components/rider/HistoryView';
 import { Bike, BarChart3, LogOut, RefreshCw, Clock } from 'lucide-react';
 import { useBackgroundLocation, LocationSync } from '@/hooks/useBackgroundLocation';
+import { usePushRegistration } from '@/hooks/usePushRegistration';
 import { useRiderOnlineSync } from '@/components/rider/useRiderOnlineSync';
 import { useToast } from '@/components/ui/ToastProvider';
 import { readDashCache, writeDashCache, clearDashCache } from '@/lib/riderDashCache';
@@ -119,6 +120,9 @@ export default function RiderDashboardPage() {
     handleLocationError,
     rider?.token ?? ''
   );
+
+  // Best-effort push registration — rings the phone when the app/tab is closed.
+  usePushRegistration(Boolean(rider));
 
   // ─── Session hydration (httpOnly cookie via getRiderSession) ───────────────
   useEffect(() => {

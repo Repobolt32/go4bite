@@ -7,6 +7,7 @@ import { isValidUUID, isValidMenuItemId } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import { calculateRiderEarning } from '@/lib/pricing';
 import { initiateRefund } from '@/app/actions/ownerActions';
+import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 
 const ALLOWED_ORDER_STATUSES = ['created', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled'];
@@ -176,6 +177,9 @@ export async function updateOrderStatus(
     }
   }
 
+  if (status === 'preparing' || status === 'ready') {
+    void notifyRidersOfOrder(orderId).catch((err) => logger.error('rider push failed:', err));
+  }
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
   return { success: true };

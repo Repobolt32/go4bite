@@ -5,7 +5,7 @@ import path from 'path';
 const configSource = readFileSync(path.join(process.cwd(), 'next.config.ts'), 'utf-8');
 
 function directive(src: string, name: string): string {
-  const match = src.match(new RegExp(`"${name} ([^"]+)"`));
+  const match = src.match(new RegExp(`["\`]${name} ([^"\`]+)["\`]`));
   if (!match) throw new Error(`Directive "${name}" not found in next.config.ts`);
   return match[1];
 }
@@ -32,3 +32,11 @@ describe('main CSP allows Razorpay checkout (regression guard)', () => {
     expect(directive(mainRule, 'frame-ancestors')).toBe("'none'");
   });
 });
+
+describe('rider CSP allows web push registration', () => {
+  const riderRule = configSource.split("source: '/rider/:path*'")[1] ?? '';
+  it('allows the FCM push endpoint in rider connect-src', () => {
+    expect(directive(riderRule, 'connect-src')).toContain('https://fcm.googleapis.com');
+  });
+});
+

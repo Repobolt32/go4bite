@@ -897,6 +897,53 @@ export type Database = {
           },
         ]
       }
+      push_subscriptions: {
+        Row: {
+          auth: string | null
+          created_at: string
+          error_count: number
+          id: string
+          last_error_at: string | null
+          p256dh: string | null
+          platform: string
+          rider_id: string
+          token: string
+          updated_at: string
+        }
+        Insert: {
+          auth?: string | null
+          created_at?: string
+          error_count?: number
+          id?: string
+          last_error_at?: string | null
+          p256dh?: string | null
+          platform: string
+          rider_id: string
+          token: string
+          updated_at?: string
+        }
+        Update: {
+          auth?: string | null
+          created_at?: string
+          error_count?: number
+          id?: string
+          last_error_at?: string | null
+          p256dh?: string | null
+          platform?: string
+          rider_id?: string
+          token?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_subscriptions_rider_id_fkey"
+            columns: ["rider_id"]
+            isOneToOne: false
+            referencedRelation: "riders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       riders: {
         Row: {
           created_at: string
