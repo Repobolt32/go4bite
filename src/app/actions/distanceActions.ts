@@ -122,7 +122,7 @@ export async function getGoogleMapsRouteData(
     {
       origin: { location: { latLng: { latitude: originLat, longitude: originLng } } },
       destination: { location: { latLng: { latitude: destLat, longitude: destLng } } },
-      travelMode: 'TWO_WHEELER',
+      travelMode: 'DRIVING',
       requestedReferenceRoutes: ['SHORTER_DISTANCE'],
     },
     'routes.distanceMeters,routes.duration,routes.routeLabels'
@@ -188,7 +188,7 @@ export async function getGoogleMapsTripRouteData(
           location: { latLng: { latitude: stopLat, longitude: stopLng } },
         },
       ],
-      travelMode: 'TWO_WHEELER',
+      travelMode: 'DRIVING',
       requestedReferenceRoutes: ['SHORTER_DISTANCE'],
     },
     'routes.distanceMeters,routes.duration,routes.legs.distanceMeters,routes.legs.duration,routes.routeLabels'
@@ -229,7 +229,7 @@ async function postComputeRouteMatrix(
   const body = {
     origins: origins.map(toWaypoint),
     destinations: destinations.map(toWaypoint),
-    travelMode: 'TWO_WHEELER',
+    travelMode: 'DRIVING',
   };
   try {
     const res = await fetch('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix', {
