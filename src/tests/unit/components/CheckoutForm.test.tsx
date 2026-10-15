@@ -49,8 +49,9 @@ vi.mock('@/app/actions/orderActions', () => ({
   createOrder: vi.fn(),
   generateRazorpayOrder: vi.fn(),
   verifyPaymentSignature: vi.fn(),
+  quoteOrder: vi.fn(),
+  cancelOrder: vi.fn(),
 }));
-
 vi.mock('@/app/actions/offerActions', () => ({
   getActiveOffers: mockGetActiveOffers,
 }));
@@ -63,7 +64,11 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: vi.fn().mockResolvedValue({ distanceKm: 2.5, durationSeconds: 300 }),
 }));
 
-import { createOrder, generateRazorpayOrder } from '@/app/actions/orderActions';
+vi.mock('@/lib/pricing', () => ({ calculateDeliveryFee: () => 0 }));
+vi.mock('@/lib/batch', () => ({ estimateRoadRoute: () => ({ distanceKm: 0 }) }));
+vi.mock('@/lib/validation', () => ({ getRestoCoordinates: () => ({ lat: 28.6, lng: 77.2 }) }));
+
+import { createOrder, generateRazorpayOrder, quoteOrder, cancelOrder } from '@/app/actions/orderActions';
 
 describe('CheckoutForm offers badge (BUG-029)', () => {
   beforeEach(() => {
@@ -76,6 +81,8 @@ describe('CheckoutForm offers badge (BUG-029)', () => {
       return { open: vi.fn(), on: vi.fn() };
     }
     (window as unknown as { Razorpay: unknown }).Razorpay = vi.fn(RazorpayBeforeEach) as unknown as typeof window.Razorpay;
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { total_amount: 500, delivery_fee: 0, distance_km: 0, discount_amount: 0 } });
+    (cancelOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true });
     mockGetActiveOffers.mockResolvedValue({
       success: true,
       data: [
@@ -116,6 +123,8 @@ describe('price-rise consent (F3)', () => {
       return { open: vi.fn(), on: vi.fn() };
     }
     (window as unknown as { Razorpay: unknown }).Razorpay = vi.fn(RazorpayBeforeEach) as unknown as typeof window.Razorpay;
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { total_amount: 500, delivery_fee: 0, distance_km: 0, discount_amount: 0 } });
+    (cancelOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true });
   });
 
   afterEach(() => {
@@ -236,6 +245,59 @@ describe('price-rise consent (F3)', () => {
     fireEvent.click(cancelBtn);
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(generateRazorpayOrder as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+  });
+
+  it('cod: price mismatch shows the dialog BEFORE any order is created', async () => {
+    mockGetActiveOffers.mockResolvedValue({ success: true, data: [] });
+    (quoteOrder as ReturnType<typeof vi.fn>).mockClear();
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { total_amount: 600, delivery_fee: 0, distance_km: 0, discount_amount: 0 } });
+    render(<CheckoutForm />);
+    await waitFor(() => expect(screen.getByDisplayValue('John Doe')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Cash on Delivery/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByText(/Continue ₹600/)).toBeInTheDocument();
+    expect(createOrder as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+    expect(generateRazorpayOrder as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+  });
+
+  it('cod: cancelling a quote-mismatch dialog places no order and cancels nothing', async () => {
+    mockGetActiveOffers.mockResolvedValue({ success: true, data: [] });
+    (quoteOrder as ReturnType<typeof vi.fn>).mockClear();
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { total_amount: 600, delivery_fee: 0, distance_km: 0, discount_amount: 0 } });
+    render(<CheckoutForm />);
+    await waitFor(() => expect(screen.getByDisplayValue('John Doe')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Cash on Delivery/i }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByTestId('price-cancel'));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(createOrder as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+    expect(cancelOrder as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+  });
+
+  it('cod: dismissing after order creation cancels the stranded order', async () => {
+    mockGetActiveOffers.mockResolvedValue({ success: true, data: [] });
+    // quote matches displayed (500) → consent not needed → order IS created…
+    (quoteOrder as ReturnType<typeof vi.fn>).mockClear();
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { total_amount: 500, delivery_fee: 0, distance_km: 0, discount_amount: 0 } });
+    // …but creation-level check finds a different total → modal with real id
+    (createOrder as ReturnType<typeof vi.fn>).mockClear();
+    (createOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { id: 'order-1', total_amount: 600 } });
+    render(<CheckoutForm />);
+    await waitFor(() => expect(screen.getByDisplayValue('John Doe')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Cash on Delivery/i }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByTestId('price-cancel'));
+
+    await waitFor(() =>
+      expect(cancelOrder as ReturnType<typeof vi.fn>).toHaveBeenCalledWith('order-1', 'Price changed — order not confirmed by customer')
+    );
     expect(generateRazorpayOrder as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
   });
 });

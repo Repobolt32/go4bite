@@ -47,11 +47,15 @@ vi.mock('@/hooks/useCart', () => ({
 const mockCreateOrder = vi.fn();
 const mockGenerateRazorpayOrder = vi.fn();
 const mockVerifyPaymentSignature = vi.fn();
+const mockQuoteOrder = vi.fn();
+const mockCancelOrder = vi.fn();
 
 vi.mock('@/app/actions/orderActions', () => ({
   createOrder: (...args: unknown[]) => mockCreateOrder(...args),
   generateRazorpayOrder: (...args: unknown[]) => mockGenerateRazorpayOrder(...args),
   verifyPaymentSignature: (...args: unknown[]) => mockVerifyPaymentSignature(...args),
+  quoteOrder: (...args: unknown[]) => mockQuoteOrder(...args),
+  cancelOrder: (...args: unknown[]) => mockCancelOrder(...args),
 }));
 
 vi.mock('@/app/actions/offerActions', () => ({
@@ -120,7 +124,7 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
     expect(isValidCustomerCache([])).toBe(false);
   });
 
-  it('mounts with valid cache: prefills name, phone, address, shows map, sets amber status, and deliveryFee stays 0', async () => {
+  it('mounts with valid cache: prefills fields, shows map, and estimates the delivery fee (no "Will be calculated at checkout")', async () => {
     const cached = {
       name: 'Kailash Prasad',
       phone: '9876543210',
@@ -149,8 +153,8 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
     // Check amber info locationStatus
     expect(screen.getByText(/Using your last delivery location — tap Detect Location to re-check or drag the pin/i)).toBeInTheDocument();
 
-    // Check delivery fee in Order Summary is not showing stale fee
-    expect(screen.getByText(/Free \/ Calculated at detection/i)).toBeInTheDocument();
+    expect(screen.getAllByText('₹30').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Will be calculated at checkout/i)).toBeNull();
 
     // Check map drag pin indicator is shown
     expect(screen.getByText(/Drag the pin to adjust your exact location/i)).toBeInTheDocument();
@@ -251,6 +255,7 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
     fireEvent.change(nameInput, { target: { value: 'Aman Updated' } });
     fireEvent.change(addressInput, { target: { value: '99 MG Road, Gurgaon' } });
 
+    mockQuoteOrder.mockResolvedValueOnce({ success: true, data: { total_amount: 480, delivery_fee: 30, distance_km: 0, discount_amount: 0 } });
     const codButton = screen.getByRole('button', { name: /Cash on Delivery/i });
     await act(async () => {
       fireEvent.click(codButton);
@@ -310,11 +315,12 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
       success: true,
       data: { id: 'order-online-test-1' },
     });
+    mockQuoteOrder.mockResolvedValueOnce({ success: true, data: { total_amount: 480, delivery_fee: 30, distance_km: 0, discount_amount: 0 } });
     process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = 'rzp_test_123456';
     mockGenerateRazorpayOrder.mockResolvedValueOnce({
       success: true,
       razorpayOrderId: 'rzp_order_test_1',
-      amount: 45000,
+      amount: 48000,
       currency: 'INR',
     });
     mockVerifyPaymentSignature.mockResolvedValueOnce({

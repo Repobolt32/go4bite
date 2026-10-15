@@ -36,12 +36,17 @@ vi.mock('@/hooks/useCart', () => ({
 }));
 
 const createOrderMock = vi.fn();
+const quoteOrderMock = vi.fn();
 
 vi.mock('@/app/actions/orderActions', () => ({
   createOrder: (...args: unknown[]) => createOrderMock(...args),
   generateRazorpayOrder: vi.fn(),
   verifyPaymentSignature: vi.fn(),
+  quoteOrder: (...args: unknown[]) => quoteOrderMock(...args),
+  cancelOrder: vi.fn(),
 }));
+vi.mock('@/lib/pricing', () => ({ calculateDeliveryFee: () => 0 }));
+vi.mock('@/lib/batch', () => ({ estimateRoadRoute: () => ({ distanceKm: 0 }) }));
 
 vi.mock('@/app/actions/offerActions', () => ({
   getActiveOffers: () => Promise.resolve({ success: true, data: [] }),

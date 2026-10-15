@@ -39,6 +39,8 @@ vi.mock('@/app/actions/orderActions', () => ({
   createOrder: vi.fn(),
   generateRazorpayOrder: vi.fn(),
   verifyPaymentSignature: vi.fn(),
+  quoteOrder: vi.fn(),
+  cancelOrder: vi.fn(),
 }));
 vi.mock('@/app/actions/offerActions', () => ({
   getActiveOffers: vi.fn().mockResolvedValue({ success: true, data: [] }),

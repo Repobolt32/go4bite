@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/hooks/useCart';
-import { createOrder, generateRazorpayOrder, verifyPaymentSignature } from '@/app/actions/orderActions';
+import { createOrder, generateRazorpayOrder, verifyPaymentSignature, quoteOrder, cancelOrder } from '@/app/actions/orderActions';
 import { getPublicPaymentConfig } from '@/app/actions/paymentSettingsActions';
 import { getActiveOffers } from '@/app/actions/offerActions';
 import { applyOffers, type ActiveOffer, type OfferResult } from '@/lib/offers';
@@ -144,7 +144,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   // with an unchanged cart reuses the already-created order row instead of
   // orphaning it (OpenBug 3.3). Server reuses the Razorpay order per row.
   const pendingOrderRef = useRef<{ orderId: string; cartKey: string } | null>(null);
-  const [priceConfirm, setPriceConfirm] = useState<{ displayed: number; server: number; orderId: string; cod: boolean } | null>(null);
+  const [priceConfirm, setPriceConfirm] = useState<{ displayed: number; server: number; orderId: string | null; cod: boolean } | null>(null);
   const consentRef = useRef<number | null>(null);
   // Online-pay availability + active key id. The initial value mirrors the
   // build-time env var so first paint (SSR + tests) is unchanged; the
@@ -274,10 +274,24 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
               type: 'info',
               message: 'Using your last delivery location — tap Detect Location to re-check or drag the pin',
             });
-            setDeliveryFee(0);
             // Saved location was confirmed by the customer when it was cached
             // — hydrating it does not require a fresh pin drag.
             setLocationConfirmed(true);
+            // A4c: returning customers get a fee preview from their cached pin
+            // ("Will be calculated at checkout" was the only signal otherwise).
+            // No local radius check: the server enforces serviceability in
+            // quoteOrder/createOrder, and this is a preview only.
+            try {
+              const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+              const est = estimateRoadRoute(
+                { lat: restoLat, lng: restoLng },
+                { lat: cached.lat, lng: cached.lng }
+              );
+              setDeliveryFee(calculateDeliveryFee(est.distanceKm));
+            } catch (err) {
+              console.error('[CheckoutForm] failed to estimate fee from cached location:', err);
+              setDeliveryFee(0);
+            }
           }
         }
       } catch (err) {
@@ -534,20 +548,63 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     }
   };
 
+  const buildOrderPayload = (paymentMethod: 'online' | 'cod') => ({
+    customer_name: formData.name,
+    customer_phone: formData.phone,
+    delivery_address: formData.address,
+    items: items,
+    total_amount: totalPrice + deliveryFee,
+    payment_method: paymentMethod,
+    lat: formData.lat,
+    lng: formData.lng,
+  });
+
   const finishCOD = (orderId: string) => {
     saveCustomerCache(formData);
     clearCart();
     router.push(`/checkout/success?order_id=${orderId}`);
   };
 
-  const handlePriceDismiss = () => { consentRef.current = null; setPriceConfirm(null); };
+  const handlePriceDismiss = () => {
+    consentRef.current = null;
+    if (priceConfirm?.orderId) {
+      const { orderId } = priceConfirm;
+      if (pendingOrderRef.current?.orderId === orderId) pendingOrderRef.current = null;
+      cancelOrder(orderId, 'Price changed — order not confirmed by customer').catch((err: unknown) =>
+        console.error('[CheckoutForm] failed to cancel stranded order:', orderId, err)
+      );
+    }
+    setPriceConfirm(null);
+  };
+
   const handlePriceConsent = async () => {
     if (!priceConfirm) return;
     consentRef.current = priceConfirm.server;
     const { orderId, cod } = priceConfirm;
     setPriceConfirm(null);
-    if (cod) finishCOD(orderId);
-    else await openRazorpayFor(orderId, null);
+    if (orderId) {
+      if (cod) {
+        finishCOD(orderId);
+        return;
+      }
+      try {
+        await openRazorpayFor(orderId, null);
+      } catch (err: unknown) {
+        console.error('[CheckoutForm] consent payment reopen failed:', err);
+        setError(err instanceof Error ? err.message : 'An unexpected error occurred');
+        setLoading(false);
+        isSubmittingRef.current = false;
+      }
+      return;
+    }
+    // Quote-flavor consent: nothing was persisted — re-run the flow; the
+    // consentRef now matches the quoted total so no modal reappears.
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setLoading(true);
+    setError(null);
+    if (cod) await runCODFlow();
+    else await runOnlineFlow();
   };
 
   const openRazorpayFor = async (orderId: string, priorFinalDisplayed: number | null): Promise<boolean> => {
@@ -664,6 +721,133 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     return modalOpenedInner;
   };
 
+  const runCODFlow = async (): Promise<void> => {
+    try {
+      if (!locationConfirmed) {
+        throw new Error('Please drag the map pin to your exact delivery address before ordering.');
+      }
+      if (!formData.lat || !formData.lng) {
+        throw new Error('Delivery location is required');
+      }
+
+      // A4b: consent BEFORE creation — quote the server total with no DB write.
+      const quote = await quoteOrder(buildOrderPayload('cod'));
+      if (!quote.success || !quote.data) {
+        throw new Error(quote.error || 'Failed to confirm order total');
+      }
+      const quotedTotal = Number(quote.data.total_amount);
+      if (consentRef.current !== quotedTotal && Math.abs(quotedTotal - offerResult.finalTotal) > 0.005) {
+        setPriceConfirm({ displayed: offerResult.finalTotal, server: quotedTotal, orderId: null, cod: true });
+        return;
+      }
+
+      const result = await createOrder({ ...buildOrderPayload('cod'), idempotency_key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined });
+      if (!result.success || !result.data) {
+        throw new Error(result.error || 'Failed to place COD order');
+      }
+      // TOCTOU defense: request can drift between quote and create.
+      const serverTotal = Number((result.data as { total_amount: number }).total_amount);
+      if (consentRef.current !== serverTotal && Math.abs(serverTotal - offerResult.finalTotal) > 0.005) {
+        setPriceConfirm({ displayed: offerResult.finalTotal, server: serverTotal, orderId: result.data.id, cod: true });
+        return;
+      }
+
+      console.log('[CheckoutForm] COD SUCCESS: Order ID', result.data.id);
+      finishCOD(result.data.id);
+    } catch (err: unknown) {
+      const errorMsg = err instanceof Error ? err.message : 'An unexpected error occurred';
+      console.error('[CheckoutForm] handleCOD error:', errorMsg);
+      setError(errorMsg);
+    } finally {
+      setLoading(false);
+      isSubmittingRef.current = false;
+    }
+  };
+
+  const handleCOD = async () => {
+    if (isSubmittingRef.current) return;
+    // Claim the guard synchronously: an earlier version set it only after
+    // `await isBundleStale()`, so a rapid second click sailed through the
+    // check during the await and placed a duplicate order (failure-path 2.5a).
+    isSubmittingRef.current = true;
+    if (items.length === 0) { isSubmittingRef.current = false; return; }
+    if (await isBundleStale()) {
+      setError(staleBundleMessage());
+      isSubmittingRef.current = false;
+      return;
+    }
+    console.log('[CheckoutForm] handleCOD START: initiating COD order placement...');
+    setLoading(true);
+    setError(null);
+    await runCODFlow();
+  };
+
+  const runOnlineFlow = async (): Promise<boolean> => {
+    let modalOpened = false;
+    try {
+      if (!paymentCfg.enabled) {
+        setError('Online payments are currently unavailable. Please use Cash on Delivery.');
+        return false;
+      }
+      if (typeof window.Razorpay === 'undefined') {
+        console.error('[CheckoutForm] Razorpay SDK not loaded');
+        throw new Error('Payment system is still loading. Please try again in a few seconds.');
+      }
+      if (!locationConfirmed) {
+        throw new Error('Please drag the map pin to your exact delivery address before ordering.');
+      }
+      if (!formData.lat || !formData.lng) {
+        throw new Error('Delivery location is required');
+      }
+
+      console.log('[CheckoutForm] STEP 1: Calling createOrder...');
+      const cartKey = JSON.stringify({ items, total: totalPrice + deliveryFee, phone: formData.phone });
+      let orderId: string;
+      let serverTotalFromCreate: number | null = null;
+      if (pendingOrderRef.current && pendingOrderRef.current.cartKey === cartKey) {
+        orderId = pendingOrderRef.current.orderId;
+        console.log('[CheckoutForm] STEP 1 REUSE: Dismissed-popup order', orderId);
+      } else {
+        // A4b: consent BEFORE creation — quote the server total with no DB write.
+        const quote = await quoteOrder(buildOrderPayload('online'));
+        if (!quote.success || !quote.data) {
+          throw new Error(quote.error || 'Failed to confirm order total');
+        }
+        const quotedTotal = Number(quote.data.total_amount);
+        if (consentRef.current !== quotedTotal && Math.abs(quotedTotal - offerResult.finalTotal) > 0.005) {
+          setPriceConfirm({ displayed: offerResult.finalTotal, server: quotedTotal, orderId: null, cod: false });
+          return false;
+        }
+
+        const result = await createOrder({ ...buildOrderPayload('online'), idempotency_key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined });
+        if (!result.success || !result.data) {
+          console.error('[CheckoutForm] STEP 1 FAILURE:', result.error);
+          throw new Error(result.error || 'Failed to place order');
+        }
+        orderId = result.data.id;
+        serverTotalFromCreate = Number((result.data as { total_amount: number }).total_amount);
+      }
+
+      console.log('[CheckoutForm] STEP 1 SUCCESS: Order ID', orderId);
+      pendingOrderRef.current = { orderId, cartKey };
+      if (serverTotalFromCreate !== null && consentRef.current !== serverTotalFromCreate && Math.abs(serverTotalFromCreate - offerResult.finalTotal) > 0.005) {
+        setPriceConfirm({ displayed: offerResult.finalTotal, server: serverTotalFromCreate, orderId, cod: false });
+        return false;
+      }
+      modalOpened = await openRazorpayFor(orderId, offerResult.finalTotal);
+    } catch (err: unknown) {
+      const errorMessage = err instanceof Error ? err.message : 'An unexpected error occurred';
+      console.error('[CheckoutForm] handleSubmit top-level error:', errorMessage);
+      setError(errorMessage);
+    } finally {
+      if (!modalOpened) {
+        setLoading(false);
+        isSubmittingRef.current = false;
+      }
+    }
+    return modalOpened;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingRef.current) {
@@ -684,8 +868,6 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       isSubmittingRef.current = false;
       return;
     }
-
-    console.log('[CheckoutForm] handleSubmit START: initiating checkout process...');
     if (!paymentCfg.enabled) {
       setError('Online payments are currently unavailable. Please use Cash on Delivery.');
       isSubmittingRef.current = false;
@@ -694,137 +876,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     setLoading(true);
     setError(null);
     interruptedRef.current = false;
-
-    let modalOpened = false;
-    try {
-      // Functional Check: Prevent crash if Razorpay SDK isn't loaded yet
-      if (typeof window.Razorpay === 'undefined') {
-        console.error('[CheckoutForm] Razorpay SDK not loaded');
-        throw new Error('Payment system is still loading. Please try again in a few seconds.');
-      }
-
-      if (!locationConfirmed) {
-        throw new Error('Please drag the map pin to your exact delivery address before ordering.');
-      }
-
-      if (!formData.lat || !formData.lng) {
-        throw new Error('Delivery location is required');
-      }
-
-      // STEP 1: LOCK INTENT (Create order in Supabase first, or reuse the
-      // row orphaned by a dismissed popup when the cart is unchanged)
-      console.log('[CheckoutForm] STEP 1: Calling createOrder...');
-      const cartKey = JSON.stringify({ items, total: totalPrice + deliveryFee, phone: formData.phone });
-      let orderId: string;
-      let serverTotalFromCreate: number | null = null;
-      if (pendingOrderRef.current && pendingOrderRef.current.cartKey === cartKey) {
-        orderId = pendingOrderRef.current.orderId;
-        console.log('[CheckoutForm] STEP 1 REUSE: Dismissed-popup order', orderId);
-      } else {
-        const result = await createOrder({
-          customer_name: formData.name,
-          customer_phone: formData.phone,
-          delivery_address: formData.address,
-          items: items,
-          total_amount: totalPrice + deliveryFee,
-          payment_method: 'online', // Enforced
-          lat: formData.lat,
-          lng: formData.lng,
-          idempotency_key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
-        });
-
-        if (!result.success || !result.data) {
-          console.error('[CheckoutForm] STEP 1 FAILURE:', result.error);
-          throw new Error(result.error || 'Failed to place order');
-        }
-        orderId = result.data.id;
-        serverTotalFromCreate = Number((result.data as { total_amount: number }).total_amount);
-      }
-
-      console.log('[CheckoutForm] STEP 1 SUCCESS: Order ID', orderId);
-      pendingOrderRef.current = { orderId, cartKey };
-      if (serverTotalFromCreate !== null && consentRef.current !== serverTotalFromCreate && Math.abs(serverTotalFromCreate - offerResult.finalTotal) > 0.005) {
-        pendingOrderRef.current = { orderId, cartKey };
-        setPriceConfirm({ displayed: offerResult.finalTotal, server: serverTotalFromCreate, orderId, cod: false });
-        setLoading(false);
-        isSubmittingRef.current = false;
-        return;
-      }
-      modalOpened = await openRazorpayFor(orderId, offerResult.finalTotal);
-
-    } catch (err: unknown) {
-      const errorMessage = err instanceof Error ? err.message : 'An unexpected error occurred';
-      console.error('[CheckoutForm] handleSubmit top-level error:', errorMessage);
-      setError(errorMessage);
-    } finally {
-      if (!modalOpened) {
-        setLoading(false);
-        isSubmittingRef.current = false;
-      }
-    }
-  };
-
-  const handleCOD = async () => {
-    if (isSubmittingRef.current) return;
-    // Claim the guard synchronously: an earlier version set it only after
-    // `await isBundleStale()`, so a rapid second click sailed through the
-    // check during the await and placed a duplicate order (failure-path 2.5a).
-    isSubmittingRef.current = true;
-    if (items.length === 0) {
-      isSubmittingRef.current = false;
-      return;
-    }
-    if (await isBundleStale()) {
-      setError(staleBundleMessage());
-      isSubmittingRef.current = false;
-      return;
-    }
-
-    console.log('[CheckoutForm] handleCOD START: initiating COD order placement...');
-    setLoading(true);
-    setError(null);
-
-    try {
-      if (!locationConfirmed) {
-        throw new Error('Please drag the map pin to your exact delivery address before ordering.');
-      }
-
-      if (!formData.lat || !formData.lng) {
-        throw new Error('Delivery location is required');
-      }
-
-      const result = await createOrder({
-        customer_name: formData.name,
-        customer_phone: formData.phone,
-        delivery_address: formData.address,
-        items: items,
-        total_amount: totalPrice + deliveryFee,
-        payment_method: 'cod',
-        lat: formData.lat,
-        lng: formData.lng,
-        idempotency_key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
-      });
-
-      if (!result.success || !result.data) {
-        throw new Error(result.error || 'Failed to place COD order');
-      }
-
-      const serverTotal = Number((result.data as { total_amount: number }).total_amount);
-      if (consentRef.current !== serverTotal && Math.abs(serverTotal - offerResult.finalTotal) > 0.005) {
-        setPriceConfirm({ displayed: offerResult.finalTotal, server: serverTotal, orderId: result.data.id, cod: true });
-        return;
-      }
-
-      console.log('[CheckoutForm] COD SUCCESS: Order ID', result.data.id);
-      finishCOD(result.data.id);
-    } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : 'An unexpected error occurred';
-      console.error('[CheckoutForm] handleCOD error:', errorMsg);
-      setError(errorMsg);
-    } finally {
-      setLoading(false);
-      isSubmittingRef.current = false;
-    }
+    await runOnlineFlow();
   };
 
   if (!mounted) return <div className="h-96 flex items-center justify-center"><Loader2 className="animate-spin text-primary" /></div>;
@@ -1117,7 +1169,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
             <p className="text-sm text-gray-600 mb-4">Your total changed from ₹{priceConfirm.displayed} to ₹{priceConfirm.server} (menu or delivery fee updated). Continue at the updated price?</p>
             <div className="flex gap-2 justify-end">
               <button type="button" data-testid="price-cancel" className="px-4 py-2 rounded-lg text-sm font-semibold text-gray-600" onClick={handlePriceDismiss}>Cancel</button>
-              <button type="button" data-testid="price-confirm" className="px-4 py-2 rounded-lg bg-red-600 text-white font-bold" onClick={handlePriceConsent}>Pay ₹{priceConfirm.server}</button>
+              <button type="button" data-testid="price-confirm" className="px-4 py-2 rounded-lg bg-red-600 text-white font-bold" onClick={handlePriceConsent}>{priceConfirm.cod ? 'Continue' : 'Pay'} ₹{priceConfirm.server}</button>
             </div>
           </div>
         </div>
