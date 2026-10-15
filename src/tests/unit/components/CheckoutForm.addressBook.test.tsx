@@ -4,6 +4,7 @@ import { render, screen, act, fireEvent } from '@testing-library/react';
 import CheckoutForm from '@/components/CheckoutForm';
 import { ADDRESS_BOOK_KEY, ADDRESS_BOOK_CAP, findAddressByCoords } from '@/lib/addressBook';
 import { quoteDeliveryFee } from '@/app/actions/distanceActions';
+import { createOrder, quoteOrder } from '@/app/actions/orderActions';
 
 const mockPush = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -136,6 +137,75 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     // a1 is removed, a2 remains!
     expect(screen.queryByTestId('address-radio-a1')).toBeNull();
     expect(screen.getByTestId('address-radio-a2')).toBeInTheDocument();
+    view!.unmount();
+  });
+
+  it('saving twice at the same pin renders exactly one card (state syncs with the book)', async () => {
+    seedCustomer(28.5355, 77.391); // confirmed pin + non-empty address
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+
+    fireEvent.change(screen.getByLabelText(/Save this pin as/i), { target: { value: 'Home' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('save-address-row')); });
+
+    fireEvent.change(screen.getByLabelText(/Save this pin as/i), { target: { value: 'Gym' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('save-address-row')); });
+
+    expect(screen.queryAllByTestId(/address-radio-/)).toHaveLength(1);
+    expect(screen.getByText('Gym')).toBeInTheDocument();
+    view!.unmount();
+  });
+
+  it('save callout is not offered when address textarea is blank (V2)', async () => {
+    localStorage.setItem(
+      'resto_customer_v1',
+      JSON.stringify({ name: 'John Doe', phone: '9876543210', address: '', lat: 28.5355, lng: 77.391, savedAt: Date.now() })
+    );
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+
+    // With blank address, the save-address-row callout is hidden
+    expect(screen.queryByTestId('save-address-row')).toBeNull();
+
+    // Type an address into textarea
+    fireEvent.change(screen.getByLabelText(/Complete Delivery Address/i), { target: { value: '123 Test Street' } });
+
+    // Now save callout becomes available
+    expect(screen.getByTestId('save-address-row')).toBeInTheDocument();
+    view!.unmount();
+  });
+
+  it('saved address card explicitly displays base fee (V3)', async () => {
+    seedBook();
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+
+    // Address a2 is 6.2km -> slab fee is ₹64 -> card explicitly shows "₹64 base fee"
+    expect(screen.getByText('₹64 base fee')).toBeInTheDocument();
+    view!.unmount();
+  });
+
+  it('out-of-range saved address fails server quote on COD and does not create order (V5)', async () => {
+    seedBook();
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      success: false,
+      error: 'Delivery address is outside our service area.',
+    });
+
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+
+    // Select saved address a2
+    fireEvent.click(screen.getByTestId('address-radio-a2'));
+
+    // Attempt COD
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Cash on Delivery/i }));
+    });
+
+    expect(quoteOrder).toHaveBeenCalled();
+    expect(createOrder).not.toHaveBeenCalled();
+    expect(screen.getByText('Delivery address is outside our service area.')).toBeInTheDocument();
     view!.unmount();
   });
 

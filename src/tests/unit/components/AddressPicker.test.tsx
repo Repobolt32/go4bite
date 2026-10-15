@@ -51,7 +51,7 @@ it('renders cards with fee preview and triggers onSelect when clicking the card 
       deliveryFeeCalculator={(km) => Math.round(km * 10)}
     />
   );
-  expect(screen.getByText('₹46 delivery')).toBeInTheDocument();
+  expect(screen.getByText('₹46 base fee')).toBeInTheDocument();
   expect(screen.getByText('Selected')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Flat 402, Sector 15'));
   expect(onSelect).toHaveBeenCalledWith(addr);
@@ -158,4 +158,30 @@ it('respects view="cards-only" and view="save-only" modes', () => {
   );
   expect(screen.queryByTestId('address-radio-a1')).toBeNull();
   expect(screen.getByTestId('save-address-row')).toBeInTheDocument();
+});
+
+it('supports keyboard navigation via Enter key on radio and properly associates label with radio', () => {
+  const onSelect = vi.fn();
+  render(
+    <AddressPicker
+      addresses={[addr]}
+      selectedId={null}
+      onSelect={onSelect}
+      onRemove={vi.fn()}
+      canSave={false}
+      saving={false}
+      saveError={null}
+      label=""
+      onLabelChange={vi.fn()}
+      onSave={vi.fn()}
+    />
+  );
+  const radio = screen.getByTestId('address-radio-a1');
+  const label = screen.getByText('Home');
+  expect(label.getAttribute('for')).toBe('address-radio-a1');
+  expect(radio.getAttribute('aria-describedby')).toBe('address-desc-a1');
+
+  // Trigger Enter on the radio
+  fireEvent.keyDown(radio, { key: 'Enter' });
+  expect(onSelect).toHaveBeenCalledWith(addr);
 });

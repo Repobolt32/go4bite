@@ -80,7 +80,7 @@ export default function AddressPicker({
                 <div
                   key={a.id}
                   onClick={() => onSelect(a)}
-                  className={`group relative flex flex-col justify-between p-3.5 rounded-2xl cursor-pointer border-2 transition-all ${
+                  className={`group relative flex flex-col justify-between p-3.5 rounded-2xl cursor-pointer border-2 transition-all has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:border-primary ${
                     isSelected
                       ? 'border-primary bg-primary/[0.04] shadow-sm ring-1 ring-primary/20'
                       : 'border-slate-100 bg-gray-50/70 hover:border-slate-200 hover:bg-gray-50'
@@ -91,7 +91,12 @@ export default function AddressPicker({
                       <div className={`p-1.5 rounded-xl ${isSelected ? 'bg-primary/10' : 'bg-white shadow-xs'}`}>
                         {getLabelIcon(a.label)}
                       </div>
-                      <span className="text-sm font-extrabold text-gray-900 truncate">{a.label}</span>
+                      <label
+                        htmlFor={`address-radio-${a.id}`}
+                        className="text-sm font-extrabold text-gray-900 truncate cursor-pointer"
+                      >
+                        {a.label}
+                      </label>
                       {isSelected && (
                         <span className="text-[9px] font-black uppercase bg-primary text-white px-2 py-0.5 rounded-md flex items-center gap-0.5">
                           <Check size={10} strokeWidth={3} /> Selected
@@ -107,8 +112,14 @@ export default function AddressPicker({
                         name="saved-address"
                         checked={isSelected}
                         onChange={() => onSelect(a)}
-                        className="w-4 h-4 accent-primary cursor-pointer"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            onSelect(a);
+                          }
+                        }}
+                        className="w-4 h-4 accent-primary cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
                         aria-label={`${a.label} — saved address`}
+                        aria-describedby={`address-desc-${a.id}`}
                         onClick={(e) => e.stopPropagation()}
                       />
                       <button
@@ -126,7 +137,10 @@ export default function AddressPicker({
                     </div>
                   </div>
 
-                  <p className="text-[11px] text-slate-600 font-medium line-clamp-2 leading-relaxed mb-2">
+                  <p
+                    id={`address-desc-${a.id}`}
+                    className="text-[11px] text-slate-600 font-medium line-clamp-2 leading-relaxed mb-2"
+                  >
                     {a.address}
                   </p>
 
@@ -134,7 +148,7 @@ export default function AddressPicker({
                     <span>{a.distanceKm.toFixed(1)} km away</span>
                     {fee !== null && (
                       <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-black">
-                        ₹{fee} delivery
+                        ₹{fee} base fee
                       </span>
                     )}
                   </div>

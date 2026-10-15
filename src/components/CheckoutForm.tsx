@@ -1092,7 +1092,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
               selectedId={null}
               onSelect={() => {}}
               onRemove={() => {}}
-              canSave={locationConfirmed && Boolean(formData.lat && formData.lng)}
+              canSave={locationConfirmed && Boolean(formData.lat && formData.lng) && Boolean(formData.address.trim())}
               saving={savingAddress}
               saveError={saveError}
               label={saveLabel}
