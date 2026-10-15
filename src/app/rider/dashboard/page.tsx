@@ -108,6 +108,8 @@ export default function RiderDashboardPage() {
     setIsOnline(false);
   }, [setIsOnline]);
 
+  const trackingActive = isOnline && activeOrders.length > 0;
+
   const {
     geoError,
     setGeoError,
@@ -116,7 +118,7 @@ export default function RiderDashboardPage() {
     getCurrentPosition,
   } = useBackgroundLocation(
     rider?.id ?? '',
-    isOnline,
+    trackingActive,
     handleLocationError,
     rider?.token ?? ''
   );

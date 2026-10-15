@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { updateLocation } from '@/app/actions/riderActions';
+import { haversineKm } from '@/lib/batch';
 
 interface WindowWithCapacitor extends Window {
   Capacitor?: {
@@ -40,6 +41,8 @@ interface LocationSyncPlugin {
 
 export const LocationSync = registerPlugin<LocationSyncPlugin>('LocationSync');
 
+const MIN_MOVE_KM = 0.025;
+
 export function useBackgroundLocation(
   riderId: string,
   isOnline: boolean,
@@ -51,6 +54,7 @@ export function useBackgroundLocation(
   const [lastLng, setLastLng] = useState<number | null>(null);
   const consecutiveErrorsRef = useRef(0);
   const lastUpdateRef = useRef<number>(0);
+  const lastSentRef = useRef<{ lat: number; lng: number } | null>(null);
 
   // Latest callback/token read *inside* the tracking effect WITHOUT making them
   // effect deps. A token refresh (or a fresh onLocationError identity from the
@@ -139,22 +143,28 @@ export function useBackgroundLocation(
           setLastLat(latitude);
           setLastLng(longitude);
           const now = Date.now();
-          if (now - lastUpdateRef.current >= 5000) {
-            lastUpdateRef.current = now;
-            // F12: the server resolves {success:false} on auth/throttle/DB
-            // failure — inspect it instead of fire-and-forget.
-            const res = await updateLocation(sessionTokenRef.current || '', riderId, latitude, longitude);
-            // F12 (review): unmounted while the write was in flight — do not
-            // surface a stale result against a dead subscription.
-            if (!isSubscribed) return;
-            if (!res.success) {
-              consecutiveErrorsRef.current += 1;
-              // Server rejections are specific (auth/throttle) — surface
-              // immediately; the >=3 gate stays for flaky browser errors.
-              const errorMsg = res.error || 'Location update rejected by server.';
-              setGeoError(errorMsg);
-              onLocationErrorRef.current?.(errorMsg);
-              return;
+          if (now - lastUpdateRef.current >= 10000) {
+            const movedEnough =
+              !lastSentRef.current ||
+              haversineKm(lastSentRef.current, { lat: latitude, lng: longitude }) >= MIN_MOVE_KM;
+            if (movedEnough) {
+              lastUpdateRef.current = now;
+              // F12: the server resolves {success:false} on auth/throttle/DB
+              // failure — inspect it instead of fire-and-forget.
+              const res = await updateLocation(sessionTokenRef.current || '', riderId, latitude, longitude);
+              // F12 (review): unmounted while the write was in flight — do not
+              // surface a stale result against a dead subscription.
+              if (!isSubscribed) return;
+              if (!res.success) {
+                consecutiveErrorsRef.current += 1;
+                // Server rejections are specific (auth/throttle) — surface
+                // immediately; the >=3 gate stays for flaky browser errors.
+                const errorMsg = res.error || 'Location update rejected by server.';
+                setGeoError(errorMsg);
+                onLocationErrorRef.current?.(errorMsg);
+                return;
+              }
+              lastSentRef.current = { lat: latitude, lng: longitude };
             }
           }
           setGeoError(null);
@@ -205,6 +215,7 @@ export function useBackgroundLocation(
               onLocationErrorRef.current?.(errorMsg);
               return;
             }
+            lastSentRef.current = { lat: latitude, lng: longitude };
             setGeoError(null);
             consecutiveErrorsRef.current = 0;
           },
@@ -255,8 +266,8 @@ export function useBackgroundLocation(
 
           nativeParamsRef.current = {
             url: targetBaseUrl + '/api/rider/location',
-            intervalMillis: 8000,
-            distanceFilterMeters: 10,
+            intervalMillis: 10000,
+            distanceFilterMeters: 25,
           };
           await LocationSync.startTracking({
             ...nativeParamsRef.current,

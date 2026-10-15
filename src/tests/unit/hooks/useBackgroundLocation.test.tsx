@@ -316,7 +316,7 @@ describe('useBackgroundLocation', () => {
     unmount();
   });
 
-  it('should throttle client-side web location updates to at most once per 5 seconds', async () => {
+  it('should throttle client-side web location updates to at most once per 10 seconds', async () => {
     delete (window as Record<string, unknown>).Capacitor;
 
     let watchCallback: ((pos: GeolocationPosition) => void) | undefined;
@@ -349,9 +349,9 @@ describe('useBackgroundLocation', () => {
     expect(watchMock).toHaveBeenCalled();
     expect(watchCallback).toBeDefined();
 
-    // Trigger first position update at time = 10000 (10s > 5s throttle window)
+    // Trigger first position update at time = 10000 (10s > 10s throttle window)
     vi.spyOn(Date, 'now').mockReturnValue(10000);
-    act(() => {
+    await act(async () => {
       watchCallback!({ coords: { latitude: 12.34, longitude: 56.78 } });
     });
 
@@ -360,20 +360,73 @@ describe('useBackgroundLocation', () => {
 
     // Trigger second position update rapidly at time = 12000 (2s elapsed). Should be throttled.
     vi.spyOn(Date, 'now').mockReturnValue(12000);
-    act(() => {
+    await act(async () => {
       watchCallback!({ coords: { latitude: 12.35, longitude: 56.79 } });
     });
 
     expect(mockUpdateLocation).toHaveBeenCalledTimes(1); // Still 1
 
-    // Trigger third position update at time = 16000 (6s elapsed since last update, which is > 5s). Should not be throttled.
-    vi.spyOn(Date, 'now').mockReturnValue(16000);
-    act(() => {
+    // Trigger third position update at time = 21000 (11s elapsed since last update, which is > 10s). Should not be throttled.
+    vi.spyOn(Date, 'now').mockReturnValue(21000);
+    await act(async () => {
       watchCallback!({ coords: { latitude: 12.36, longitude: 56.80 } });
     });
 
     expect(mockUpdateLocation).toHaveBeenCalledTimes(2);
     expect(mockUpdateLocation).toHaveBeenLastCalledWith('', 'rider-123', 12.36, 56.80);
+  });
+
+  it('should skip writes smaller than the 25 m movement gate even after 10 s', async () => {
+    delete (window as Record<string, unknown>).Capacitor;
+
+    let watchCallback: ((pos: GeolocationPosition) => void) | undefined;
+    const watchMock = vi.fn().mockImplementation((success) => {
+      watchCallback = success;
+      return 123;
+    });
+
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window.navigator, 'geolocation', {
+        value: {
+          watchPosition: watchMock,
+          clearWatch: vi.fn(),
+          getCurrentPosition: vi.fn(),
+        },
+        configurable: true,
+        writable: true,
+      });
+    }
+
+    const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+    const { updateLocation } = await import('@/app/actions/riderActions');
+    const mockUpdateLocation = vi.mocked(updateLocation);
+
+    renderHook(() => useBackgroundLocation('rider-123', true));
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    expect(watchMock).toHaveBeenCalled();
+    expect(watchCallback).toBeDefined();
+
+    const nowSpy = vi.spyOn(Date, 'now');
+    nowSpy.mockReturnValue(10000);
+    await act(async () => {
+      watchCallback!({ coords: { latitude: 24.8, longitude: 85.0 } });
+    });
+    expect(mockUpdateLocation).toHaveBeenCalledTimes(1);
+
+    nowSpy.mockReturnValue(25000);
+    await act(async () => {
+      watchCallback!({ coords: { latitude: 24.8001, longitude: 85.0 } });
+    });
+    expect(mockUpdateLocation).toHaveBeenCalledTimes(1);
+
+    nowSpy.mockReturnValue(40000);
+    await act(async () => {
+      watchCallback!({ coords: { latitude: 24.8005, longitude: 85.0 } });
+    });
+    expect(mockUpdateLocation).toHaveBeenCalledTimes(2);
   });
 
   it('HUNT-M14: should use CAPACITOR_SERVER_URL when window.location.origin is capacitor://localhost', async () => {
