@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import AddressPicker from '@/components/AddressPicker';
 import type { SavedAddress } from '@/lib/addressBook';
