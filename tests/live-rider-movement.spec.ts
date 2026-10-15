@@ -111,13 +111,20 @@ test('Customer gets rider location updates consistently as rider moves along rou
   });
 
   // 4. Rider posts move 1: (24.7985, 85.0115)
-  const [pollRes1] = await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/track/order/${testOrderId}`), { timeout: 20000 }),
-    request.post('/api/rider/location', {
-      headers: { Authorization: `Bearer ${riderToken}`, 'Content-Type': 'application/json' },
-      data: { lat: 24.7985, lng: 85.0115 },
-    }),
-  ]);
+  const postRes1 = await request.post('/api/rider/location', {
+    headers: { Authorization: `Bearer ${riderToken}`, 'Content-Type': 'application/json' },
+    data: { lat: 24.7985, lng: 85.0115 },
+  });
+  expect(postRes1.ok()).toBe(true);
+
+  const pollRes1 = await page.waitForResponse(
+    async (r) => {
+      if (r.request().method() !== 'POST' || !r.url().includes(`/track/order/${testOrderId}`)) return false;
+      const t = await r.text().catch(() => '');
+      return t.includes('24.7985');
+    },
+    { timeout: 20000 }
+  );
   const pollText1 = await pollRes1.text();
   expect(pollText1).toContain('24.7985');
   expect(pollText1).toContain('85.0115');
@@ -127,13 +134,20 @@ test('Customer gets rider location updates consistently as rider moves along rou
   expect((dbRider1?.current_location as { lat: number; lng: number })?.lat).toBe(24.7985);
 
   // 5. Rider posts move 2: (24.7995, 85.0125)
-  const [pollRes2] = await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/track/order/${testOrderId}`), { timeout: 20000 }),
-    request.post('/api/rider/location', {
-      headers: { Authorization: `Bearer ${riderToken}`, 'Content-Type': 'application/json' },
-      data: { lat: 24.7995, lng: 85.0125 },
-    }),
-  ]);
+  const postRes2 = await request.post('/api/rider/location', {
+    headers: { Authorization: `Bearer ${riderToken}`, 'Content-Type': 'application/json' },
+    data: { lat: 24.7995, lng: 85.0125 },
+  });
+  expect(postRes2.ok()).toBe(true);
+
+  const pollRes2 = await page.waitForResponse(
+    async (r) => {
+      if (r.request().method() !== 'POST' || !r.url().includes(`/track/order/${testOrderId}`)) return false;
+      const t = await r.text().catch(() => '');
+      return t.includes('24.7995');
+    },
+    { timeout: 20000 }
+  );
   const pollText2 = await pollRes2.text();
   expect(pollText2).toContain('24.7995');
   expect(pollText2).toContain('85.0125');
