@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { rateLimit } from '@/lib/rateLimit';
 import { verifyRiderToken } from '@/lib/auth';
 import { verifyRiderExists } from '@/app/actions/riderActions';
 import { isValidUUID, isValidLatLng } from '@/lib/validation';
-import { logger } from '@/lib/logger';
+import { recordRiderLocation } from '@/lib/riderLocationWrite';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,27 +63,14 @@ export async function POST(req: NextRequest) {
   const latNum = lat as number;
   const lngNum = lng as number;
 
-  const location = { lat: latNum, lng: lngNum };
-  // location_updated_at is stamped by the DB trigger (db clock) — see
-  // 20261012020000_rider_location_updated_at_db_clock.sql.
-  const { error: updateError } = await supabaseAdmin
-    .from('riders')
-    .update({ current_location: location })
-    .eq('id', riderId);
-
-  if (updateError) {
-    logger.error('rider/location: failed to update current_location:', updateError.message);
-    return NextResponse.json({ success: false, error: updateError.message }, { status: 500 });
-  }
-
-  const { error: historyError } = await supabaseAdmin
-    .from('rider_locations')
-    .insert({ rider_id: riderId, lat: latNum, lng: lngNum, location });
-
-  if (historyError) {
-    // Non-fatal: the live tracker only needs current_location.
-    logger.warn('rider/location: history insert failed:', historyError.message);
+  const writeResult = await recordRiderLocation(riderId, latNum, lngNum);
+  if (!writeResult.success) {
+    return NextResponse.json(
+      { success: false, error: writeResult.error || 'Location write failed' },
+      { status: 500 },
+    );
   }
 
   return NextResponse.json({ success: true });
 }
+

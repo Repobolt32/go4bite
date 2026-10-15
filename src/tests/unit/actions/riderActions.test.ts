@@ -30,6 +30,12 @@ const distanceMocks = vi.hoisted(() => ({
   getGoogleMapsRouteMatrixData: vi.fn(),
 }));
 
+const writeMocks = vi.hoisted(() => ({ recordRiderLocation: vi.fn() }));
+
+vi.mock('@/lib/riderLocationWrite', () => ({
+  recordRiderLocation: writeMocks.recordRiderLocation,
+}));
+
 const revalidateMocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
 }));
@@ -173,6 +179,8 @@ describe('riderActions', () => {
     authMocks.signRiderSession.mockReset();
     authMocks.signRiderSession.mockResolvedValue('signed_token_123');
     authMocks.verifyRiderSession.mockReset();
+    writeMocks.recordRiderLocation.mockReset();
+    writeMocks.recordRiderLocation.mockResolvedValue({ success: true });
 
     // Default: admin session valid
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
@@ -1600,16 +1608,21 @@ describe('riderActions', () => {
       expect(result.error).toBe('Unauthorized: rider session does not match');
     });
 
-    it('should update location with valid session', async () => {
-      mockRiderExists();
-      mocks.mockFrom.mockReturnValueOnce({
-        update: () => ({ eq: () => Promise.resolve({ error: null }) }),
-      });
-      mocks.mockInsert.mockReturnValueOnce(Promise.resolve({ error: null }));
+    it('should write through the shared recordRiderLocation writer with a valid session', async () => {
+      writeMocks.recordRiderLocation.mockResolvedValueOnce({ success: true });
 
       const result = await updateLocation('valid_token', VALID_RIDER_ID, 28.6139, 77.209);
 
       expect(result.success).toBe(true);
+      expect(writeMocks.recordRiderLocation).toHaveBeenCalledWith(VALID_RIDER_ID, 28.6139, 77.209);
+    });
+
+    it('should surface the shared writer error when the write fails', async () => {
+      writeMocks.recordRiderLocation.mockResolvedValueOnce({ success: false, error: 'DB down' });
+
+      const result = await updateLocation('valid_token', VALID_RIDER_ID, 28.6139, 77.209);
+
+      expect(result).toEqual({ success: false, error: 'DB down' });
     });
   });
 

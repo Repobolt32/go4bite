@@ -13,6 +13,7 @@ import { getRestoCoordinates, isValidUUID, isValidLatLng } from '@/lib/validatio
 import { logger } from '@/lib/logger';
 import { estimateRoadRoute, estimateTripRoute, isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops } from '@/lib/batch';
 import { isOrderStale } from '@/lib/orderStaleness';
+import { recordRiderLocation } from '@/lib/riderLocationWrite';
 import type { OrderRecord } from '@/types/orders';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
@@ -590,21 +591,11 @@ export async function updateLocation(sessionToken: string, riderId: string, lat:
   const riderCheck = await verifyRiderExists(riderId, sessionToken);
   if (!riderCheck.success) return riderCheck;
 
-  const location = { lat, lng };
-  // location_updated_at is stamped by the DB trigger (db clock) — see
-  // 20261012020000_rider_location_updated_at_db_clock.sql.
-  const { error: updateError } = await supabaseAdmin
-    .from('riders')
-    .update({ current_location: location })
-    .eq('id', riderId);
+  const writeResult = await recordRiderLocation(riderId, lat, lng);
+  if (!writeResult.success) {
+    return { success: false, error: writeResult.error || 'Location write failed' };
+  }
 
-  if (updateError) return { success: false, error: updateError.message };
-
-  const { error: historyError } = await supabaseAdmin
-    .from('rider_locations')
-    .insert({ rider_id: riderId, lat, lng, location });
-
-  if (historyError) logger.warn('History logging failed:', historyError.message);
   return { success: true };
 }
 
