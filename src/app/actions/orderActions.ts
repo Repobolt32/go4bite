@@ -73,6 +73,208 @@ function normalizeOrderItems(
   });
 }
 
+type OrderValidationResult = { ok: false; error: string } | { ok: true };
+
+function validateOrderInput(input: OrderInput): OrderValidationResult {
+  if (!input.customer_name || input.customer_name.trim().length < 2) {
+    logger.warn('[orderValidation] FAILURE: Name must be at least 2 characters.');
+    return { ok: false, error: 'Name must be at least 2 characters.' };
+  }
+  if (!input.customer_phone || !isValidPhone(input.customer_phone)) {
+    logger.warn('[orderValidation] FAILURE: Invalid phone number');
+    return { ok: false, error: 'Invalid phone number. Must be a 10-digit number.' };
+  }
+  if (!input.delivery_address || !isValidAddress(input.delivery_address)) {
+    logger.warn('[orderValidation] FAILURE: Invalid delivery address');
+    return { ok: false, error: 'Invalid delivery address. Must be between 5 and 500 characters.' };
+  }
+  if (!input.items || input.items.length === 0) {
+    logger.warn('[orderValidation] FAILURE: Invalid menu items');
+    return { ok: false, error: 'Invalid menu items' };
+  }
+  for (const item of input.items) {
+    if (!isValidQuantity(item.quantity)) {
+      logger.warn(`[orderValidation] FAILURE: Invalid quantity for item ${item.id}: ${item.quantity}`);
+      return { ok: false, error: 'Invalid quantity' };
+    }
+  }
+  return { ok: true };
+}
+
+type OrderOfferFilter = { id: string; type: 'discount_percent' | 'free_delivery'; config: { percent?: number; max_amount?: number; threshold?: number } };
+
+type ComputedOrderPricing =
+  | { ok: false; error: string }
+  | {
+      ok: true;
+      serverTotal: number;
+      deliveryFee: number;
+      distanceKm: number;
+      durationSeconds: number;
+      discountAmount: number;
+      appliedOffers: ReturnType<typeof applyOffers>['appliedOffers'];
+      priceMap: Map<string, number>;
+      nameMap: Map<string, string>;
+    };
+
+async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPricing> {
+  // Fetch actual menu item prices from DB to prevent client-side price tampering
+  const menuItemIds = input.items.map(item => item.id);
+
+  // One round trip instead of four: these reads are independent (validation
+  // order below is unchanged) so they are fetched concurrently.
+  const [menuRes, offersRes, settingsRes, appSettingsRes] = await Promise.all([
+    supabaseAdmin.from('menu_items').select('id, price, name').eq('is_available', true).in('id', menuItemIds),
+    supabaseAdmin.from('offers').select('*').eq('active', true),
+    supabaseAdmin.from('restaurant_settings').select('min_order_amount, open_time, close_time').eq('id', 1).single(),
+    supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius').eq('id', 'global').single(),
+  ]);
+
+  const { data: menuItems, error: menuError } = menuRes;
+
+  if (menuError || !menuItems || menuItems.length !== menuItemIds.length) {
+    const availableIds = new Set((menuItems || []).map(m => m.id));
+    const unavailableNames = [
+      ...new Set(
+        input.items
+          .filter(item => !availableIds.has(item.id))
+          .map(item => item.name || item.id)
+      ),
+    ];
+    const detail = unavailableNames.length > 0 ? `: ${unavailableNames.join(', ')}` : '';
+    logger.warn(`[createOrder] FAILURE: Invalid menu items or price fetch failed${detail}`);
+    return { ok: false, error: `Invalid menu items${detail}` };
+  }
+
+  // Build price and name lookup
+  const priceMap = new Map<string, number>(menuItems.map(m => [m.id, m.price]));
+  const nameMap = new Map<string, string>(menuItems.map(m => [m.id, m.name]));
+
+  // Recalculate total server-side
+  let serverTotal = 0;
+  for (const item of input.items) {
+    const dbPrice = priceMap.get(item.id);
+    if (dbPrice == null) {
+      return { ok: false, error: `Item ${item.id} not found in menu` };
+    }
+    serverTotal += Number(dbPrice) * item.quantity;
+  }
+
+  logger.log(`[createOrder] Price validation: client total=${input.total_amount}, server total=${serverTotal}`);
+
+  // Filter active offers by time window
+  const { data: activeOffers } = offersRes;
+
+  const now = new Date();
+  const validOffers: OrderOfferFilter[] = (activeOffers || []).filter(offer => {
+    if (offer.start_time && now < new Date(offer.start_time)) return false;
+    if (offer.end_time && now > new Date(offer.end_time)) return false;
+    return true;
+  }).map(o => ({ id: o.id, type: o.type as 'discount_percent' | 'free_delivery', config: o.config as { percent?: number; max_amount?: number; threshold?: number } }));
+
+  // Check restaurant settings before creating order (operating hours, min order amount).
+  // Spec D1: the on/off gate is delivery_enabled below (single source of truth).
+  const { data: settings } = settingsRes;
+
+  if (settings) {
+    if (!isWithinOperatingHours(settings.open_time, settings.close_time)) {
+      return { ok: false, error: 'Restaurant is currently closed. Please check operating hours.' };
+    }
+
+    const minOrder = Number(settings.min_order_amount ?? 0);
+    if (minOrder > 0 && serverTotal < minOrder) {
+      return { ok: false, error: `Minimum order amount is ₹${minOrder}` };
+    }
+  }
+
+  // Check app-level serviceability settings (delivery toggle + radius)
+  const { data: appSettings } = appSettingsRes;
+
+  if (appSettings && appSettings.delivery_enabled === false) {
+    logger.warn('[createOrder] FAILURE: Delivery is disabled in app_settings');
+    return { ok: false, error: 'Delivery is currently disabled. Please check back later.' };
+  }
+
+  // Compute route and delivery fee server-side
+  if (!isValidLatLng(input.lat, input.lng)) {
+    return { ok: false, error: 'Delivery coordinates are required and must be valid coordinates' };
+  }
+
+  let restoCoords: { lat: number; lng: number };
+  try {
+    restoCoords = getRestoCoordinates();
+  } catch {
+    return { ok: false, error: 'Restaurant location not configured. Contact support.' };
+  }
+  const legKey = `leg:${restoCoords.lat.toFixed(4)},${restoCoords.lng.toFixed(4)}:${input.lat.toFixed(4)},${input.lng.toFixed(4)}`;
+  const routeData = await fetchLegRouteCached(legKey, () =>
+    getGoogleMapsRouteData(restoCoords.lat, restoCoords.lng, input.lat, input.lng)
+  );
+  if (!routeData) {
+    logger.warn('[createOrder] FAILURE: Could not calculate delivery route. Google Maps unavailable.');
+    return { ok: false, error: 'Unable to calculate delivery route. Please try again.' };
+  }
+  const distanceKm = routeData.distanceKm;
+  const durationSeconds = routeData.durationSeconds;
+  let deliveryFee = calculateDeliveryFee(distanceKm);
+
+  // Enforce max delivery radius
+  if (appSettings?.max_delivery_radius && distanceKm > appSettings.max_delivery_radius) {
+    logger.warn(`[createOrder] FAILURE: Distance ${distanceKm}km exceeds max radius ${appSettings.max_delivery_radius}km`);
+    return { ok: false, error: 'Delivery address is outside our service area.' };
+  }
+
+  // Apply offers using shared logic
+  const offerResult = applyOffers(serverTotal, deliveryFee, validOffers);
+  const discountAmount = offerResult.discountAmount;
+  deliveryFee = offerResult.finalDeliveryFee;
+  const finalTotal = offerResult.finalTotal;
+
+  return {
+    ok: true,
+    serverTotal: finalTotal,
+    deliveryFee,
+    distanceKm,
+    durationSeconds,
+    discountAmount,
+    appliedOffers: offerResult.appliedOffers,
+    priceMap,
+    nameMap,
+  };
+}
+
+export type QuoteResult =
+  | { success: true; data: { total_amount: number; delivery_fee: number; distance_km: number; discount_amount: number } }
+  | { success: false; error: string };
+
+/**
+ * Price-only preview for the checkout modal: same validation + pricing
+ * pipeline as createOrder, but NO license gate, NO rate-limit budget,
+ * NO idempotency read, and NO DB write. Fee route uses the same leg cache,
+ * so repeated quotes are cheap.
+ */
+export async function quoteOrder(input: OrderInput): Promise<QuoteResult> {
+  const validation = validateOrderInput(input);
+  if (!validation.ok) return { success: false, error: validation.error };
+  try {
+    const pricing = await computeOrderPricing(input);
+    if (!pricing.ok) return { success: false, error: pricing.error };
+    return {
+      success: true,
+      data: {
+        total_amount: pricing.serverTotal,
+        delivery_fee: pricing.deliveryFee,
+        distance_km: pricing.distanceKm,
+        discount_amount: pricing.discountAmount,
+      },
+    };
+  } catch (err) {
+    logger.error('[quoteOrder] Unexpected error:', err);
+    return { success: false, error: 'Internal Server Error' };
+  }
+}
+
+
 /**
  * Task 2.1: Create Order Intent — DB-First Lock
  * Saves the order in Supabase BEFORE any payment is initialized.
@@ -94,27 +296,9 @@ export async function createOrder(input: OrderInput) {
 
   logger.log(`[createOrder] ENTRY: Starting order, total: ${input.total_amount}`);
   try {
-    if (!input.customer_name || input.customer_name.trim().length < 2) {
-      logger.warn('[createOrder] FAILURE: Name must be at least 2 characters.');
-      return { success: false, error: 'Name must be at least 2 characters.' };
-    }
-    if (!input.customer_phone || !isValidPhone(input.customer_phone)) {
-      logger.warn('[createOrder] FAILURE: Invalid phone number');
-      return { success: false, error: 'Invalid phone number. Must be a 10-digit number.' };
-    }
-    if (!input.delivery_address || !isValidAddress(input.delivery_address)) {
-      logger.warn('[createOrder] FAILURE: Invalid delivery address');
-      return { success: false, error: 'Invalid delivery address. Must be between 5 and 500 characters.' };
-    }
-    if (!input.items || input.items.length === 0) {
-      logger.warn('[createOrder] FAILURE: Invalid menu items');
-      return { success: false, error: 'Invalid menu items' };
-    }
-    for (const item of input.items) {
-      if (!isValidQuantity(item.quantity)) {
-        logger.warn(`[createOrder] FAILURE: Invalid quantity for item ${item.id}: ${item.quantity}`);
-        return { success: false, error: 'Invalid quantity' };
-      }
+    const validation = validateOrderInput(input);
+    if (!validation.ok) {
+      return { success: false, error: validation.error };
     }
 
     // T-006: Server-side idempotency replay check
@@ -152,124 +336,14 @@ export async function createOrder(input: OrderInput) {
       return { success: false, error: 'Too many order attempts. Please try again in 1 minute.' };
     }
 
-    // Fetch actual menu item prices from DB to prevent client-side price tampering
-    const menuItemIds = input.items.map(item => item.id);
-
-    // One round trip instead of four: these reads are independent (validation
-    // order below is unchanged) so they are fetched concurrently.
-    const [menuRes, offersRes, settingsRes, appSettingsRes] = await Promise.all([
-      supabaseAdmin.from('menu_items').select('id, price, name').eq('is_available', true).in('id', menuItemIds),
-      supabaseAdmin.from('offers').select('*').eq('active', true),
-      supabaseAdmin.from('restaurant_settings').select('min_order_amount, open_time, close_time').eq('id', 1).single(),
-      supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius').eq('id', 'global').single(),
-    ]);
-
-    const { data: menuItems, error: menuError } = menuRes;
-
-    if (menuError || !menuItems || menuItems.length !== menuItemIds.length) {
-      const availableIds = new Set((menuItems || []).map(m => m.id));
-      const unavailableNames = [
-        ...new Set(
-          input.items
-            .filter(item => !availableIds.has(item.id))
-            .map(item => item.name || item.id)
-        ),
-      ];
-      const detail = unavailableNames.length > 0 ? `: ${unavailableNames.join(', ')}` : '';
-      logger.warn(`[createOrder] FAILURE: Invalid menu items or price fetch failed${detail}`);
-      return { success: false, error: `Invalid menu items${detail}` };
-    }
-
-    // Build price and name lookup
-    const priceMap = new Map(menuItems.map(m => [m.id, m.price]));
-
-    // Recalculate total server-side
-    let serverTotal = 0;
-    for (const item of input.items) {
-      const dbPrice = priceMap.get(item.id);
-      if (dbPrice == null) {
-        return { success: false, error: `Item ${item.id} not found in menu` };
-      }
-      serverTotal += Number(dbPrice) * item.quantity;
-    }
-
-    logger.log(`[createOrder] Price validation: client total=${input.total_amount}, server total=${serverTotal}`);
-
-    // Filter active offers by time window
-    const { data: activeOffers } = offersRes;
-
-    const now = new Date();
-    const validOffers = (activeOffers || []).filter(offer => {
-      if (offer.start_time && now < new Date(offer.start_time)) return false;
-      if (offer.end_time && now > new Date(offer.end_time)) return false;
-      return true;
-    }).map(o => ({ id: o.id, type: o.type as 'discount_percent' | 'free_delivery', config: o.config as { percent?: number; max_amount?: number; threshold?: number } }));
-
-    // Check restaurant settings before creating order (operating hours, min order amount).
-    // Spec D1: the on/off gate is delivery_enabled below (single source of truth).
-    const { data: settings } = settingsRes;
-
-    if (settings) {
-      if (!isWithinOperatingHours(settings.open_time, settings.close_time)) {
-        return { success: false, error: 'Restaurant is currently closed. Please check operating hours.' };
-      }
-
-      const minOrder = Number(settings.min_order_amount ?? 0);
-      if (minOrder > 0 && serverTotal < minOrder) {
-        return { success: false, error: `Minimum order amount is ₹${minOrder}` };
-      }
-    }
-
-    // Check app-level serviceability settings (delivery toggle + radius)
-    const { data: appSettings } = appSettingsRes;
-
-    if (appSettings && appSettings.delivery_enabled === false) {
-      logger.warn('[createOrder] FAILURE: Delivery is disabled in app_settings');
-      return { success: false, error: 'Delivery is currently disabled. Please check back later.' };
+    const pricing = await computeOrderPricing(input);
+    if (!pricing.ok) {
+      return { success: false, error: pricing.error };
     }
 
     // Sanitize user-supplied strings
     const sanitizedName = sanitizeString(input.customer_name);
     const sanitizedAddress = sanitizeString(input.delivery_address);
-
-    // Compute route and delivery fee server-side
-    let distanceKm: number = 0;
-    let durationSeconds: number = 0;
-    let deliveryFee = 0;
-    
-    if (!isValidLatLng(input.lat, input.lng)) {
-      return { success: false, error: 'Delivery coordinates are required and must be valid coordinates' };
-    }
-
-    let restoCoords: { lat: number; lng: number };
-    try {
-      restoCoords = getRestoCoordinates();
-    } catch {
-      return { success: false, error: 'Restaurant location not configured. Contact support.' };
-    }
-    const legKey = `leg:${restoCoords.lat.toFixed(4)},${restoCoords.lng.toFixed(4)}:${input.lat.toFixed(4)},${input.lng.toFixed(4)}`;
-    const routeData = await fetchLegRouteCached(legKey, () =>
-      getGoogleMapsRouteData(restoCoords.lat, restoCoords.lng, input.lat, input.lng)
-    );
-    if (!routeData) {
-      logger.warn('[createOrder] FAILURE: Could not calculate delivery route. Google Maps unavailable.');
-      return { success: false, error: 'Unable to calculate delivery route. Please try again.' };
-    }
-    distanceKm = routeData.distanceKm;
-    durationSeconds = routeData.durationSeconds;
-    deliveryFee = calculateDeliveryFee(distanceKm);
-
-    // Enforce max delivery radius
-    if (appSettings?.max_delivery_radius && distanceKm > appSettings.max_delivery_radius) {
-      logger.warn(`[createOrder] FAILURE: Distance ${distanceKm}km exceeds max radius ${appSettings.max_delivery_radius}km`);
-      return { success: false, error: 'Delivery address is outside our service area.' };
-    }
-
-    // Apply offers using shared logic
-    const offerResult = applyOffers(serverTotal, deliveryFee, validOffers);
-    const discountAmount = offerResult.discountAmount;
-    deliveryFee = offerResult.finalDeliveryFee;
-    serverTotal = offerResult.finalTotal;
 
     // F18: normalizeOrderItems validates + prices every line against the DB
     // priceMap (same rows that feed order_items and the SQL total guard).
@@ -277,8 +351,8 @@ export async function createOrder(input: OrderInput) {
     // client-tampered price. Names come from the same DB read (menu_items.name
     // was selected and all requested ids verified present above), never from
     // input.items — client-supplied names were the last spoofable field.
-    const normalized = normalizeOrderItems('00000000-0000-0000-0000-000000000000', input.items, priceMap);
-    const nameMap = new Map(menuItems.map(m => [m.id, m.name]));
+    const normalized = normalizeOrderItems('00000000-0000-0000-0000-000000000000', input.items, pricing.priceMap);
+    const nameMap = pricing.nameMap;
     const normalizedItems = normalized.map((row, index) => ({
       id: input.items[index].id,
       name: nameMap.get(input.items[index].id) ?? '',
@@ -292,17 +366,17 @@ export async function createOrder(input: OrderInput) {
       customer_phone: input.customer_phone,
       delivery_address: sanitizedAddress,
       items: normalizedItems,
-      total_amount: serverTotal,
+      total_amount: pricing.serverTotal,
       payment_method: input.payment_method || 'online',
       payment_status: 'pending',
       order_status: input.payment_method === 'cod' ? 'confirmed' : 'created',
       lat: input.lat,
       lng: input.lng,
-      distance_km: distanceKm,
-      duration_seconds: durationSeconds,
-      discount_amount: discountAmount,
-      delivery_fee: deliveryFee,
-      applied_offers: offerResult.appliedOffers.length > 0 ? offerResult.appliedOffers : null,
+      distance_km: pricing.distanceKm,
+      duration_seconds: pricing.durationSeconds,
+      discount_amount: pricing.discountAmount,
+      delivery_fee: pricing.deliveryFee,
+      applied_offers: pricing.appliedOffers.length > 0 ? pricing.appliedOffers : null,
       idempotency_key: input.idempotency_key?.trim() || null,
       restaurant_id: restaurantId,
     };
@@ -352,7 +426,7 @@ export async function createOrder(input: OrderInput) {
       data: {
         id: orderId,
         customer_name: input.customer_name,
-        total_amount: Number(serverTotal)
+        total_amount: Number(pricing.serverTotal)
       } 
     };
   } catch (err) {
