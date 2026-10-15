@@ -73,7 +73,8 @@ async function main() {
   'supabase/migrations/20261012010000_add_rider_location_updated_at.sql',
   'supabase/migrations/20261012020000_rider_location_updated_at_db_clock.sql',
   'supabase/migrations/20261014000000_push_subscriptions.sql',
-  'supabase/migrations/20261015000000_cod_revenue_on_deliver.sql'
+  'supabase/migrations/20261015000000_cod_revenue_on_deliver.sql',
+  'supabase/migrations/20261015120000_tracking_pipeline.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

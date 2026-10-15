@@ -210,10 +210,9 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
       expect(data?.length ?? 0).toBe(0);
     });
 
-    it('should hide rider_settlements, rider_locations, batches from anon', async () => {
+    it('should hide rider_settlements and batches from anon', async () => {
       const checks: Array<[string, string, string]> = [
         ['rider_settlements', 'rider_id', riderId],
-        ['rider_locations', 'rider_id', riderId],
         ['batches', 'id', batchId],
       ];
       for (const [table, col, val] of checks) {
@@ -223,6 +222,22 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
         expect(error !== null || (data?.length ?? 0) === 0, `${table}: ${error?.message}`).toBe(true);
         expect(data?.length ?? 0, table).toBe(0);
       }
+    });
+
+    it('should let anon read rider_locations dot history (Layer 4 realtime window)', async () => {
+      const oracle = await admin
+        .from('rider_locations')
+        .select('id, lat, lng')
+        .eq('rider_id', riderId);
+      expect(oracle.error).toBeNull();
+      expect(oracle.data?.length ?? 0).toBeGreaterThan(0);
+
+      const { data, error } = await anon
+        .from('rider_locations')
+        .select('id, lat, lng')
+        .eq('rider_id', riderId);
+      expect(error).toBeNull();
+      expect(data?.length ?? 0).toBeGreaterThan(0);
     });
 
     it('should return zero rows for order_items, customers, payments, delivery_assignments', async () => {

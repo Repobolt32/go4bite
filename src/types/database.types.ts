@@ -515,6 +515,8 @@ export type Database = {
           rider_id: string | null
           rider_phone: string | null
           rider_started_at: string | null
+          route_fetched_at: string | null
+          route_polyline: string | null
           total_amount: number
           tracking_url: string | null
           updated_at: string | null
@@ -567,6 +569,8 @@ export type Database = {
           rider_id?: string | null
           rider_phone?: string | null
           rider_started_at?: string | null
+          route_fetched_at?: string | null
+          route_polyline?: string | null
           total_amount: number
           tracking_url?: string | null
           updated_at?: string | null
@@ -619,6 +623,8 @@ export type Database = {
           rider_id?: string | null
           rider_phone?: string | null
           rider_started_at?: string | null
+          route_fetched_at?: string | null
+          route_polyline?: string | null
           total_amount?: number
           tracking_url?: string | null
           updated_at?: string | null
@@ -1148,6 +1154,15 @@ export type Database = {
       }
       auto_reject_expired_orders: { Args: never; Returns: undefined }
       db_now: { Args: Record<PropertyKey, never>; Returns: string }
+      record_rider_location: {
+        Args: {
+          p_lat: number
+          p_lng: number
+          p_order_stamps?: Json
+          p_rider_id: string
+        }
+        Returns: undefined
+      }
       deliver_order: {
         Args: {
           p_order_id: string
