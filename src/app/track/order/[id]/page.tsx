@@ -178,6 +178,7 @@ export default function SingleOrderPage() {
             initialRiderPhone={order.rider_phone}
             initialRapidoBookedAt={order.rapido_booked_at}
             etaMinutesProp={etaMinutes}
+            riderIdProp={riderLocation && riderLocation.success ? riderLocation.riderId : null}
             orderLat={order.lat}
             orderLng={order.lng}
             initialCancelledBy={order.cancelled_by}

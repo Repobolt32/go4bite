@@ -47,6 +47,7 @@ export default function OrderTracker({
   initialRiderPhone,
   initialRapidoBookedAt,
   etaMinutesProp = null,
+  riderIdProp = null,
   orderLat,
   orderLng,
   initialCancelledBy = null,
@@ -65,6 +66,7 @@ export default function OrderTracker({
   initialRiderPhone?: string | null;
   initialRapidoBookedAt?: string | null;
   etaMinutesProp?: number | null;
+  riderIdProp?: string | null;
   orderLat?: number | null;
   orderLng?: number | null;
   initialCancelledBy?: string | null;
@@ -171,29 +173,13 @@ export default function OrderTracker({
     return () => clearInterval(tick);
   }, []);
 
-  const acceptFix = (loc: { lat: number; lng: number }) => {
+  const acceptFix = useCallback((loc: { lat: number; lng: number }) => {
     const key = `${loc.lat},${loc.lng}`;
     if (prevCoordsRef.current === key) return;
     prevCoordsRef.current = key;
     setRiderLocation(loc);
     setLocationTimedOut(false);
-  };
-
-  // BUG-053: the badge must reflect a real connection, not a hardcoded true.
-  // BUG-021: subscribing to `orders` (or any RLS-blocked table / view) yields a
-  // dead channel — order updates arrive via the 5s poll in the parent page.
-  // A bare realtime channel is used purely as an infrastructure liveness probe.
-  useEffect(() => {
-    const channel = supabase
-      .channel(`order-tracker-conn-${orderId}`)
-      .subscribe((status: string) => {
-        if (status === 'SUBSCRIBED') setRealtimeConnected(true);
-        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setRealtimeConnected(false);
-      });
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [orderId]);
+  }, []);
 
   const updateFixTs = useCallback((rawTs: string | null | undefined) => {
     if (!rawTs) return;
@@ -203,6 +189,42 @@ export default function OrderTracker({
     }
   }, []);
 
+  // Layer 4: live rider dots. rider_locations has a deliberate read-only anon
+  // window (20261015120000_tracking_pipeline.sql), so this subscription works
+  // for the customer. The 10 s poll in the parent page remains as a backstop.
+  useEffect(() => {
+    const handleStatus = (status: string) => {
+      if (status === 'SUBSCRIBED') setRealtimeConnected(true);
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        setRealtimeConnected(false);
+      }
+    };
+
+    const channel = supabase.channel(`order-tracker-conn-${orderId}`);
+    if (riderIdProp) {
+      channel.on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'rider_locations',
+          filter: `rider_id=eq.${riderIdProp}`,
+        },
+        (payload) => {
+          const row = payload.new as { lat?: unknown; lng?: unknown; created_at?: unknown };
+          if (typeof row.lat !== 'number' || typeof row.lng !== 'number') return;
+          acceptFix({ lat: row.lat, lng: row.lng });
+          if (typeof row.created_at === 'string') updateFixTs(row.created_at);
+        },
+      );
+    }
+    channel.subscribe(handleStatus);
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [orderId, riderIdProp, acceptFix, updateFixTs]);
+
   // IB5: Sync rider location and fix timestamp from props when parent drives the poll
   useEffect(() => {
     if (riderLocationProp !== undefined) {
@@ -211,7 +233,7 @@ export default function OrderTracker({
       }
       updateFixTs(locationTsProp);
     }
-  }, [riderLocationProp, locationTsProp, updateFixTs]);
+  }, [riderLocationProp, locationTsProp, updateFixTs, acceptFix]);
 
   useEffect(() => {
     // Rapido deliveries have no in-app rider: never poll, never arm the 30s
@@ -262,7 +284,7 @@ export default function OrderTracker({
       if (pollInterval) clearInterval(pollInterval);
       if (locationTimeout) clearTimeout(locationTimeout);
     };
-  }, [orderId, status, rapidoBookedAt, disableInternalPolling, updateFixTs]);
+  }, [orderId, status, rapidoBookedAt, disableInternalPolling, updateFixTs, acceptFix]);
 
   const currentStepIndex = steps.findIndex((s) => s.id === status);
 

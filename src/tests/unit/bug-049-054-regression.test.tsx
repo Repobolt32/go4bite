@@ -144,7 +144,7 @@ describe('BUG-050 trailingTimerRef leak', () => {
     // polling), so no trailing timer can be orphaned on unmount.
     const src = readFileSync(join(process.cwd(), 'src/components/OrderTracker.tsx'), 'utf8');
     expect(src).not.toMatch(/trailingTimerRef/);
-    expect(src).not.toMatch(/postgres_changes/);
+    expect(src).not.toMatch(/table: '(orders|orders_tracking|orders_broadcast|riders|riders_tracking)'/);
 
     const setSpy = vi.spyOn(global, 'setTimeout');
     const clearSpy = vi.spyOn(global, 'clearTimeout');
