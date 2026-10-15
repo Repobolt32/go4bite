@@ -3,7 +3,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Maximize2, Minimize2, Bike } from 'lucide-react';
-import { calculateETA } from '@/lib/distance';
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
 import LiveRiderMap from '@/components/LiveRiderMap';
 import { restaurant } from '../../config/restaurant';
@@ -47,8 +46,7 @@ export default function OrderTracker({
   initialStatus,
   initialRiderPhone,
   initialRapidoBookedAt,
-  durationSeconds,
-  riderStartedAt,
+  etaMinutesProp = null,
   orderLat,
   orderLng,
   initialCancelledBy = null,
@@ -66,8 +64,7 @@ export default function OrderTracker({
   initialStatus: string;
   initialRiderPhone?: string | null;
   initialRapidoBookedAt?: string | null;
-  durationSeconds?: number | null;
-  riderStartedAt?: string | null;
+  etaMinutesProp?: number | null;
   orderLat?: number | null;
   orderLng?: number | null;
   initialCancelledBy?: string | null;
@@ -87,7 +84,6 @@ export default function OrderTracker({
   const [cancelledBy, setCancelledBy] = useState<string | null>(initialCancelledBy);
   const [cancelReason, setCancelReason] = useState<string | null>(initialCancelReason);
   const [customerHelpMessage, setCustomerHelpMessage] = useState<string | null>(initialCustomerHelpMessage);
-  const [etaMins, setEtaMins] = useState<number | null>(null);
   const [isMapMaximized, setIsMapMaximized] = useState(false);
 
   // Clock skew correction: compute offset between server time and client time.
@@ -162,23 +158,6 @@ export default function OrderTracker({
     if (currentIdx > index) return 'completed';
     return 'pending';
   };
-
-  // ETA calculation using durationSeconds prop
-  useEffect(() => {
-    if (!rapidoBookedAt && durationSeconds != null && status === 'out_for_delivery' && riderStartedAt) {
-      const totalEta = calculateETA(durationSeconds, 0); // 0 prep time since food is already cooked!
-      const startTime = new Date(riderStartedAt).getTime();
-      const remaining = Math.max(0, totalEta - Math.floor((getServerTime() - startTime) / 60000));
-      setEtaMins(remaining);
-
-      const timer = setInterval(() => {
-        const elapsed = Math.floor((getServerTime() - startTime) / 60000);
-        setEtaMins(Math.max(0, totalEta - elapsed));
-      }, 60000);
-
-      return () => clearInterval(timer);
-    }
-  }, [durationSeconds, status, riderStartedAt, getServerTime, rapidoBookedAt]);
 
   const [riderLocation, setRiderLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationTimedOut, setLocationTimedOut] = useState(false);
@@ -414,7 +393,7 @@ export default function OrderTracker({
       ) : (
         <div className="relative">
           {/* ETA Display Box */}
-          {status === 'out_for_delivery' && etaMins !== null && !isRapidoDelivery && (
+          {status === 'out_for_delivery' && etaMinutesProp != null && !isRapidoDelivery && (
             <motion.div
               initial={{ opacity: 0, y: -20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -429,9 +408,9 @@ export default function OrderTracker({
                   <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">Estimated Arrival</h4>
                   <div className="flex items-baseline gap-2">
                     <span className="text-4xl font-black text-slate-800 tracking-tighter">
-                      {etaMins > 0 ? etaMins : 'Soon'}
+                      {etaMinutesProp > 0 ? etaMinutesProp : 'Soon'}
                     </span>
-                    {etaMins > 0 && <span className="text-sm font-bold text-slate-500 uppercase">Mins</span>}
+                    {etaMinutesProp > 0 && <span className="text-sm font-bold text-slate-500 uppercase">Mins</span>}
                   </div>
                 </div>
               </div>

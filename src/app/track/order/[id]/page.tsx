@@ -18,6 +18,7 @@ export default function SingleOrderPage() {
   const [loadError, setLoadError] = useState(false);
   const [serverNow, setServerNow] = useState<string | null>(null);
   const [riderLocation, setRiderLocation] = useState<RiderLocationResult | null>(null);
+  const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
 
   // BUG-03 fix: Use ref to avoid stale closure in polling callback.
   // This lets the interval always compare against the latest status without
@@ -36,6 +37,7 @@ export default function SingleOrderPage() {
         setOrder(result.order);
         setServerNow(result.serverNow);
         setRiderLocation(result.riderLocation);
+        setEtaMinutes(result.order.eta_minutes ?? null);
         setLoadError(false);
         setLoading(false);
         return 'ok';
@@ -88,6 +90,7 @@ export default function SingleOrderPage() {
       if (result.success) {
         setServerNow(result.serverNow);
         setRiderLocation(result.riderLocation);
+        setEtaMinutes(result.order.eta_minutes ?? null);
         if (result.order.order_status !== orderStatusRef.current) {
           setOrder(result.order);
         }
@@ -174,8 +177,7 @@ export default function SingleOrderPage() {
             initialStatus={order.order_status || 'created'}
             initialRiderPhone={order.rider_phone}
             initialRapidoBookedAt={order.rapido_booked_at}
-            durationSeconds={order.duration_seconds}
-            riderStartedAt={order.rider_started_at}
+            etaMinutesProp={etaMinutes}
             orderLat={order.lat}
             orderLng={order.lng}
             initialCancelledBy={order.cancelled_by}
