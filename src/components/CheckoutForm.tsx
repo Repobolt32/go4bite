@@ -555,8 +555,8 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     items: items,
     total_amount: totalPrice + deliveryFee,
     payment_method: paymentMethod,
-    lat: formData.lat,
-    lng: formData.lng,
+    lat: formData.lat!,
+    lng: formData.lng!,
   });
 
   const finishCOD = (orderId: string) => {
@@ -732,7 +732,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
 
       // A4b: consent BEFORE creation — quote the server total with no DB write.
       const quote = await quoteOrder(buildOrderPayload('cod'));
-      if (!quote.success || !quote.data) {
+      if (!quote.success) {
         throw new Error(quote.error || 'Failed to confirm order total');
       }
       const quotedTotal = Number(quote.data.total_amount);
@@ -810,7 +810,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       } else {
         // A4b: consent BEFORE creation — quote the server total with no DB write.
         const quote = await quoteOrder(buildOrderPayload('online'));
-        if (!quote.success || !quote.data) {
+        if (!quote.success) {
           throw new Error(quote.error || 'Failed to confirm order total');
         }
         const quotedTotal = Number(quote.data.total_amount);
