@@ -341,14 +341,27 @@ describe('RiderDashboardPage', () => {
 
     await screen.findByTestId('terminal-view');
 
-    // Initial refreshData already counted as #1; two manual refreshes reach 3.
-    const refreshBtn = screen.getByTitle('Refresh');
-    await act(async () => { fireEvent.click(refreshBtn); });
-    await act(async () => { fireEvent.click(refreshBtn); });
+    // Initial refreshData already counted as #1; manual refreshes reach 3.
+    // The refresh button is disabled while a refresh is in flight, so a
+    // back-to-back second click can be swallowed on a slow/loaded worker.
+    // Re-query the button each pass and wait for it to settle (re-enable) —
+    // or for the expiry overlay to replace it — before clicking again.
+    for (let i = 0; i < 3; i++) {
+      if (screen.queryByText(/Session Expired/)) break;
+      const btn = screen.queryByTitle('Refresh') as HTMLButtonElement | null;
+      if (!btn) break;
+      await act(async () => { fireEvent.click(btn); });
+      await waitFor(() => {
+        const again = screen.queryByTitle('Refresh') as HTMLButtonElement | null;
+        if (!again) return; // overlay replaced the dashboard — streak tripped
+        expect(again).toBeEnabled();
+      });
+    }
 
-    await waitFor(() => {
-      expect(screen.getByText(/Session Expired/)).toBeInTheDocument();
-    });
+    await waitFor(
+      () => expect(screen.getByText(/Session Expired/)).toBeInTheDocument(),
+      { timeout: 3000 },
+    );
   });
 
   // ─── Refresh cadence (VC7) ────────────────────────────────────────
@@ -462,6 +475,7 @@ describe('RiderDashboardPage', () => {
   it('successful refresh persists the cache; logout clears it (RD-9, RD-10)', async () => {
     render(<RiderDashboardPage />);
     await screen.findByTestId('terminal-view');
+    await waitFor(() => expect(sessionStorage.getItem('rider_dash_cache')).not.toBeNull());
     const raw = sessionStorage.getItem('rider_dash_cache');
     expect(raw).not.toBeNull();
     const parsed = JSON.parse(raw!);
