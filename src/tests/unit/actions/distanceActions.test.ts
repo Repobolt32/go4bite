@@ -15,7 +15,7 @@ vi.mock('@/lib/rateLimit', () => ({
 
 vi.stubGlobal('fetch', vi.fn());
 
-import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from '@/app/actions/distanceActions';
+import { getGoogleMapsRouteData, getGoogleMapsTripRouteData, fetchRoutePolyline } from '@/app/actions/distanceActions';
 
 describe('distanceActions', () => {
   let originalApiKey: string | undefined;
@@ -385,5 +385,43 @@ describe('A4b — travelMode: DRIVE in every route variant (Essentials SKU)', ()
     expect(mockFetch).toHaveBeenCalledOnce();
     const [, init] = mockFetch.mock.calls[0] as [string, { body: string }];
     expect(JSON.parse(init.body).travelMode).toBe('DRIVE');
+  });
+});
+
+describe('fetchRoutePolyline', () => {
+  it('returns the encoded polyline of the shortest route', async () => {
+    process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          routes: [
+            { distanceMeters: 1200, duration: '300s', polyline: { encodedPolyline: 'encoded_route' } },
+          ],
+        }),
+      }),
+    );
+
+    const result = await fetchRoutePolyline(24.79, 85.01, 24.8, 85.02);
+
+    expect(result).toBe('encoded_route');
+    vi.unstubAllGlobals();
+  });
+
+  it('returns null when the API key is missing', async () => {
+    delete process.env.GOOGLE_MAPS_API_KEY;
+    vi.stubGlobal('fetch', vi.fn());
+
+    await expect(fetchRoutePolyline(24.79, 85.01, 24.8, 85.02)).resolves.toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('returns null when no route is returned', async () => {
+    process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ routes: [] }) }));
+
+    await expect(fetchRoutePolyline(24.79, 85.01, 24.8, 85.02)).resolves.toBeNull();
+    vi.unstubAllGlobals();
   });
 });

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 
 const distanceMocks = vi.hoisted(() => ({
   getGoogleMapsRouteData: vi.fn(),
+  fetchRoutePolyline: vi.fn(),
 }));
 
 const cacheMocks = vi.hoisted(() => ({
@@ -44,6 +45,7 @@ vi.mock('@/lib/supabaseAdmin', () => ({
 
 vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
+  fetchRoutePolyline: distanceMocks.fetchRoutePolyline,
 }));
 
 vi.mock('next/cache', () => ({
@@ -102,6 +104,8 @@ describe('Order Lifecycle State Machine Tests', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    distanceMocks.fetchRoutePolyline.mockReset();
+    distanceMocks.fetchRoutePolyline.mockResolvedValue(null);
 
     // Default admin session is valid
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });

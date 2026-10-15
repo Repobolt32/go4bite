@@ -28,6 +28,7 @@ const distanceMocks = vi.hoisted(() => ({
   getGoogleMapsRouteData: vi.fn(),
   getGoogleMapsTripRouteData: vi.fn(),
   getGoogleMapsRouteMatrixData: vi.fn(),
+  fetchRoutePolyline: vi.fn(),
 }));
 
 const writeMocks = vi.hoisted(() => ({ recordRiderLocation: vi.fn() }));
@@ -84,6 +85,7 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
   getGoogleMapsTripRouteData: distanceMocks.getGoogleMapsTripRouteData,
   getGoogleMapsRouteMatrixData: distanceMocks.getGoogleMapsRouteMatrixData,
+  fetchRoutePolyline: distanceMocks.fetchRoutePolyline,
 }));
 
 vi.mock('@/lib/validation', () => ({
@@ -171,6 +173,8 @@ describe('riderActions', () => {
     distanceMocks.getGoogleMapsTripRouteData.mockReset();
     distanceMocks.getGoogleMapsRouteMatrixData.mockReset();
     distanceMocks.getGoogleMapsRouteMatrixData.mockResolvedValue(null);
+    distanceMocks.fetchRoutePolyline.mockReset();
+    distanceMocks.fetchRoutePolyline.mockResolvedValue(null);
     clearTripRouteCaches();
     clearBatchMatrixCaches();
     revalidateMocks.revalidatePath.mockReset();
@@ -1257,7 +1261,7 @@ describe('riderActions', () => {
       expect(revalidateMocks.revalidatePath).toHaveBeenCalledWith('/admin/orders');
     });
 
-    it('should update rider location when lat/lng provided', async () => {
+    it('should write presence + history through the shared writer when lat/lng are provided', async () => {
       mockRiderExists();
       mocks.mockFrom
         // 1st call: fetch order
@@ -1284,19 +1288,60 @@ describe('riderActions', () => {
               }),
             }),
           }),
+        });
+
+      const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID, 28.6139, 77.209);
+
+      expect(result.success).toBe(true);
+      expect(writeMocks.recordRiderLocation).toHaveBeenCalledWith(VALID_RIDER_ID, 28.6139, 77.209);
+      expect(mocks.mockFrom.mock.calls.map((c) => c[0])).toEqual(['riders', 'orders', 'orders']);
+    });
+
+    it('fetches and stores the road route once at trip start', async () => {
+      process.env.NEXT_PUBLIC_RESTO_LAT = '24.78';
+      process.env.NEXT_PUBLIC_RESTO_LNG = '85.00';
+      distanceMocks.fetchRoutePolyline.mockResolvedValueOnce('ENCODED_ROUTE');
+      validationMocks.getRestoCoordinates.mockReturnValueOnce({ lat: 24.78, lng: 85.0 });
+      mockRiderExists();
+      mocks.mockFrom
+        // 1st call: fetch order
+        .mockReturnValueOnce({
+          select: () => ({
+            eq: () => ({
+              single: () => Promise.resolve({
+                data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true, lat: 24.8, lng: 85.0 },
+                error: null,
+              }),
+            }),
+          }),
         })
-        // 3rd call: update rider location
+        // 2nd call: update order status
+        .mockReturnValueOnce({
+          update: () => ({
+            eq: () => ({
+              eq: () => ({
+                in: () => ({
+                  eq: () => ({
+                    select: () => Promise.resolve({ data: [{ id: VALID_ORDER_ID }], error: null }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        })
+        // 3rd call: update order route_polyline
         .mockReturnValueOnce({
           update: () => ({
             eq: () => Promise.resolve({ error: null }),
           }),
         });
 
-      const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID, 28.6139, 77.209);
+      const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(true);
-      // Verify the 4th mock call was for updating the rider's location (1st is verifyRiderExists)
-      expect(mocks.mockFrom).toHaveBeenNthCalledWith(4, 'riders');
+      expect(distanceMocks.fetchRoutePolyline).toHaveBeenCalledWith(24.78, 85.0, 24.8, 85.0);
+      expect(mocks.mockFrom).toHaveBeenNthCalledWith(4, 'orders');
+      expect(writeMocks.recordRiderLocation).not.toHaveBeenCalled();
     });
 
     it('should return error on DB update failure', async () => {
