@@ -1,0 +1,61 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'x-forwarded-for': '203.0.113.9' }),
+}));
+const rateLimitState = vi.hoisted(() => ({ allow: true }));
+vi.mock('@/lib/rateLimit', () => ({
+  rateLimit: vi.fn(() => ({ allowed: rateLimitState.allow, remaining: 59 })),
+}));
+
+let fetchMock: ReturnType<typeof vi.fn>;
+import { quoteDeliveryFee } from '@/app/actions/distanceActions';
+
+// Real slab math is exercised (no pricing mock):
+// calculateDeliveryFee(5.53) = 15 + ceil(5.53)*7 = 57; 0.01 km -> 30.
+describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
+  beforeEach(() => {
+    rateLimitState.allow = true;
+    process.env.NEXT_PUBLIC_RESTO_LAT = '24.797471691999753';
+    process.env.NEXT_PUBLIC_RESTO_LNG = '85.0100327655486';
+    fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ routes: [{ distanceMeters: 5530, duration: '300s' }] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('returns the server road distance and the slab fee (VC-4 happy path)', async () => {
+    const res = await quoteDeliveryFee(28.7041, 77.1025);
+    expect(res).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 57 } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('near-restaurant pin uses the proximity override (0.01 km -> lowest slab)', async () => {
+    const res = await quoteDeliveryFee(24.79747, 85.01003);
+    expect(res).toEqual({ success: true, data: { distanceKm: 0.01, deliveryFee: 30 } });
+    expect(fetchMock).not.toHaveBeenCalled(); // proximity shortcut, no billable call
+  });
+
+  it('rejects invalid coordinates before any route call', async () => {
+    const res = await quoteDeliveryFee(Number.NaN, 77.2);
+    expect(res).toEqual({ success: false, error: 'Invalid coordinates provided' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports route_unavailable when Google rate-limits instead of throwing', async () => {
+    rateLimitState.allow = false; // getGoogleMapsRouteData returns null
+    const res = await quoteDeliveryFee(28.7041, 77.1025);
+    expect(res).toEqual({ success: false, error: 'route_unavailable' });
+  });
+
+  it('never writes to the database (surface check)', async () => {
+    const res = await quoteDeliveryFee(28.7041, 77.1025);
+    expect(res.success).toBe(true);
+    // distanceActions.ts contains no supabase import — assert the source of truth:
+    const src = await import('node:fs/promises');
+    const code = await src.readFile('src/app/actions/distanceActions.ts', 'utf8');
+    expect(code.includes('supabase')).toBe(false);
+  });
+});

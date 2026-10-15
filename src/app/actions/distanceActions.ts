@@ -173,6 +173,36 @@ export async function fetchRoutePolyline(
 }
 
 /**
+ * Read-only delivery-fee preview for a destination pin: real Google road
+ * distance (rate-limited + leg-cached inside getGoogleMapsRouteData) mapped
+ * through the shared slab function. NO DB access. Used by checkout to show
+ * the exact fee the moment a pin drops and to persist distanceKm on saved
+ * addresses (0 further calls when the address is re-selected).
+ */
+export async function quoteDeliveryFee(
+  lat: number,
+  lng: number
+): Promise<{ success: true; data: { distanceKm: number; deliveryFee: number } } | { success: false; error: string }> {
+  const { getRestoCoordinates } = await import('@/lib/validation');
+  const { calculateDeliveryFee } = await import('@/lib/pricing');
+  if (!isValidLatLng(lat, lng)) {
+    return { success: false, error: 'Invalid coordinates provided' };
+  }
+  let origin: { lat: number; lng: number };
+  try {
+    origin = getRestoCoordinates();
+  } catch (err) {
+    logger.error('[quoteDeliveryFee] restaurant coordinates missing:', err);
+    return { success: false, error: 'Restaurant location not configured' };
+  }
+  const route = await getGoogleMapsRouteData(origin.lat, origin.lng, lat, lng);
+  if (!route) {
+    return { success: false, error: 'route_unavailable' };
+  }
+  return { success: true, data: { distanceKm: route.distanceKm, deliveryFee: calculateDeliveryFee(route.distanceKm) } };
+}
+
+/**
  * Multi-stop trip route: origin → stop → destination (single waypoint).
  * Returns total distance/duration plus per-leg breakdown.
  * Returns null on ANY API failure — callers MUST treat null as "block combine".
