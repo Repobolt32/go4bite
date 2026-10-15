@@ -16,6 +16,9 @@ import { estimateRoadRoute } from '@/lib/batch';
 import { getRestoCoordinates } from '@/lib/validation';
 import { restaurant } from '../../config/restaurant';
 import { logger } from '@/lib/logger';
+import { readAddressBook, upsertAddress, removeAddress, findAddressByCoords, type SavedAddress } from '@/lib/addressBook';
+import { quoteDeliveryFee } from '@/app/actions/distanceActions';
+import AddressPicker from '@/components/AddressPicker';
 // BUG-055 fix: store google.maps.MapsEventListener handle and call google.maps.event.removeListener(handle) or clearInstanceListeners on cleanup
 
 const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
@@ -179,6 +182,11 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   });
   const [locationStatus, setLocationStatus] = useState<LocationStatus>({ type: 'info', message: '' });
   const [deliveryFee, setDeliveryFee] = useState<number>(0);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const [saveLabel, setSaveLabel] = useState('');
+  const [savingAddress, setSavingAddress] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [showMap, setShowMap] = useState(false);
   // Map preview center shown for a MANUAL pin drop when no verified coords
   // exist (e.g. geolocation denied). Never treated as a delivery location:
@@ -248,6 +256,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     fetchOffers();
     if (typeof window !== 'undefined') {
       try {
+        setSavedAddresses(readAddressBook());
         const cached = readCustomerCache();
         if (cached) {
           setFormData(prev => ({
@@ -277,20 +286,28 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
             // Saved location was confirmed by the customer when it was cached
             // — hydrating it does not require a fresh pin drag.
             setLocationConfirmed(true);
-            // A4c: returning customers get a fee preview from their cached pin
-            // ("Will be calculated at checkout" was the only signal otherwise).
-            // No local radius check: the server enforces serviceability in
-            // quoteOrder/createOrder, and this is a preview only.
-            try {
-              const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
-              const est = estimateRoadRoute(
-                { lat: restoLat, lng: restoLng },
-                { lat: cached.lat, lng: cached.lng }
-              );
-              setDeliveryFee(calculateDeliveryFee(est.distanceKm));
-            } catch (err) {
-              console.error('[CheckoutForm] failed to estimate fee from cached location:', err);
-              setDeliveryFee(0);
+            // A4c-v2: prefer a SAVED address for the hydrated pin — its stored distanceKm
+            // is the server-computed road distance, so displayed fee === order fee and
+            // the price-changed popup never fires. Estimate only when nothing matches.
+            const matched = (cached.lat !== null && cached.lng !== null)
+              ? findAddressByCoords(cached.lat, cached.lng)
+              : null;
+            if (matched) {
+              setSelectedAddressId(matched.id);
+              setFormData(prev => ({ ...prev, address: matched.address, lat: matched.lat, lng: matched.lng }));
+              setDeliveryFee(calculateDeliveryFee(matched.distanceKm));
+            } else if (cached.lat !== null && cached.lng !== null) {
+              try {
+                const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+                const est = estimateRoadRoute(
+                  { lat: restoLat, lng: restoLng },
+                  { lat: cached.lat, lng: cached.lng }
+                );
+                setDeliveryFee(calculateDeliveryFee(est.distanceKm));
+              } catch (err) {
+                console.error('[CheckoutForm] failed to estimate fee from cached location:', err);
+                setDeliveryFee(0);
+              }
             }
           }
         }
@@ -563,6 +580,52 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     saveCustomerCache(formData);
     clearCart();
     router.push(`/checkout/success?order_id=${orderId}`);
+  };
+
+  const handleSelectAddress = (entry: SavedAddress) => {
+    setSelectedAddressId(entry.id);
+    setFormData(prev => ({ ...prev, address: entry.address, lat: entry.lat, lng: entry.lng }));
+    setDeliveryFee(calculateDeliveryFee(entry.distanceKm));
+    setLocationConfirmed(true);
+    setShowMap(true);
+    setLocationStatus({ type: 'info', message: 'Saved address selected — fee is exact' });
+    setSaveLabel('');
+    setSaveError(null);
+  };
+
+  const handleRemoveAddress = (id: string) => {
+    setSavedAddresses(removeAddress(id));
+    setSelectedAddressId(prev => (prev === id ? null : prev));
+  };
+
+  const handleSaveAddress = async () => {
+    if (!locationConfirmed || !formData.lat || !formData.lng || !saveLabel.trim() || savingAddress) return;
+    setSavingAddress(true);
+    setSaveError(null);
+    let distanceKm: number;
+    try {
+      const res = await quoteDeliveryFee(formData.lat, formData.lng);
+      if (res.success) distanceKm = res.data.distanceKm;
+      else throw new Error(res.error);
+    } catch {
+      try {
+        const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+        distanceKm = estimateRoadRoute({ lat: restoLat, lng: restoLng }, { lat: formData.lat!, lng: formData.lng! }).distanceKm;
+      } catch (err) {
+        console.error('[CheckoutForm] save-address estimate fallback failed:', err);
+        setSaveError('Could not reach pricing — try again.');
+        setSavingAddress(false);
+        return;
+      }
+    }
+    const entry = upsertAddress({ label: saveLabel.trim(), address: formData.address.trim(), lat: formData.lat!, lng: formData.lng!, distanceKm });
+    if (!entry) { setSaveError('Could not save this address.'); setSavingAddress(false); return; }
+    setSavedAddresses(prev => [...prev.filter(a => a.id !== entry.id), entry].slice(-5));
+    setSelectedAddressId(entry.id);
+    setDeliveryFee(calculateDeliveryFee(entry.distanceKm));
+    setSaveLabel('');
+    setSavingAddress(false);
+    setLocationStatus({ type: 'success', message: 'Address saved — future checkouts show the exact fee instantly' });
   };
 
   const handlePriceDismiss = () => {
@@ -998,6 +1061,18 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
               )}
             </div>
           )}
+          <AddressPicker
+            addresses={savedAddresses}
+            selectedId={selectedAddressId}
+            onSelect={handleSelectAddress}
+            onRemove={handleRemoveAddress}
+            canSave={locationConfirmed && Boolean(formData.lat && formData.lng)}
+            saving={savingAddress}
+            saveError={saveError}
+            label={saveLabel}
+            onLabelChange={setSaveLabel}
+            onSave={handleSaveAddress}
+          />
         </div>
 
       </section>
