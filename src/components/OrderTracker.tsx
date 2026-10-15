@@ -48,6 +48,7 @@ export default function OrderTracker({
   initialRapidoBookedAt,
   etaMinutesProp = null,
   riderIdProp = null,
+  routePolyline = null,
   orderLat,
   orderLng,
   initialCancelledBy = null,
@@ -67,6 +68,7 @@ export default function OrderTracker({
   initialRapidoBookedAt?: string | null;
   etaMinutesProp?: number | null;
   riderIdProp?: string | null;
+  routePolyline?: string | null;
   orderLat?: number | null;
   orderLng?: number | null;
   initialCancelledBy?: string | null;
@@ -504,6 +506,7 @@ export default function OrderTracker({
                     riderLng={riderLocation.lng}
                     orderLat={orderLat}
                     orderLng={orderLng}
+                    routePolyline={routePolyline}
                   />
                 ) : locationTimedOut ? (
                   // BUG-04 fix: After 30s with no location, show informative message instead of eternal loading
