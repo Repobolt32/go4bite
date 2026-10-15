@@ -1006,12 +1006,28 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
 
       {/* Delivery Address */}
       <section className="bg-white p-4 sm:p-6 rounded-bento border-2 border-slate-100 shadow-md">
-        <h2 className="text-xl font-bold mb-6 flex items-center gap-2">
+        <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
           <MapPin className="text-primary" size={20} />
           Delivery Address
         </h2>
 
-        <div>
+        {/* Zomato/Swiggy-style Saved Address Cards at top */}
+        <AddressPicker
+          view="cards-only"
+          addresses={savedAddresses}
+          selectedId={selectedAddressId}
+          onSelect={handleSelectAddress}
+          onRemove={handleRemoveAddress}
+          canSave={false}
+          saving={false}
+          saveError={null}
+          label=""
+          onLabelChange={() => {}}
+          onSave={() => {}}
+          deliveryFeeCalculator={calculateDeliveryFee}
+        />
+
+        <div className={savedAddresses.length > 0 ? "mt-5" : ""}>
           <label htmlFor="delivery-address" className="sr-only">Complete Delivery Address</label>
           <textarea
             id="delivery-address"
@@ -1069,18 +1085,21 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
               )}
             </div>
           )}
-          <AddressPicker
-            addresses={savedAddresses}
-            selectedId={selectedAddressId}
-            onSelect={handleSelectAddress}
-            onRemove={handleRemoveAddress}
-            canSave={locationConfirmed && Boolean(formData.lat && formData.lng)}
-            saving={savingAddress}
-            saveError={saveError}
-            label={saveLabel}
-            onLabelChange={setSaveLabel}
-            onSave={handleSaveAddress}
-          />
+          <div className="mt-4">
+            <AddressPicker
+              view="save-only"
+              addresses={[]}
+              selectedId={null}
+              onSelect={() => {}}
+              onRemove={() => {}}
+              canSave={locationConfirmed && Boolean(formData.lat && formData.lng)}
+              saving={savingAddress}
+              saveError={saveError}
+              label={saveLabel}
+              onLabelChange={setSaveLabel}
+              onSave={handleSaveAddress}
+            />
+          </div>
         </div>
 
       </section>
