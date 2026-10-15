@@ -61,6 +61,7 @@ vi.mock('@/app/actions/settingsActions', () => ({
 }));
 
 vi.mock('@/app/actions/distanceActions', () => ({
+  quoteDeliveryFee: vi.fn().mockResolvedValue({ success: false, error: 'route_unavailable' }),
   getGoogleMapsRouteData: vi.fn().mockResolvedValue({ distanceKm: 2.5, durationSeconds: 300 }),
 }));
 

@@ -323,6 +323,20 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     onOffersApplied?.(offerResult);
   }, [offerResult, onOffersApplied]);
 
+  const resolveLocationFee = useCallback(async (lat: number, lng: number): Promise<number | null> => {
+    // 1st choice: real Google road distance through the shared rate-limited leg
+    // cache (120 s TTL). Fallback: previous local estimate so the flow never
+    // hard-fails when Google is rate-limited/offline.
+    try {
+      const res = await quoteDeliveryFee(lat, lng);
+      if (res.success) return res.data.distanceKm;
+    } catch (err) {
+      console.error('[CheckoutForm] server quote failed, falling back to estimate:', err);
+    }
+    const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+    return estimateRoadRoute({ lat: restoLat, lng: restoLng }, { lat, lng }).distanceKm;
+  }, []);
+
   useEffect(() => {
     if (!showMap || !mapRef.current) return;
 
@@ -384,16 +398,10 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
 
           try {
             const { getAppSettings } = await import('@/app/actions/settingsActions');
-
             const settingsRes = await getAppSettings();
             const settings = settingsRes.data;
-
-            const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
-            const est = estimateRoadRoute(
-              { lat: restoLat, lng: restoLng },
-              { lat: newLat, lng: newLng }
-            );
-            const distance = est.distanceKm;
+            const distance = await resolveLocationFee(newLat, newLng);
+            if (distance === null) throw new Error('No distance source');
             const maxRadius = settings?.max_delivery_radius || 10;
 
             if (distance > maxRadius) {
@@ -443,7 +451,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         mapInstanceRef.current = null;
       }
     };
-  }, [showMap, formData.lat, formData.lng, mapPreview, isMapScriptLoaded]);
+  }, [showMap, formData.lat, formData.lng, mapPreview, isMapScriptLoaded, resolveLocationFee]);
 
 
   const detectLocation = async () => {
@@ -475,15 +483,15 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
                   return;
                 }
 
-                // 2. Check Radius via road estimate
-                const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
-                const est = estimateRoadRoute(
-                  { lat: restoLat, lng: restoLng },
-                  { lat: userLat, lng: userLng }
-                );
-                const distance = est.distanceKm;
+                // 2. Radius via REAL road distance (server quote, estimate fallback)
+                const distance = await resolveLocationFee(userLat, userLng);
+                if (distance === null) {
+                  setFormData(prev => ({ ...prev, lat: null, lng: null }));
+                  setDeliveryFee(0);
+                  setIsLocating(false);
+                  return;
+                }
                 const maxRadius = settings?.max_delivery_radius || 10;
-
                 if (distance > maxRadius) {
                   setLocationStatus({ type: 'error', message: `Sorry, we don't deliver in this area. (Distance: ${distance.toFixed(1)}km, Max: ${maxRadius}km)` });
                   setFormData(prev => ({ ...prev, lat: null, lng: null }));
