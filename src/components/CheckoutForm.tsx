@@ -628,7 +628,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     }
     const entry = upsertAddress({ label: saveLabel.trim(), address: formData.address.trim(), lat: formData.lat!, lng: formData.lng!, distanceKm });
     if (!entry) { setSaveError('Could not save this address.'); setSavingAddress(false); return; }
-    setSavedAddresses(prev => [...prev.filter(a => a.id !== entry.id), entry].slice(-5));
+    setSavedAddresses(readAddressBook());
     setSelectedAddressId(entry.id);
     setDeliveryFee(calculateDeliveryFee(entry.distanceKm));
     setSaveLabel('');

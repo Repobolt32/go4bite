@@ -121,6 +121,24 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     expect(screen.getByTestId('address-radio-' + findAddressByCoords(28.5355, 77.391)!.id)).toBeTruthy();
   });
 
+  it('crossing or removing one address card removes only that card and keeps the other (no 2-for-1 delete bug)', async () => {
+    seedBook(); // loads a1 (Home) and a2 (Office)
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+    expect(screen.getByTestId('address-radio-a1')).toBeInTheDocument();
+    expect(screen.getByTestId('address-radio-a2')).toBeInTheDocument();
+
+    // Remove only a1
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('address-remove-a1'));
+    });
+
+    // a1 is removed, a2 remains!
+    expect(screen.queryByTestId('address-radio-a1')).toBeNull();
+    expect(screen.getByTestId('address-radio-a2')).toBeInTheDocument();
+    view!.unmount();
+  });
+
   it('cap constant is 5 (lib contract referenced by the save flow)', () => {
     expect(ADDRESS_BOOK_CAP).toBe(5);
   });
