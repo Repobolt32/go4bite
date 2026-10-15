@@ -160,13 +160,17 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
     await expect(trackerPage.getByTestId('live-rider-map')).toBeVisible({ timeout: 45_000 });
 
     const move = async (dLat: number, dLng: number) => {
-      await supabase
-        .from('riders')
-        .update({
-          current_location: { lat: RESTO_LAT + dLat, lng: RESTO_LNG + dLng },
-          location_updated_at: new Date().toISOString(),
-        })
-        .eq('id', riderId);
+      const res = await fetch(`${TARGET}/api/rider/location`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${riderToken}`,
+        },
+        body: JSON.stringify({ lat: RESTO_LAT + dLat, lng: RESTO_LNG + dLng }),
+      });
+      if (!res.ok) {
+        throw new Error(`rider-trip-sim: location POST failed with ${res.status}`);
+      }
     };
     await move(0.012, 0.012);
     await trackerPage.waitForTimeout(12_000);

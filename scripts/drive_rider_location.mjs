@@ -90,6 +90,6 @@ for (let i = 0; i <= steps; i++) {
   if (res.ok) ok++;
   else fail++;
   console.log(`${new Date().toISOString()} step ${i}: {${lat.toFixed(5)}, ${lng.toFixed(5)}} -> ${res.status}`);
-  if (i < steps) await new Promise((s) => setTimeout(s, 5000));
+  if (i < steps) await new Promise((s) => setTimeout(s, 10000));
 }
 console.log(`DONE ok=${ok} fail=${fail}`);
