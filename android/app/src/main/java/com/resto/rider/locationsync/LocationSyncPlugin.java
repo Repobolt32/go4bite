@@ -49,11 +49,16 @@ public class LocationSyncPlugin extends Plugin {
     /** JS event name for each new location fix: { lat: double, lng: double }. */
     public static final String EVENT_LOCATION_UPDATE = "locationUpdate";
 
+    /** JS event name for a persistent upload failure: { code: int }. */
+    public static final String EVENT_UPLOAD_ERROR = "uploadError";
+
     @Override
     public void load() {
         // Register as the service's fix listener so each GPS fix is forwarded to JS.
         // Held via a WeakReference by the service, so it never keeps the plugin alive.
         LocationSyncService.setFixListener((lat, lng) -> emitLocation(lat, lng));
+        // Upload failures must reach the rider UI (they used to be Logcat-only).
+        LocationSyncService.setUploadErrorListener(this::emitUploadError);
     }
 
     /**
@@ -107,6 +112,7 @@ public class LocationSyncPlugin extends Plugin {
                 .setAction(LocationSyncService.ACTION_STOP);
         getContext().startService(intent);
         LocationSyncService.setFixListener(null);
+        LocationSyncService.setUploadErrorListener(null);
         call.resolve();
     }
 
@@ -119,6 +125,16 @@ public class LocationSyncPlugin extends Plugin {
         data.put("lat", lat);
         data.put("lng", lng);
         notifyListeners(EVENT_LOCATION_UPDATE, data);
+    }
+
+    /**
+     * Forward a persistent upload failure to JS so the rider sees it instead of
+     * the failure dying in Logcat. {@code code} is the HTTP status (-1 = network).
+     */
+    public void emitUploadError(int code) {
+        JSObject data = new JSObject();
+        data.put("code", code);
+        notifyListeners(EVENT_UPLOAD_ERROR, data);
     }
 
     private boolean hasValidTrackingOptions(PluginCall call) {

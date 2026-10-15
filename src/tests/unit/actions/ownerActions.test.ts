@@ -62,6 +62,14 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteMatrixData: tripMocks.getGoogleMapsRouteMatrixData,
 }));
 
+const orderRouteMocks = vi.hoisted(() => ({
+  ensureOrderRoutePolyline: vi.fn().mockResolvedValue(null),
+}));
+
+vi.mock('@/lib/orderRoute', () => ({
+  ensureOrderRoutePolyline: orderRouteMocks.ensureOrderRoutePolyline,
+}));
+
 import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
 import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
@@ -1384,6 +1392,8 @@ describe('ownerActions', () => {
       const result = await dispatchOrder(ORDER_ID);
       expect(result.success).toBe(true);
       expect(result.dispatchedVia).toBe('owner');
+      // Manual dispatch must ensure the road-route polyline (straight-line + frozen-ETA fix)
+      expect(orderRouteMocks.ensureOrderRoutePolyline).toHaveBeenCalledWith(ORDER_ID);
     });
 
     it('should fail when guarded riderless update returns zero rows', async () => {

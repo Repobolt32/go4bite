@@ -5,6 +5,11 @@ const mocks = vi.hoisted(() => ({
   mockRpc: vi.fn(),
   mockVerifyAdminSession: vi.fn(),
   mockRevalidatePath: vi.fn(),
+  mockEnsureRoute: vi.fn().mockResolvedValue(null),
+}));
+
+vi.mock('@/lib/orderRoute', () => ({
+  ensureOrderRoutePolyline: mocks.mockEnsureRoute,
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -99,6 +104,9 @@ describe('BUG-046 atomic dispatch', () => {
     // No revert
     expect(revertCalled).toBe(false);
     expect(result.data?.id).toBe(ORDER_ID);
+    // Route polyline is ensured once per dispatched order (straight-line fix)
+    expect(mocks.mockEnsureRoute).toHaveBeenCalledWith(ORDER_ID);
+    expect(mocks.mockEnsureRoute).toHaveBeenCalledWith(SIBLING_ID);
   });
 
   it('should revert updated rows and return success:false when bulk returns fewer rows than expected', async () => {
@@ -219,5 +227,6 @@ describe('BUG-046 atomic dispatch', () => {
     expect(result.success).toBe(true);
     expect(bulkIds).toEqual([ORDER_ID]);
     expect(result.data?.id).toBe(ORDER_ID);
+    expect(mocks.mockEnsureRoute).toHaveBeenCalledWith(ORDER_ID);
   });
 });

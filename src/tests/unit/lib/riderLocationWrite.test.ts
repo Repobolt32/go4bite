@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { encodePolyline } from '@/lib/polyline';
+import { haversineKm, ROAD_FACTOR_KM } from '@/lib/batch';
 
 const hoisted = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 
@@ -67,10 +68,10 @@ describe('recordRiderLocation', () => {
     });
   });
 
-  it('skips orders that have no stored route', async () => {
+  it('skips orders that have no stored route and no destination coordinates', async () => {
     hoisted.from.mockReturnValue(
       ordersQuery({
-        data: [{ id: 'order-1', route_polyline: null, duration_seconds: 600, distance_km: 2.2 }],
+        data: [{ id: 'order-1', route_polyline: null, duration_seconds: 600, distance_km: 2.2, lat: null, lng: null }],
         error: null,
       }),
     );
@@ -80,6 +81,50 @@ describe('recordRiderLocation', () => {
     expect(hoisted.rpc).toHaveBeenCalledWith(
       'record_rider_location',
       expect.objectContaining({ p_order_stamps: [] }),
+    );
+  });
+
+  it('falls back to a straight-line ETA when the order has no stored route', async () => {
+    hoisted.from.mockReturnValue(
+      ordersQuery({
+        data: [{ id: 'order-1', route_polyline: null, duration_seconds: 600, distance_km: 2.2, lat: 24.8, lng: 85.02 }],
+        error: null,
+      }),
+    );
+
+    const avgSpeedKmh = 2.2 / (600 / 3600);
+    const km = haversineKm({ lat: 24.78, lng: 85.0 }, { lat: 24.8, lng: 85.02 }) * ROAD_FACTOR_KM;
+    const expectedEta = Math.max(1, Math.ceil((km / avgSpeedKmh) * 60));
+
+    const result = await recordRiderLocation('rider-1', 24.78, 85.0);
+
+    expect(result).toEqual({ success: true });
+    expect(hoisted.rpc).toHaveBeenCalledWith('record_rider_location', {
+      p_rider_id: 'rider-1',
+      p_lat: 24.78,
+      p_lng: 85.0,
+      p_order_stamps: [{ order_id: 'order-1', eta_minutes: expectedEta }],
+    });
+  });
+
+  it('uses the assumed two-wheeler speed for the fallback when the order has no trip metrics', async () => {
+    hoisted.from.mockReturnValue(
+      ordersQuery({
+        data: [{ id: 'order-1', route_polyline: null, duration_seconds: null, distance_km: null, lat: 24.8, lng: 85.02 }],
+        error: null,
+      }),
+    );
+
+    const km = haversineKm({ lat: 24.78, lng: 85.0 }, { lat: 24.8, lng: 85.02 }) * ROAD_FACTOR_KM;
+    const expectedEta = Math.max(1, Math.ceil((km / 22) * 60));
+
+    await recordRiderLocation('rider-1', 24.78, 85.0);
+
+    expect(hoisted.rpc).toHaveBeenCalledWith(
+      'record_rider_location',
+      expect.objectContaining({
+        p_order_stamps: [{ order_id: 'order-1', eta_minutes: expectedEta }],
+      }),
     );
   });
 

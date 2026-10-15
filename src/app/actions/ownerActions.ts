@@ -29,6 +29,7 @@ import { getRestoCoordinates, isValidUUID } from '@/lib/validation';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
 import { logger } from '@/lib/logger';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
+import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { Database } from '@/types/database.types';
 
 // Razorpay access is tenant-scoped: every call resolves the order row's
@@ -244,6 +245,9 @@ export async function dispatchOrder(orderId: string) {
     revalidatePath('/admin/orders');
     revalidatePath('/admin/reports');
     revalidatePath(`/track/order/${orderId}`);
+    // Manual dispatch must also fetch the road route: without it the customer
+    // map shows a straight line and live ETAs have no route to measure along.
+    await ensureOrderRoutePolyline(orderId);
     return { success: true, dispatchedVia: 'owner' as const };
   }
 
@@ -352,6 +356,8 @@ export async function dispatchOrder(orderId: string) {
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
   revalidatePath(`/track/order/${orderId}`);
+  // Same straight-line fix for the rider branch (batched or solo).
+  await Promise.all(idsToDispatch.map((id) => ensureOrderRoutePolyline(id)));
   const mainRow = (updatedRows as Array<{ id: string } & typeof updateData>).find(
     (r) => r.id === orderId,
   ) ?? updatedRows[0];

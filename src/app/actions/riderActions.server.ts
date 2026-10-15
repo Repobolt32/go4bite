@@ -14,7 +14,7 @@ import { logger } from '@/lib/logger';
 import { estimateRoadRoute, estimateTripRoute, isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops } from '@/lib/batch';
 import { isOrderStale } from '@/lib/orderStaleness';
 import { recordRiderLocation } from '@/lib/riderLocationWrite';
-import { fetchRoutePolyline } from '@/app/actions/distanceActions';
+import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import type { OrderRecord } from '@/types/orders';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
@@ -500,22 +500,10 @@ export async function startRiding(sessionToken: string, orderId: string, riderId
   }
 
   // Layer 3: fetch the road route ONCE at trip start and store it with the order.
-  // Best-effort: if Google fails, the map falls back to a straight line and the
-  // accept-time ETA stays in place.
-  try {
-    if (order.lat != null && order.lng != null) {
-      const resto = getRestoCoordinates();
-      const encoded = await fetchRoutePolyline(resto.lat, resto.lng, order.lat, order.lng);
-      if (encoded) {
-        await supabaseAdmin
-          .from('orders')
-          .update({ route_polyline: encoded, route_fetched_at: new Date().toISOString() })
-          .eq('id', orderId);
-      }
-    }
-  } catch (err) {
-    logger.warn('startRiding: route fetch failed (non-fatal):', err instanceof Error ? err.message : String(err));
-  }
+  // Shared helper — owner manual dispatch calls the same one. Best-effort: if
+  // Google fails, the map falls back to a straight line and recordRiderLocation
+  // keeps staffing live ETAs via its straight-line fallback until a route exists.
+  await ensureOrderRoutePolyline(orderId);
 
   // Layer 2: stamp rider presence + history + live trip fields through the single
   // shared writer (same path real riders use).

@@ -90,8 +90,8 @@ describe('useBackgroundLocation', () => {
     expect(result.current.geoError).toBe('Geolocation not supported by this browser.');
   });
 
-  it('should fallback to web tracking when native startTracking throws', async () => {
-    mockStartTracking.mockRejectedValue(new Error('LocationSync plugin is not implemented on android'));
+  it('should fallback to web tracking AND surface the failure when native startTracking throws', async () => {
+    mockStartTracking.mockRejectedValue(new Error('Location permission denied. Enable precise location to stream your position.'));
 
     const watchMock = vi.fn().mockReturnValue(99);
     if (typeof window !== 'undefined') {
@@ -106,22 +106,129 @@ describe('useBackgroundLocation', () => {
       });
     }
 
+    const onLocationErrorMock = vi.fn();
     const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
 
-    renderHook(() => useBackgroundLocation('rider-123', true));
+    renderHook(() => useBackgroundLocation('rider-123', true, onLocationErrorMock));
 
     await act(async () => {});
     await act(async () => { vi.advanceTimersByTime(1); });
 
     expect(mockStartTracking).toHaveBeenCalled();
     expect(watchMock).toHaveBeenCalled();
+    // The native rejection reason must reach the rider, not just the console.
+    expect(onLocationErrorMock).toHaveBeenCalledWith(
+      'Location permission denied. Enable precise location to stream your position.',
+    );
+  });
+
+  it('should NOT treat a {started:false} native result as running, surface it, and fall back to web', async () => {
+    mockStartTracking.mockResolvedValue({ started: false, backgroundGranted: false });
+
+    const watchMock = vi.fn().mockReturnValue(98);
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window.navigator, 'geolocation', {
+        value: {
+          watchPosition: watchMock,
+          clearWatch: vi.fn(),
+          getCurrentPosition: vi.fn(),
+        },
+        configurable: true,
+        writable: true,
+      });
+    }
+
+    const onLocationErrorMock = vi.fn();
+    const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+
+    const { unmount } = renderHook(() => useBackgroundLocation('rider-123', true, onLocationErrorMock, 'token-1'));
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    expect(mockStartTracking).toHaveBeenCalled();
+    expect(onLocationErrorMock).toHaveBeenCalledWith(
+      'Background tracking could not start. Keep the app open and try again.',
+    );
+    // Web writer takes over so tracking still works while the app is in use.
+    expect(watchMock).toHaveBeenCalled();
+    unmount();
+  });
+
+  it('should surface uploadError events from the native service', async () => {
+    let uploadErrorListener: ((data: { code?: number | string }) => void) | undefined;
+    mockAddListener.mockImplementation((event: string, cb: typeof uploadErrorListener) => {
+      if (event === 'uploadError') uploadErrorListener = cb;
+      return Promise.resolve(undefined);
+    });
+
+    const onLocationErrorMock = vi.fn();
+    const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+
+    const { result } = renderHook(() => useBackgroundLocation('rider-123', true, onLocationErrorMock, 'token-1'));
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    expect(uploadErrorListener).toBeDefined();
+
+    await act(async () => { uploadErrorListener!({ code: 401 }); });
+
+    expect(onLocationErrorMock).toHaveBeenCalledWith(
+      'Location sync is failing — check your connection or log in again.',
+    );
+    expect(result.current.geoError).toBe(
+      'Location sync is failing — check your connection or log in again.',
+    );
+  });
+
+  it('should refuse to start native tracking on a capacitor-local origin with no configured server URL', async () => {
+    const originalLocation = window.location;
+    const originalEnv = process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL;
+    try {
+      delete process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL;
+      // @ts-expect-error Mocking window.location for test
+      delete window.location;
+      window.location = new URL('capacitor://localhost') as unknown as Location;
+
+      const watchMock = vi.fn().mockReturnValue(97);
+      Object.defineProperty(window.navigator, 'geolocation', {
+        value: {
+          watchPosition: watchMock,
+          clearWatch: vi.fn(),
+          getCurrentPosition: vi.fn(),
+        },
+        configurable: true,
+        writable: true,
+      });
+
+      const onLocationErrorMock = vi.fn();
+      const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+      mockStartTracking.mockClear();
+
+      renderHook(() => useBackgroundLocation('rider-123', true, onLocationErrorMock, 'token-1'));
+
+      await act(async () => {});
+      await act(async () => { vi.advanceTimersByTime(1); });
+
+      // A capacitor:// upload URL can never reach a server — must not even try.
+      expect(mockStartTracking).not.toHaveBeenCalled();
+      expect(onLocationErrorMock).toHaveBeenCalledWith(
+        'Location tracking is not configured for this app build.',
+      );
+      expect(watchMock).toHaveBeenCalled();
+    } finally {
+      window.location = originalLocation;
+      if (originalEnv === undefined) delete process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL;
+      else process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL = originalEnv;
+    }
   });
 
   it('should populate lastLat/lastLng from native locationUpdate events', async () => {
     let updateListener: ((data: { lat: number; lng: number }) => void) | undefined;
 
-    mockAddListener.mockImplementation((_event: string, cb: typeof updateListener) => {
-      updateListener = cb;
+    mockAddListener.mockImplementation((event: string, cb: typeof updateListener) => {
+      if (event === 'locationUpdate') updateListener = cb;
       return Promise.resolve(undefined);
     });
 
@@ -146,8 +253,8 @@ describe('useBackgroundLocation', () => {
     (updateLocation as unknown as ReturnType<typeof vi.fn>).mockClear();
 
     let updateListener: ((data: { lat: number; lng: number }) => void) | undefined;
-    mockAddListener.mockImplementation((_event: string, cb: typeof updateListener) => {
-      updateListener = cb;
+    mockAddListener.mockImplementation((event: string, cb: typeof updateListener) => {
+      if (event === 'locationUpdate') updateListener = cb;
       return Promise.resolve(undefined);
     });
 
@@ -431,9 +538,9 @@ describe('useBackgroundLocation', () => {
 
   it('HUNT-M14: should use CAPACITOR_SERVER_URL when window.location.origin is capacitor://localhost', async () => {
     const originalLocation = window.location;
-    const originalEnv = process.env.CAPACITOR_SERVER_URL;
+    const originalEnv = process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL;
     try {
-      process.env.CAPACITOR_SERVER_URL = 'https://test-deploy.vercel.app';
+      process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL = 'https://test-deploy.vercel.app';
       // @ts-expect-error Mocking window.location for test
       delete window.location;
       window.location = new URL('capacitor://localhost') as unknown as Location;
@@ -452,8 +559,8 @@ describe('useBackgroundLocation', () => {
       );
     } finally {
       window.location = originalLocation;
-      if (originalEnv === undefined) delete process.env.CAPACITOR_SERVER_URL;
-      else process.env.CAPACITOR_SERVER_URL = originalEnv;
+      if (originalEnv === undefined) delete process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL;
+      else process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL = originalEnv;
     }
   });
 
@@ -467,10 +574,10 @@ describe('useBackgroundLocation', () => {
   });
 
   it('TEMPLATE-DRIFT: Capacitor-local branch uses CAPACITOR_SERVER_URL when set', async () => {
-    const originalEnv = process.env.CAPACITOR_SERVER_URL;
+    const originalEnv = process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL;
     const originalLocation = window.location;
     try {
-      process.env.CAPACITOR_SERVER_URL = 'https://custom-deploy.vercel.app';
+      process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL = 'https://custom-deploy.vercel.app';
       // @ts-expect-error Mocking window.location for test
       delete window.location;
       window.location = new URL('capacitor://localhost') as unknown as Location;
@@ -488,8 +595,8 @@ describe('useBackgroundLocation', () => {
       unmount();
     } finally {
       window.location = originalLocation;
-      if (originalEnv === undefined) delete process.env.CAPACITOR_SERVER_URL;
-      else process.env.CAPACITOR_SERVER_URL = originalEnv;
+      if (originalEnv === undefined) delete process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL;
+      else process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL = originalEnv;
     }
   });
 

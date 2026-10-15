@@ -37,6 +37,12 @@ vi.mock('@/lib/riderLocationWrite', () => ({
   recordRiderLocation: writeMocks.recordRiderLocation,
 }));
 
+const routeMocks = vi.hoisted(() => ({ ensureOrderRoutePolyline: vi.fn().mockResolvedValue(null) }));
+
+vi.mock('@/lib/orderRoute', () => ({
+  ensureOrderRoutePolyline: routeMocks.ensureOrderRoutePolyline,
+}));
+
 const revalidateMocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
 }));
@@ -175,6 +181,8 @@ describe('riderActions', () => {
     distanceMocks.getGoogleMapsRouteMatrixData.mockResolvedValue(null);
     distanceMocks.fetchRoutePolyline.mockReset();
     distanceMocks.fetchRoutePolyline.mockResolvedValue(null);
+    routeMocks.ensureOrderRoutePolyline.mockReset();
+    routeMocks.ensureOrderRoutePolyline.mockResolvedValue(null);
     clearTripRouteCaches();
     clearBatchMatrixCaches();
     revalidateMocks.revalidatePath.mockReset();
@@ -1295,13 +1303,12 @@ describe('riderActions', () => {
       expect(result.success).toBe(true);
       expect(writeMocks.recordRiderLocation).toHaveBeenCalledWith(VALID_RIDER_ID, 28.6139, 77.209);
       expect(mocks.mockFrom.mock.calls.map((c) => c[0])).toEqual(['riders', 'orders', 'orders']);
+      // Route ensuring is delegated to the shared helper (owner dispatch uses it too).
+      expect(routeMocks.ensureOrderRoutePolyline).toHaveBeenCalledWith(VALID_ORDER_ID);
     });
 
-    it('fetches and stores the road route once at trip start', async () => {
-      process.env.NEXT_PUBLIC_RESTO_LAT = '24.78';
-      process.env.NEXT_PUBLIC_RESTO_LNG = '85.00';
-      distanceMocks.fetchRoutePolyline.mockResolvedValueOnce('ENCODED_ROUTE');
-      validationMocks.getRestoCoordinates.mockReturnValueOnce({ lat: 24.78, lng: 85.0 });
+    it('ensures the road route once at trip start via the shared helper', async () => {
+      routeMocks.ensureOrderRoutePolyline.mockResolvedValueOnce('ENCODED_ROUTE');
       mockRiderExists();
       mocks.mockFrom
         // 1st call: fetch order
@@ -1328,19 +1335,15 @@ describe('riderActions', () => {
               }),
             }),
           }),
-        })
-        // 3rd call: update order route_polyline
-        .mockReturnValueOnce({
-          update: () => ({
-            eq: () => Promise.resolve({ error: null }),
-          }),
         });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(true);
-      expect(distanceMocks.fetchRoutePolyline).toHaveBeenCalledWith(24.78, 85.0, 24.8, 85.0);
-      expect(mocks.mockFrom).toHaveBeenNthCalledWith(4, 'orders');
+      // Fetch + persist live in the shared helper (covered by orderRoute.test.ts);
+      // startRiding only needs to delegate exactly once for this order.
+      expect(routeMocks.ensureOrderRoutePolyline).toHaveBeenCalledWith(VALID_ORDER_ID);
+      expect(routeMocks.ensureOrderRoutePolyline).toHaveBeenCalledTimes(1);
       expect(writeMocks.recordRiderLocation).not.toHaveBeenCalled();
     });
 

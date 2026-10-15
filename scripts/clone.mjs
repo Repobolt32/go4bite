@@ -79,6 +79,6 @@ console.log(`
 Next:
   1. cd ${path.relative(process.cwd(), dest) || dest}
   2. npm run dev            # smoke-test /admin + checkout
-  3. Deploy to Vercel, set NEXT_PUBLIC_ALLOWED_ORIGINS / CAPACITOR_SERVER_URL / ELECTRON_SERVER_URL to the deploy URL (already written if you supplied it)
+  3. Deploy to Vercel, set NEXT_PUBLIC_ALLOWED_ORIGINS / CAPACITOR_SERVER_URL / NEXT_PUBLIC_CAPACITOR_SERVER_URL / ELECTRON_SERVER_URL to the deploy URL (already written if you supplied it)
   4. Open the customer link, place a COD test order
 `);

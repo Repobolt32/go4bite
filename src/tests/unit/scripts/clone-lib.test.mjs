@@ -53,6 +53,7 @@ describe('composeCloneEnv', () => {
     expect(out).toContain('NEXT_PUBLIC_RAZORPAY_KEY_ID=');
     expect(out).not.toContain('rzp_test_old');
     expect(out).toContain('CAPACITOR_SERVER_URL=https://spice-garden.vercel.app');
+    expect(out).toContain('NEXT_PUBLIC_CAPACITOR_SERVER_URL=https://spice-garden.vercel.app');
     expect(out).toContain('NEXT_PUBLIC_LICENSE_URL=https://license.supabase.co');
     expect(out).toContain('SUPABASE_SECRET_KEY=sec');
   });

@@ -27,15 +27,23 @@ interface LocationSyncPlugin {
     url: string;
     intervalMillis?: number;
     distanceFilterMeters?: number;
-  }): Promise<void>;
+  }): Promise<{ started?: boolean; backgroundGranted?: boolean } | void>;
   stopTracking(): Promise<void>;
   addListener(
     eventName: 'locationUpdate',
     listenerFunc: (data: LocationFix) => void,
   ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'uploadError',
+    listenerFunc: (data: { code?: number | string }) => void,
+  ): Promise<PluginListenerHandle>;
   removeListener(
     eventName: 'locationUpdate',
     listenerFunc: (data: LocationFix) => void,
+  ): Promise<void>;
+  removeListener(
+    eventName: 'uploadError',
+    listenerFunc: (data: { code?: number | string }) => void,
   ): Promise<void>;
 }
 
@@ -127,6 +135,18 @@ export function useBackgroundLocation(
     // the 12/min `rider_location_<id>` budget (429s → surfaced error → offline).
     let nativeMode = false;
     let locationListener: ((data: LocationFix) => void) | null = null;
+    let uploadErrorListener: ((data: { code?: number | string }) => void) | null = null;
+
+    const removeNativeListeners = () => {
+      if (locationListener) {
+        LocationSync.removeListener('locationUpdate', locationListener).catch(() => {});
+        locationListener = null;
+      }
+      if (uploadErrorListener) {
+        LocationSync.removeListener('uploadError', uploadErrorListener).catch(() => {});
+        uploadErrorListener = null;
+      }
+    };
 
     const startWebTracking = () => {
       if (typeof window === 'undefined' || !navigator.geolocation) {
@@ -235,8 +255,9 @@ export function useBackgroundLocation(
         try {
           // The native foreground service uploads each fix to the backend itself,
           // so this listener only mirrors the fix into state for the UI — it does
-          // NOT call updateLocation. Service-level errors are logged natively and
-          // do not surface here (listener fires on success only).
+          // NOT call updateLocation. Upload failures surface through the
+          // 'uploadError' event instead of staying in Logcat where the rider can
+          // never see them.
           locationListener = (data: LocationFix) => {
             if (!isSubscribed) return;
             setLastLat(data.lat);
@@ -244,10 +265,16 @@ export function useBackgroundLocation(
             setGeoError(null);
             consecutiveErrorsRef.current = 0;
           };
+          uploadErrorListener = () => {
+            if (!isSubscribed) return;
+            const uploadErrorMsg = 'Location sync is failing — check your connection or log in again.';
+            setGeoError(uploadErrorMsg);
+            onLocationErrorRef.current?.(uploadErrorMsg);
+          };
           await LocationSync.addListener('locationUpdate', locationListener);
+          await LocationSync.addListener('uploadError', uploadErrorListener);
           if (!isSubscribed || cancelled) {
-            LocationSync.removeListener('locationUpdate', locationListener).catch(() => {});
-            locationListener = null;
+            removeNativeListeners();
             return;
           }
 
@@ -260,16 +287,35 @@ export function useBackgroundLocation(
             rawOrigin === 'http://localhost' ||
             (typeof window !== 'undefined' && window.location.protocol === 'file:');
 
-          const targetBaseUrl = isCapacitorLocal
-            ? (process.env.CAPACITOR_SERVER_URL || rawOrigin)
-            : rawOrigin;
+          // Next.js replaces non-NEXT_PUBLIC_* env vars with an empty string in
+          // client bundles, so the build must set NEXT_PUBLIC_CAPACITOR_SERVER_URL.
+          // Without a usable http(s) base the service would upload every fix to an
+          // unreachable capacitor:// URL and fail silently in Logcat — refuse to
+          // start native tracking instead and surface the misconfiguration.
+          let targetBaseUrl: string;
+          if (isCapacitorLocal) {
+            const configured = (process.env.NEXT_PUBLIC_CAPACITOR_SERVER_URL || '').trim();
+            try {
+              targetBaseUrl = configured ? new URL(configured).origin : '';
+            } catch {
+              targetBaseUrl = '';
+            }
+            if (!/^https?:\/\//.test(targetBaseUrl) && /^https?:\/\//.test(rawOrigin)) {
+              targetBaseUrl = rawOrigin;
+            }
+          } else {
+            targetBaseUrl = rawOrigin;
+          }
+          if (!/^https?:\/\//.test(targetBaseUrl)) {
+            throw new Error('Location tracking is not configured for this app build.');
+          }
 
           nativeParamsRef.current = {
             url: targetBaseUrl + '/api/rider/location',
             intervalMillis: 10000,
             distanceFilterMeters: 25,
           };
-          await LocationSync.startTracking({
+          const startResult = await LocationSync.startTracking({
             ...nativeParamsRef.current,
             token: sessionTokenRef.current || '',
           });
@@ -277,19 +323,29 @@ export function useBackgroundLocation(
             LocationSync.stopTracking().catch(() => {});
             return;
           }
+          // Android 12+ can refuse a foreground-service start from the background:
+          // the plugin resolves {started:false} instead of throwing. Treating that
+          // as success leaves ZERO writers (no native uploads, no web fallback).
+          if (startResult && startResult.started === false) {
+            throw new Error('Background tracking could not start. Keep the app open and try again.');
+          }
           nativeStarted = true;
           nativeActiveRef.current = true;
 
         } catch (err) {
+          const errorMsg =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Native location tracking failed to start.';
           console.error('Native location sync failed to start:', err);
+          // Surface the reason to the rider — the silent-failure class that let a
+          // whole trip produce zero fixes while the app looked online.
+          setGeoError(errorMsg);
+          onLocationErrorRef.current?.(errorMsg);
           // Native never engaged — fall back to the web writer; re-enable web
           // visibility recovery since the foreground service is not running.
           nativeMode = false;
-          // Clean up the listener if startTracking threw after it was registered.
-          if (locationListener) {
-            LocationSync.removeListener('locationUpdate', locationListener).catch(() => {});
-            locationListener = null;
-          }
+          removeNativeListeners();
           if (isSubscribed) {
             console.warn('Falling back to web geolocation');
             startWebTracking();
@@ -309,12 +365,7 @@ export function useBackgroundLocation(
       nativeActiveRef.current = false;
       nativeParamsRef.current = null;
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      if (locationListener) {
-        LocationSync.removeListener('locationUpdate', locationListener).catch((err) => {
-          console.warn('Failed to remove native location listener:', err);
-        });
-        locationListener = null;
-      }
+      removeNativeListeners();
       if (nativeStarted) {
         LocationSync.stopTracking().catch((err) => {
           console.warn('Failed to stop native tracking:', err);

@@ -1,7 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { logger } from '@/lib/logger';
 import { decodePolyline, remainingEtaMinutes } from '@/lib/polyline';
-import { ASSUMED_TWO_WHEELER_KMPH } from '@/lib/batch';
+import { ASSUMED_TWO_WHEELER_KMPH, ROAD_FACTOR_KM, haversineKm } from '@/lib/batch';
 import type { Json } from '@/types/database.types';
 
 export interface RiderLocationWriteResult {
@@ -14,6 +14,8 @@ interface ActiveTripRow {
   route_polyline: string | null;
   duration_seconds: number | null;
   distance_km: number | null;
+  lat: number | null;
+  lng: number | null;
 }
 
 /**
@@ -32,7 +34,7 @@ export async function recordRiderLocation(
   try {
     const { data: activeOrders, error: readError } = await supabaseAdmin
       .from('orders')
-      .select('id, route_polyline, duration_seconds, distance_km')
+      .select('id, route_polyline, duration_seconds, distance_km, lat, lng')
       .eq('rider_id', riderId)
       .eq('order_status', 'out_for_delivery');
 
@@ -42,15 +44,29 @@ export async function recordRiderLocation(
     }
 
     const stamps: Json[] = ((activeOrders ?? []) as ActiveTripRow[]).flatMap((order): Json[] => {
-      if (!order.route_polyline) return [];
-      const points = decodePolyline(order.route_polyline);
-      if (points.length < 2) return [];
       const avgSpeedKmh =
         order.distance_km && order.duration_seconds && order.duration_seconds > 0
           ? order.distance_km / (order.duration_seconds / 3600)
           : ASSUMED_TWO_WHEELER_KMPH;
-      const etaMinutes = remainingEtaMinutes(points, { lat, lng }, avgSpeedKmh);
-      return [{ order_id: order.id, eta_minutes: etaMinutes }];
+
+      if (order.route_polyline) {
+        const points = decodePolyline(order.route_polyline);
+        if (points.length >= 2) {
+          return [
+            { order_id: order.id, eta_minutes: remainingEtaMinutes(points, { lat, lng }, avgSpeedKmh) },
+          ];
+        }
+      }
+
+      // Straight-line fallback (BUG-060 constants): the route fetch can fail at
+      // trip start (or be missing for pre-fix orders) — an estimated ETA keeps
+      // recomputing instead of freezing at the accept-time value.
+      if (order.lat != null && order.lng != null) {
+        const km = haversineKm({ lat, lng }, { lat: order.lat, lng: order.lng }) * ROAD_FACTOR_KM;
+        return [{ order_id: order.id, eta_minutes: Math.max(1, Math.ceil((km / avgSpeedKmh) * 60)) }];
+      }
+
+      return [];
     });
 
     const { error: rpcError } = await supabaseAdmin.rpc('record_rider_location', {

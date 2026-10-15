@@ -68,6 +68,7 @@ export function composeCloneEnv(baseContent, input, generated) {
   setLine(lines, 'JWT_SECRET', generated.jwtSecret);
   setLine(lines, 'CRON_SECRET', generated.cronSecret);
   setLine(lines, 'CAPACITOR_SERVER_URL', input.deployUrl ?? '');
+  setLine(lines, 'NEXT_PUBLIC_CAPACITOR_SERVER_URL', input.deployUrl ?? '');
   setLine(lines, 'ELECTRON_SERVER_URL', input.deployUrl ?? 'http://localhost:3000');
   setLine(lines, 'NEXT_PUBLIC_RAZORPAY_KEY_ID', input.razorpayKeyId ?? '');
   setLine(lines, 'RAZORPAY_KEY_ID', input.razorpayKeyId ?? '');

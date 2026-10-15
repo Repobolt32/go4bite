@@ -66,11 +66,27 @@ public class LocationSyncService extends Service {
         void onFix(double lat, double lng);
     }
 
+    /** Reported to JS once per streak when uploads keep failing (see threshold). */
+    public interface UploadErrorListener {
+        void onUploadError(int code);
+    }
+
     private static final AtomicReference<WeakReference<FixListener>> FIX_LISTENER = new AtomicReference<>();
 
     public static void setFixListener(@Nullable FixListener listener) {
         FIX_LISTENER.set(listener == null ? null : new WeakReference<>(listener));
     }
+
+    private static final AtomicReference<WeakReference<UploadErrorListener>> UPLOAD_ERROR_LISTENER = new AtomicReference<>();
+
+    public static void setUploadErrorListener(@Nullable UploadErrorListener listener) {
+        UPLOAD_ERROR_LISTENER.set(listener == null ? null : new WeakReference<>(listener));
+    }
+
+    /** Consecutive upload failures before JS is warned (silent Logcat failures were the bug). */
+    private static final int UPLOAD_ERROR_THRESHOLD = 3;
+    private final java.util.concurrent.atomic.AtomicInteger consecutiveUploadFailures =
+            new java.util.concurrent.atomic.AtomicInteger(0);
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
 
@@ -222,16 +238,41 @@ public class LocationSyncService extends Service {
             } else if (code == 401) {
                 // Token expired/invalid. Log and keep running; rider must re-login.
                 Logger.warn("LocationSync", "Upload rejected with 401; token may have expired");
+                recordUploadFailure(401);
             } else if (code >= 400) {
                 Logger.warn("LocationSync", "Upload failed with HTTP " + code);
+                recordUploadFailure(code);
+            } else {
+                // Healthy write — reset the failure streak.
+                consecutiveUploadFailures.set(0);
             }
         } catch (Exception e) {
             // Network errors are expected intermittently (e.g. tunnels dropping).
             // Keep the service alive; the next fix will retry.
             Logger.warn("LocationSync", "Upload threw: " + e.getMessage());
+            recordUploadFailure(-1);
         } finally {
             if (conn != null) {
                 conn.disconnect();
+            }
+        }
+    }
+
+    /**
+     * Count a failed upload and, exactly once per streak, tell JS. Before this,
+     * every upload failure was Logcat-only — a rider could be "online" for a
+     * whole trip while the device wrote nothing to the backend.
+     */
+    private void recordUploadFailure(int code) {
+        int failures = consecutiveUploadFailures.incrementAndGet();
+        if (failures == UPLOAD_ERROR_THRESHOLD) {
+            UploadErrorListener listener = null;
+            WeakReference<UploadErrorListener> ref = UPLOAD_ERROR_LISTENER.get();
+            if (ref != null) {
+                listener = ref.get();
+            }
+            if (listener != null) {
+                listener.onUploadError(code);
             }
         }
     }
@@ -269,6 +310,7 @@ public class LocationSyncService extends Service {
     public void onDestroy() {
         stopTracking();
         setFixListener(null);
+        setUploadErrorListener(null);
         super.onDestroy();
     }
 
