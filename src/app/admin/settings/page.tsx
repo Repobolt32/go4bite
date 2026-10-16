@@ -2,9 +2,9 @@ import { verifyAdminSession } from '@/lib/auth';
 import ChangePasswordForm from '@/components/admin/ChangePasswordForm';
 import PaymentsSettingsForm from '@/components/admin/PaymentsSettingsForm';
 import RestaurantInfoForm from '@/components/admin/RestaurantInfoForm';
-import PrinterSettingsPanel from '@/components/admin/PrinterSettingsPanel';
+import PrinterSettingsTab from '@/components/admin/PrinterSettingsTab';
 import Link from 'next/link';
-import { Info, CreditCard, Lock } from 'lucide-react';
+import { Info, CreditCard, Lock, Printer } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,10 +25,11 @@ export default async function AdminSettingsPage({
 
   const params = await searchParams;
   const raw = params.tab;
-  const activeTab = (['info', 'payments', 'password'].includes(raw as string) ? raw : 'info') as
+  const activeTab = (['info', 'payments', 'password', 'printer'].includes(raw as string) ? raw : 'info') as
     | 'info'
     | 'payments'
-    | 'password';
+    | 'password'
+    | 'printer';
 
   return (
     <div className="space-y-8">
@@ -63,6 +64,18 @@ export default async function AdminSettingsPage({
           Payment setup
         </Link>
         <Link
+          href="/admin/settings?tab=printer"
+          aria-current={activeTab === 'printer' ? 'page' : undefined}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${
+            activeTab === 'printer'
+              ? 'bg-primary text-white shadow-xl shadow-primary/20'
+              : 'bg-white border border-slate-200 text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <Printer size={16} />
+          Printer setup
+        </Link>
+        <Link
           href="/admin/settings?tab=password"
           aria-current={activeTab === 'password' ? 'page' : undefined}
           className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${
@@ -78,12 +91,8 @@ export default async function AdminSettingsPage({
 
       <div className="h-px bg-slate-200" />
 
-      {activeTab === 'info' && (
-        <>
-          <RestaurantInfoForm />
-          <PrinterSettingsPanel />
-        </>
-      )}
+      {activeTab === 'info' && <RestaurantInfoForm />}
+      {activeTab === 'printer' && <PrinterSettingsTab />}
       {activeTab === 'payments' && <PaymentsSettingsForm />}
       {activeTab === 'password' && <ChangePasswordForm />}
     </div>
