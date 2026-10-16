@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   description: restaurant.city
     ? `Order from ${restaurant.name} in ${restaurant.city}. Fresh food, lightning-fast delivery, secure payments.`
     : `Order from ${restaurant.name}. Fresh food, lightning-fast delivery, secure payments.`,
-  manifest: "/manifest.json",
+  manifest: "/manifest.webmanifest",
 };
 
 export default function RootLayout({

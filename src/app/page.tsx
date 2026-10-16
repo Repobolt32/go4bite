@@ -10,6 +10,7 @@ import LicenseLock from '@/components/LicenseLock';
 import FloatingCart from '@/components/FloatingCart';
 import HomeFeed from '@/components/HomeFeed';
 import Hero from '@/components/Hero';
+import InstallPrompt from '@/components/InstallPrompt';
 import MenuView from '@/components/MenuView';
 import CartView from '@/components/CartView';
 import CustomerBottomNav, { type CustomerTab } from '@/components/CustomerBottomNav';
@@ -54,6 +55,7 @@ export default function Home() {
       <main className="pt-20">
         {activeTab === 'home' && (
           <>
+            <InstallPrompt />
             <Hero onExplore={() => setActiveTab('menu')} />
             <HomeFeed
               items={menuItems}

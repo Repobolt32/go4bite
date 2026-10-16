@@ -1,10 +1,19 @@
-// Rider order-notification service worker (Web Push transport).
+// Service worker: rider push notifications + PWA install eligibility.
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
+});
+
+// Navigation pass-through (no caching): satisfies Chrome's "fetch handler"
+// install criterion without risking stale content — responses come from the
+// network exactly as they would without a service worker.
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode === 'navigate') {
+    event.respondWith(fetch(event.request));
+  }
 });
 
 self.addEventListener('push', (event) => {
