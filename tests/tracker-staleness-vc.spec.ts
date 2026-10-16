@@ -87,7 +87,7 @@ test.describe('BUG-064 Follow-up Verification Criteria', () => {
     await page.clock.install();
     await page.goto(`/track/order/${testOrderId}`);
     // Wait until rider location is loaded and map controls render
-    await page.waitForSelector('button[title="Maximize Map"]');
+    await page.waitForSelector('button[title="Recenter Map"]');
 
     // 3. Run browser clock forward +5 min while server time advances <= 35s
     await page.clock.fastForward('05:00');
@@ -117,7 +117,7 @@ test.describe('BUG-064 Follow-up Verification Criteria', () => {
       });
 
     await page.goto(`/track/order/${testOrderId}`);
-    await page.waitForSelector('button[title="Maximize Map"]');
+    await page.waitForSelector('button[title="Recenter Map"]');
 
     // Before 60s: badge is absent
     const badge = page.getByTestId('rider-fix-age');
@@ -138,7 +138,7 @@ test.describe('BUG-064 Follow-up Verification Criteria', () => {
       });
 
     await page.reload();
-    await page.waitForSelector('button[title="Maximize Map"]');
+    await page.waitForSelector('button[title="Recenter Map"]');
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText(/Location updated 1 min ago/);
 
@@ -157,7 +157,7 @@ test.describe('BUG-064 Follow-up Verification Criteria', () => {
       });
 
     await page.reload();
-    await page.waitForSelector('button[title="Maximize Map"]');
+    await page.waitForSelector('button[title="Recenter Map"]');
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText(/Location updated 5 min ago/);
   });
@@ -171,7 +171,7 @@ test.describe('BUG-064 Follow-up Verification Criteria', () => {
     });
 
     await page.goto(`/track/order/${testOrderId}`);
-    await page.waitForSelector('button[title="Maximize Map"]');
+    await page.waitForSelector('button[title="Recenter Map"]');
 
     // Wait 35s to capture load + 3 poll cycles at 10s cadence
     await page.waitForTimeout(35000);

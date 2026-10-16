@@ -35,22 +35,28 @@ function mapsApi(): MapsApi | undefined {
 
 /**
  * Live rider map on the Google Maps JS API. The rider marker slides in place
- * on every accepted fix — no document reload, no white flash (the previous
- * directions <iframe> remounted itself every ~10s poll and could die
- * mid-navigation, freezing the customer view).
+ * on every accepted fix — no document reload, no white flash.
+ *
+ * Rider coords are OPTIONAL: with no live fix the map renders destination-only
+ * (keeps the delivery map visible behind the tracker sheet for the whole order
+ * lifecycle, incl. Rapido deliveries and pre-dispatch statuses). A fix that
+ * arrives after mount lazily creates the rider marker and route line.
+ * `recenterSignal` counts up to force a bounds re-fit.
  */
 export default function LiveRiderMap({
-  riderLat,
-  riderLng,
+  riderLat = null,
+  riderLng = null,
   orderLat,
   orderLng,
   routePolyline = null,
+  recenterSignal = 0,
 }: {
-  riderLat: number;
-  riderLng: number;
+  riderLat?: number | null;
+  riderLng?: number | null;
   orderLat: number;
   orderLng: number;
   routePolyline?: string | null;
+  recenterSignal?: number;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapObj | null>(null);
@@ -58,6 +64,7 @@ export default function LiveRiderMap({
   const destRef = useRef<MarkerObj | null>(null);
   const lineRef = useRef<PolylineObj | null>(null);
   const routeRef = useRef<PolylineObj | null>(null);
+  const coordsRef = useRef({ riderLat, riderLng, orderLat, orderLng });
   const [failed, setFailed] = useState(false);
   const [mapReady, setMapReady] = useState(false);
 
@@ -65,6 +72,10 @@ export default function LiveRiderMap({
     () => (routePolyline ? decodePolyline(routePolyline) : null),
     [routePolyline],
   );
+
+  useEffect(() => {
+    coordsRef.current = { riderLat, riderLng, orderLat, orderLng };
+  });
 
   // Mount-only init. Later coordinate changes flow through the update effect
   // below — marker positions and the route mutate in place.
@@ -78,31 +89,36 @@ export default function LiveRiderMap({
           setFailed(true);
           return;
         }
+        const hasFix = riderLat != null && riderLng != null;
         const map = new g.Map(containerRef.current, {
-          center: { lat: (riderLat + orderLat) / 2, lng: (riderLng + orderLng) / 2 },
-          zoom: 14,
+          center: hasFix
+            ? { lat: (riderLat + orderLat) / 2, lng: (riderLng + orderLng) / 2 }
+            : { lat: orderLat, lng: orderLng },
+          zoom: hasFix ? 14 : 15,
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: false,
         });
         mapRef.current = map;
-        riderRef.current = new g.Marker({
-          map,
-          position: { lat: riderLat, lng: riderLng },
-          title: 'Your rider',
-        });
+        if (hasFix) {
+          riderRef.current = new g.Marker({
+            map,
+            position: { lat: riderLat, lng: riderLng },
+            title: 'Your rider',
+          });
+          lineRef.current = new g.Polyline({
+            path: [{ lat: riderLat, lng: riderLng }, { lat: orderLat, lng: orderLng }],
+            strokeColor: '#F59E0B',
+            strokeOpacity: 0.9,
+            strokeWeight: 3,
+            map,
+            icons: [{ icon: { path: g.SymbolPath.DASHED, strokeOpacity: 0, repeat: '12px' } }],
+          });
+        }
         destRef.current = new g.Marker({
           map,
           position: { lat: orderLat, lng: orderLng },
           title: 'Delivery location',
-        });
-        lineRef.current = new g.Polyline({
-          path: [{ lat: riderLat, lng: riderLng }, { lat: orderLat, lng: orderLng }],
-          strokeColor: '#F59E0B',
-          strokeOpacity: 0.9,
-          strokeWeight: 3,
-          map,
-          icons: [{ icon: { path: g.SymbolPath.DASHED, strokeOpacity: 0, repeat: '12px' } }],
         });
         setMapReady(true);
       })
@@ -118,34 +134,64 @@ export default function LiveRiderMap({
   useEffect(() => {
     const g = mapsApi();
     if (!g || !mapRef.current) return;
-    riderRef.current?.setPosition({ lat: riderLat, lng: riderLng });
     destRef.current?.setPosition({ lat: orderLat, lng: orderLng });
 
-    if (routePoints && routePoints.length >= 2) {
-      lineRef.current?.setMap(null);
-      if (!routeRef.current) {
-        routeRef.current = new g.Polyline({
-          path: routePoints,
-          strokeColor: '#F59E0B',
-          strokeOpacity: 0.9,
-          strokeWeight: 4,
+    if (riderLat != null && riderLng != null) {
+      if (!riderRef.current) {
+        riderRef.current = new g.Marker({
           map: mapRef.current,
+          position: { lat: riderLat, lng: riderLng },
+          title: 'Your rider',
         });
       } else {
-        routeRef.current.setMap(mapRef.current);
-        routeRef.current.setPath(routePoints);
+        riderRef.current.setPosition({ lat: riderLat, lng: riderLng });
       }
-    } else {
-      routeRef.current?.setMap(null);
-      lineRef.current?.setMap(mapRef.current);
-      lineRef.current?.setPath([
-        { lat: riderLat, lng: riderLng },
-        { lat: orderLat, lng: orderLng },
-      ]);
+
+      if (routePoints && routePoints.length >= 2) {
+        lineRef.current?.setMap(null);
+        if (!routeRef.current) {
+          routeRef.current = new g.Polyline({
+            path: routePoints,
+            strokeColor: '#F59E0B',
+            strokeOpacity: 0.9,
+            strokeWeight: 4,
+            map: mapRef.current,
+          });
+        } else {
+          routeRef.current.setMap(mapRef.current);
+          routeRef.current.setPath(routePoints);
+        }
+      } else {
+        routeRef.current?.setMap(null);
+        if (!lineRef.current) {
+          lineRef.current = new g.Polyline({
+            path: [{ lat: riderLat, lng: riderLng }, { lat: orderLat, lng: orderLng }],
+            strokeColor: '#F59E0B',
+            strokeOpacity: 0.9,
+            strokeWeight: 3,
+            map: mapRef.current,
+            icons: [{ icon: { path: g.SymbolPath.DASHED, strokeOpacity: 0, repeat: '12px' } }],
+          });
+        } else {
+          lineRef.current.setMap(mapRef.current);
+          lineRef.current.setPath([
+            { lat: riderLat, lng: riderLng },
+            { lat: orderLat, lng: orderLng },
+          ]);
+        }
+      }
     }
 
-    const lats = [riderLat, orderLat, ...(routePoints ?? []).map((p) => p.lat)];
-    const lngs = [riderLng, orderLng, ...(routePoints ?? []).map((p) => p.lng)];
+    const lats = [
+      ...(riderLat != null ? [riderLat] : []),
+      orderLat,
+      ...(routePoints ?? []).map((p) => p.lat),
+    ];
+    const lngs = [
+      ...(riderLng != null ? [riderLng] : []),
+      orderLng,
+      ...(routePoints ?? []).map((p) => p.lng),
+    ];
     const pad = 0.002;
     mapRef.current.fitBounds({
       north: Math.max(...lats) + pad,
@@ -154,6 +200,31 @@ export default function LiveRiderMap({
       west: Math.min(...lngs) - pad,
     });
   }, [riderLat, riderLng, orderLat, orderLng, routePoints, mapReady]);
+
+  // Manual re-center (sheet/pan may have moved the viewport off the route).
+  useEffect(() => {
+    if (recenterSignal === 0) return;
+    const g = mapsApi();
+    if (!g || !mapRef.current) return;
+    const c = coordsRef.current;
+    const lats = [
+      ...(c.riderLat != null ? [c.riderLat] : []),
+      c.orderLat,
+      ...(routePoints ?? []).map((p) => p.lat),
+    ];
+    const lngs = [
+      ...(c.riderLng != null ? [c.riderLng] : []),
+      c.orderLng,
+      ...(routePoints ?? []).map((p) => p.lng),
+    ];
+    const pad = 0.002;
+    mapRef.current.fitBounds({
+      north: Math.max(...lats) + pad,
+      south: Math.min(...lats) - pad,
+      east: Math.max(...lngs) + pad,
+      west: Math.min(...lngs) - pad,
+    });
+  }, [recenterSignal, routePoints]);
 
   if (failed) {
     return (

@@ -116,3 +116,49 @@ describe('LiveRiderMap road route rendering', () => {
     ]);
   });
 });
+
+describe('LiveRiderMap destination-only mode', () => {
+  it('creates only the destination marker when no rider fix exists', async () => {
+    await act(async () => {
+      render(<LiveRiderMap orderLat={24.8} orderLng={85.02} />);
+    });
+    await vi.waitFor(() => expect(createdPolylines).toHaveLength(0));
+    expect((window as unknown as { google: { maps: { Marker: { mock: { calls: unknown[][] } } } } }).google.maps.Marker.mock.calls)
+      .toHaveLength(1);
+  });
+
+  it('lazily creates the rider marker and line when a fix arrives after mount', async () => {
+    const markerCtor = (window as unknown as { google: { maps: { Marker: { mock: { calls: unknown[][] } } } } }).google.maps.Marker;
+    const { rerender } = render(<LiveRiderMap orderLat={24.8} orderLng={85.02} />);
+    await vi.waitFor(() => expect(markerCtor.mock.calls).toHaveLength(1));
+
+    await act(async () => {
+      rerender(<LiveRiderMap riderLat={24.79} riderLng={85.01} orderLat={24.8} orderLng={85.02} />);
+    });
+
+    await vi.waitFor(() => expect(markerCtor.mock.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(createdPolylines).toHaveLength(1));
+    expect(createdPolylines[0].path).toEqual([
+      { lat: 24.79, lng: 85.01 },
+      { lat: 24.8, lng: 85.02 },
+    ]);
+  });
+
+  it('re-fits bounds when recenterSignal increments', async () => {
+    let mapInstance: FakeMap | null = null;
+    const mapCtor = vi.fn(function () {
+      mapInstance = new FakeMap();
+      return mapInstance;
+    });
+    (window as unknown as { google: { maps: { Map: unknown } } }).google.maps.Map = mapCtor as unknown as typeof mapCtor;
+
+    const { rerender } = render(<LiveRiderMap orderLat={24.8} orderLng={85.02} />);
+    await vi.waitFor(() => expect(mapInstance?.fitBounds).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      rerender(<LiveRiderMap orderLat={24.8} orderLng={85.02} recenterSignal={1} />);
+    });
+    await vi.waitFor(() => expect(mapInstance?.fitBounds).toHaveBeenCalledTimes(2));
+  });
+});
+

@@ -6,6 +6,7 @@ import { getOrderTrackingData, type RiderLocationResult } from '@/app/actions/tr
 import { cancelOrder, sendHelpMessage } from '@/app/actions/orderActions';
 import Header from '@/components/Header';
 import OrderTracker from '@/components/OrderTracker';
+import TrackerSheet from '@/components/TrackerSheet';
 import type { OrderRecord } from '@/types/orders';
 import { ReceiptText, ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
@@ -19,6 +20,7 @@ export default function SingleOrderPage() {
   const [serverNow, setServerNow] = useState<string | null>(null);
   const [riderLocation, setRiderLocation] = useState<RiderLocationResult | null>(null);
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
+  const [bgPortalNode, setBgPortalNode] = useState<HTMLDivElement | null>(null);
 
   // BUG-03 fix: Use ref to avoid stale closure in polling callback.
   // This lets the interval always compare against the latest status without
@@ -149,29 +151,39 @@ export default function SingleOrderPage() {
   const discountAmount = order.discount_amount ?? 0;
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col pb-12">
+    <div className="relative min-h-[100dvh] bg-gray-50 flex flex-col">
+      {/* Fixed full-screen delivery map background — the sheet slides above it */}
+      <div
+        id="tracker-map-bg"
+        data-testid="tracker-map-bg"
+        ref={setBgPortalNode}
+        className="fixed inset-0 z-0 bg-gray-50"
+      />
+
       <Header variant="light" />
 
-      <main className="flex-1 p-6 max-w-4xl mx-auto w-full grid grid-cols-1 md:grid-cols-2 gap-8">
-        {/* Left Column: Real-time Tracker */}
-        <section className="space-y-6">
-          <Link href={`/track/${order.customer_phone}`} className="inline-flex items-center gap-2 text-gray-400 font-bold hover:text-primary transition-colors mb-2">
-            <ChevronLeft size={18} />
-            Back to List
-          </Link>
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <h2 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight text-center sm:text-left">{order.friendly_id}</h2>
-            <div className="text-center sm:text-right">
-              <span className="block text-[10px] font-black text-gray-300 uppercase tracking-widest mb-1">Status</span>
-              <span
-                data-testid="order-status-heading"
-                className="text-xs sm:text-sm font-black text-primary uppercase tracking-widest bg-primary/5 px-4 py-1 rounded-full border border-primary/10"
-              >
-                {(order.order_status || 'created').replace(/_/g, ' ')}
-              </span>
-            </div>
-          </div>
+      {/* Floating order identity over the map (same content/classes as before) */}
+      <div className="pointer-events-none absolute inset-x-4 top-20 z-10 flex flex-col items-start gap-3 sm:inset-x-6 md:inset-x-12">
+        <Link
+          href={`/track/${order.customer_phone}`}
+          className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 shadow-md text-gray-400 font-bold hover:text-primary transition-colors"
+        >
+          <ChevronLeft size={18} />
+          Back to List
+        </Link>
+        <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-bento bg-white/95 px-5 py-4 shadow-lg">
+          <h2 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight">{order.friendly_id}</h2>
+          <span
+            data-testid="order-status-heading"
+            className="text-xs sm:text-sm font-black text-primary uppercase tracking-widest bg-primary/5 px-4 py-1 rounded-full border border-primary/10"
+          >
+            {(order.order_status || 'created').replace(/_/g, ' ')}
+          </span>
+        </div>
+      </div>
 
+      <TrackerSheet expandOnKey={order.order_status || 'created'}>
+        <div className="px-4 pb-10 sm:px-6">
           <OrderTracker
             orderId={order.id}
             initialStatus={order.order_status || 'created'}
@@ -190,14 +202,12 @@ export default function SingleOrderPage() {
             riderLocationProp={riderLocation && riderLocation.success ? riderLocation.location : null}
             locationTsProp={riderLocation && riderLocation.success ? riderLocation.locationTs : null}
             disableInternalPolling={true}
+            mapPortalNode={bgPortalNode}
             onCancel={handleCancel}
             onSendHelp={handleSendHelp}
           />
-        </section>
 
-        {/* Right Column: Order Details */}
-        <section className="space-y-6">
-          <div className="bg-white p-5 sm:p-8 rounded-bento shadow-xl shadow-gray-200 border border-gray-100">
+          <div className="mt-6 bg-white p-5 sm:p-8 rounded-bento shadow-xl shadow-gray-200 border border-gray-100">
             <h3 className="font-heading text-xl font-bold text-gray-900 mb-6 flex items-center gap-3">
               <ReceiptText size={22} className="text-primary" />
               Order Summary
@@ -247,12 +257,12 @@ export default function SingleOrderPage() {
           </div>
 
           {/* Delivery Note */}
-          <div className="bg-primary/5 p-6 rounded-bento border border-primary/10">
+          <div className="mt-6 bg-primary/5 p-6 rounded-bento border border-primary/10">
             <h4 className="text-sm font-black text-primary uppercase tracking-widest mb-2">Delivery To</h4>
             <p className="text-gray-900 font-bold leading-relaxed">{order.delivery_address}</p>
           </div>
-        </section>
-      </main>
+        </div>
+      </TrackerSheet>
     </div>
   );
 }

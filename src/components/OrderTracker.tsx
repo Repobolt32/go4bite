@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
-import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Maximize2, Minimize2, Bike } from 'lucide-react';
+import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Bike } from 'lucide-react';
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
 import LiveRiderMap from '@/components/LiveRiderMap';
 import { restaurant } from '../../config/restaurant';
@@ -59,6 +60,7 @@ export default function OrderTracker({
   riderLocationProp = undefined,
   locationTsProp = undefined,
   disableInternalPolling = false,
+  mapPortalNode,
   onCancel,
   onSendHelp,
 }: {
@@ -79,6 +81,7 @@ export default function OrderTracker({
   riderLocationProp?: { lat: number; lng: number } | null;
   locationTsProp?: string | null;
   disableInternalPolling?: boolean;
+  mapPortalNode?: HTMLElement | null;
   onCancel?: (reason?: string) => Promise<{ success: boolean; error?: string }>;
   onSendHelp?: (message: string) => Promise<{ success: boolean; error?: string }>;
 }) {
@@ -88,7 +91,7 @@ export default function OrderTracker({
   const [cancelledBy, setCancelledBy] = useState<string | null>(initialCancelledBy);
   const [cancelReason, setCancelReason] = useState<string | null>(initialCancelReason);
   const [customerHelpMessage, setCustomerHelpMessage] = useState<string | null>(initialCustomerHelpMessage);
-  const [isMapMaximized, setIsMapMaximized] = useState(false);
+  const [recenterCount, setRecenterCount] = useState(0);
 
   // Clock skew correction: compute offset between server time and client time.
   // A malformed serverNow must be ignored (keep the last good offset) rather
@@ -288,6 +291,58 @@ export default function OrderTracker({
     };
   }, [orderId, status, rapidoBookedAt, disableInternalPolling, updateFixTs, acceptFix]);
 
+  const canRenderMap = orderLat != null && orderLng != null;
+  const showWaitingChip =
+    status === 'out_for_delivery' && !isRapidoDelivery && !locationTimedOut && !(riderLocation && canRenderMap);
+  const showUnavailableChip =
+    status === 'out_for_delivery' && !isRapidoDelivery && locationTimedOut;
+
+  const mapLayerContent = (
+    <div className="absolute inset-0 pointer-events-none">
+      {canRenderMap && (
+        <div className="absolute inset-0 pointer-events-auto">
+          <LiveRiderMap
+            riderLat={riderLocation ? riderLocation.lat : null}
+            riderLng={riderLocation ? riderLocation.lng : null}
+            orderLat={orderLat}
+            orderLng={orderLng}
+            routePolyline={routePolyline}
+            recenterSignal={recenterCount}
+          />
+        </div>
+      )}
+      {riderLocation && canRenderMap && (
+        <button
+          type="button"
+          title="Recenter Map"
+          onClick={() => setRecenterCount((c) => c + 1)}
+          className="pointer-events-auto absolute top-24 right-4 z-20 p-2.5 bg-white border border-slate-200 text-slate-700 rounded-2xl shadow-lg hover:bg-slate-50 active:scale-95 transition-all flex items-center justify-center"
+        >
+          <Map size={16} />
+        </button>
+      )}
+      {riderLocation && fixTs !== null && Number.isFinite(fixTs) && now !== null &&
+        getServerTime() - fixTs > 60000 && (
+        <span
+          data-testid="rider-fix-age"
+          className="absolute bottom-3 left-3 z-20 px-3 py-1.5 rounded-full bg-amber-500/90 text-white text-[9px] font-black uppercase tracking-widest font-mono shadow-lg"
+        >
+          Location updated {Math.max(1, Math.floor((getServerTime() - fixTs) / 60000))} min ago
+        </span>
+      )}
+      {showWaitingChip && (
+        <span className="absolute left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap px-4 py-2 rounded-full bg-white/95 text-slate-400 text-[10px] font-black uppercase tracking-widest shadow-lg">
+          Waiting for rider location...
+        </span>
+      )}
+      {showUnavailableChip && (
+        <span className="absolute left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap px-4 py-2 rounded-full bg-white/95 text-amber-600 text-[10px] font-black uppercase tracking-widest shadow-lg">
+          Rider location unavailable
+        </span>
+      )}
+    </div>
+  );
+
   const currentStepIndex = steps.findIndex((s) => s.id === status);
 
   return (
@@ -460,136 +515,84 @@ export default function OrderTracker({
             </motion.div>
           )}
 
-          {/* Animated Progress Line */}
-          <div className="absolute left-[23px] top-[140px] bottom-6 w-[2px] bg-slate-100 -z-0">
-            <motion.div
-              initial={{ height: 0 }}
-              animate={{ height: `${(currentStepIndex / (steps.length - 1)) * 100}%` }}
-              className="w-full bg-primary shadow-[0_0_15px_rgba(225,29,72,0.4)]"
-            />
-          </div>
+          {/* Live map — full-screen background layer behind the sheet.
+              `undefined` portal node = standalone render (unit tests); explicit
+              null = page hasn't mounted the bg node yet, skip one frame. */}
+          {mapPortalNode === undefined ? (
+            <div className="relative mt-8 h-[300px] w-full overflow-hidden rounded-3xl border border-slate-100 bg-slate-900">
+              {mapLayerContent}
+            </div>
+          ) : mapPortalNode ? (
+            createPortal(mapLayerContent, mapPortalNode)
+          ) : null}
 
-          {/* Live Map */}
-          {status === 'out_for_delivery' && !isRapidoDelivery && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              className="mb-8 rounded-3xl overflow-hidden border border-slate-100 shadow-inner"
-            >
+          {/* Steps — line hugs the icon column now that the map lives in the bg layer */}
+          <div className="relative">
+            <div className="absolute left-[23px] top-6 bottom-6 w-[2px] bg-slate-100">
               <motion.div
-                animate={{ height: isMapMaximized ? 500 : 250 }}
-                transition={{ type: 'spring', stiffness: 200, damping: 25 }}
-                className="relative w-full bg-slate-100 overflow-hidden"
-              >
-                {riderLocation && orderLat && orderLng && (
-                  <button
-                    type="button"
-                    onClick={() => setIsMapMaximized(!isMapMaximized)}
-                    className="absolute top-4 right-4 z-20 p-2.5 bg-slate-900/80 backdrop-blur-md border border-slate-700/50 text-white rounded-xl shadow-lg hover:bg-slate-800 hover:scale-105 active:scale-95 transition-all flex items-center justify-center"
-                    title={isMapMaximized ? 'Minimize Map' : 'Maximize Map'}
+                initial={{ height: 0 }}
+                animate={{ height: `${(currentStepIndex / (steps.length - 1)) * 100}%` }}
+                className="w-full bg-primary shadow-[0_0_15px_rgba(225,29,72,0.4)]"
+              />
+            </div>
+            <div className="relative z-10 space-y-12">
+              {steps.map((step, index) => {
+                const stepStatus = getStepStatus(step.id, index);
+                const isCompleted = stepStatus === 'completed';
+                const isActive = stepStatus === 'current';
+
+                return (
+                  <div
+                    key={step.id}
+                    data-testid={`tracker-step-${step.id}`}
+                    data-step-status={isCompleted ? 'completed' : isActive ? 'current' : 'pending'}
+                    className="flex items-start gap-4 sm:gap-8 relative z-10"
                   >
-                    {isMapMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                  </button>
-                )}
-                {riderLocation && fixTs !== null && Number.isFinite(fixTs) && now !== null &&
-                  getServerTime() - fixTs > 60000 && (
-                  <span
-                    data-testid="rider-fix-age"
-                    className="absolute bottom-3 left-3 z-20 px-3 py-1.5 rounded-full bg-amber-500/90 text-white text-[9px] font-black uppercase tracking-widest font-mono shadow-lg"
-                  >
-                    Location updated {Math.max(1, Math.floor((getServerTime() - fixTs) / 60000))} min ago
-                  </span>
-                )}
-                {riderLocation && orderLat && orderLng ? (
-                  <LiveRiderMap
-                    riderLat={riderLocation.lat}
-                    riderLng={riderLocation.lng}
-                    orderLat={orderLat}
-                    orderLng={orderLng}
-                    routePolyline={routePolyline}
-                  />
-                ) : locationTimedOut ? (
-                  // BUG-04 fix: After 30s with no location, show informative message instead of eternal loading
-                  <div className="h-full w-full bg-slate-900 flex flex-col items-center justify-center gap-3 px-8 text-center">
-                    <Map size={32} className="text-white/40" />
-                    <p className="text-xs font-bold text-white/60 uppercase tracking-widest">
-                      Rider location unavailable
-                    </p>
-                    <p className="text-[10px] text-white/30 leading-relaxed">
-                      Your rider is on the way but location sharing is unavailable right now.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="h-full w-full bg-slate-900 flex flex-col items-center justify-center gap-4">
-                    <div className="w-12 h-12 bg-white/10 rounded-full flex items-center justify-center animate-ping" />
-                    <Map size={32} className="text-white absolute" />
-                    <p className="text-[10px] font-black text-white/50 uppercase tracking-widest mt-12">
-                      Waiting for rider location...
-                    </p>
-                  </div>
-                )}
-              </motion.div>
-            </motion.div>
-          )}
+                    <motion.div
+                      animate={{
+                        backgroundColor: isCompleted || isActive ? 'var(--color-primary)' : 'rgba(241, 245, 249, 1)',
+                        scale: isActive ? 1.15 : 1,
+                        borderColor: isActive ? 'rgba(225, 29, 72, 0.2)' : 'transparent',
+                      }}
+                      transition={{ type: 'spring', stiffness: 300, damping: 20 }}
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg border-2 ${isCompleted || isActive ? 'text-white' : 'text-slate-300'}`}
+                    >
+                      {step.icon}
 
-          {/* Steps */}
-          <div className="space-y-12">
-            {steps.map((step, index) => {
-              const stepStatus = getStepStatus(step.id, index);
-              const isCompleted = stepStatus === 'completed';
-              const isActive = stepStatus === 'current';
+                      {isActive && status !== 'delivered' && (
+                        <motion.div
+                          animate={{ scale: [1, 1.6, 1], opacity: [0.5, 0, 0.5] }}
+                          transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
+                          className="absolute inset-0 bg-primary/30 rounded-2xl -z-10"
+                        />
+                      )}
+                    </motion.div>
 
-              return (
-                <div
-                  key={step.id}
-                  data-testid={`tracker-step-${step.id}`}
-                  data-step-status={isCompleted ? 'completed' : isActive ? 'current' : 'pending'}
-                  className="flex items-start gap-4 sm:gap-8 relative z-10"
-                >
-                  <motion.div
-                    animate={{
-                      backgroundColor: isCompleted || isActive ? 'var(--color-primary)' : 'rgba(241, 245, 249, 1)',
-                      scale: isActive ? 1.15 : 1,
-                      borderColor: isActive ? 'rgba(225, 29, 72, 0.2)' : 'transparent',
-                    }}
-                    transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg border-2 ${isCompleted || isActive ? 'text-white' : 'text-slate-300'}`}
-                  >
-                    {step.icon}
-
-                    {isActive && status !== 'delivered' && (
-                      <motion.div
-                        animate={{ scale: [1, 1.6, 1], opacity: [0.5, 0, 0.5] }}
-                        transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
-                        className="absolute inset-0 bg-primary/30 rounded-2xl -z-10"
-                      />
-                    )}
-                  </motion.div>
-
-                  <div className="flex-1 pb-2">
-                    <div className="flex items-center gap-4 mb-2">
-                      <h3
-                        className={`font-black uppercase tracking-[0.15em] text-sm font-mono transition-colors duration-500 ${
-                          isActive ? 'text-primary' : isCompleted ? 'text-slate-800' : 'text-slate-300'
+                    <div className="flex-1 pb-2">
+                      <div className="flex items-center gap-4 mb-2">
+                        <h3
+                          className={`font-black uppercase tracking-[0.15em] text-sm font-mono transition-colors duration-500 ${
+                            isActive ? 'text-primary' : isCompleted ? 'text-slate-800' : 'text-slate-300'
+                          }`}
+                        >
+                          {step.label}
+                        </h3>
+                        {isActive && <div className="status-glow bg-primary top-1" />}
+                      </div>
+                      <p
+                        className={`text-xs font-bold leading-relaxed transition-colors duration-500 ${
+                          isActive ? 'text-slate-600' : isCompleted ? 'text-slate-400' : 'text-slate-200'
                         }`}
                       >
-                        {step.label}
-                      </h3>
-                      {isActive && <div className="status-glow bg-primary top-1" />}
+                        {step.id === 'delivered' && status === 'out_for_delivery'
+                          ? 'Rider is arriving shortly...'
+                          : step.description}
+                      </p>
                     </div>
-                    <p
-                      className={`text-xs font-bold leading-relaxed transition-colors duration-500 ${
-                        isActive ? 'text-slate-600' : isCompleted ? 'text-slate-400' : 'text-slate-200'
-                      }`}
-                    >
-                      {step.id === 'delivered' && status === 'out_for_delivery'
-                        ? 'Rider is arriving shortly...'
-                        : step.description}
-                    </p>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
 
           {/* Rider Contact — only when out for delivery */}

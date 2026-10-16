@@ -83,7 +83,7 @@ test('Customer gets rider location updates consistently as rider moves along rou
 
   // 2. Customer opens tracking page
   await page.goto(`/track/order/${testOrderId}`);
-  await page.waitForSelector('button[title="Maximize Map"]');
+  await page.waitForSelector('button[title="Recenter Map"]');
 
   // Verify map container rendered
   const mapElement = page.locator('[data-testid="live-rider-map"]');
