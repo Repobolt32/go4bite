@@ -455,7 +455,7 @@ export async function toggleMenuItemFeatured(id: string, featured: boolean) {
   return { success: true, data };
 }
 
-type CategoryRow = { id: string; name: string; display_order: number | null; is_active: boolean | null; created_at?: string };
+export type CategoryRow = { id: string; name: string; display_order: number | null; is_active: boolean | null; created_at?: string };
 
 function validateCategoryName(name: unknown): { ok: true; value: string } | { ok: false; error: string } {
   const trimmed = typeof name === 'string' ? name.trim() : '';
