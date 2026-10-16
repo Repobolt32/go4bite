@@ -228,6 +228,35 @@ describe('distanceActions', () => {
     expect(result!.durationSeconds).toBe(0);
   });
 
+  it('requests the polyline in the field mask and returns it (single-call route reuse)', async () => {
+    process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+    const mockFetch = vi.fn().mockResolvedValue({
+      json: () => Promise.resolve({
+        routes: [{ distanceMeters: 2500, duration: '180s', polyline: { encodedPolyline: 'enc_route' } }],
+      }),
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const result = await getGoogleMapsRouteData(24.79, 85.01, 24.8, 85.02);
+
+    const [, init] = mockFetch.mock.calls[0] as [string, { headers: Record<string, string> }];
+    expect(init.headers['X-Goog-FieldMask']).toBe(
+      'routes.distanceMeters,routes.duration,routes.routeLabels,routes.polyline.encodedPolyline'
+    );
+    expect(result).toEqual({ distanceKm: 2.5, durationSeconds: 180, polyline: 'enc_route' });
+  });
+
+  it('proximity override returns polyline: null so the trip-start fallback still owns short hops', async () => {
+    process.env.GOOGLE_MAPS_API_KEY = 'test-key';
+    const mockFetch = vi.fn();
+    vi.stubGlobal('fetch', mockFetch);
+
+    const result = await getGoogleMapsRouteData(24.79, 85.01, 24.79, 85.01);
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(result).toEqual({ distanceKm: 0.01, durationSeconds: 60, polyline: null });
+  });
+
   describe('getGoogleMapsTripRouteData', () => {
     it('should return null when API key is missing', async () => {
       delete process.env.GOOGLE_MAPS_API_KEY;

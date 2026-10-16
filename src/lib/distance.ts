@@ -1,6 +1,8 @@
 export interface RouteData {
   distanceKm: number;
   durationSeconds: number;
+  /** Encoded road polyline when Google returned one; null/absent otherwise (proximity override, mocks, API omission). */
+  polyline?: string | null;
 }
 
 export interface RouteLeg {

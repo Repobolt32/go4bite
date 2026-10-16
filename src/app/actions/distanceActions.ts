@@ -110,7 +110,7 @@ export async function getGoogleMapsRouteData(
   const lngDiff = Math.abs(originLng - destLng);
   if (latDiff < 0.0002 && lngDiff < 0.0002) {
     logger.log('[getGoogleMapsRouteData] PROXIMITY OVERRIDE: Coordinates are virtually identical.');
-    return { distanceKm: 0.01, durationSeconds: 60 };
+    return { distanceKm: 0.01, durationSeconds: 60, polyline: null };
   }
 
   const apiKey = getGoogleMapsApiKey();
@@ -126,7 +126,7 @@ export async function getGoogleMapsRouteData(
       travelMode: 'DRIVE',
       requestedReferenceRoutes: ['SHORTER_DISTANCE'],
     },
-    'routes.distanceMeters,routes.duration,routes.routeLabels'
+    'routes.distanceMeters,routes.duration,routes.routeLabels,routes.polyline.encodedPolyline'
   );
   if (!routes || routes.length === 0) return null;
   const shortestRoute = pickShortestRoute(routes);
@@ -134,7 +134,7 @@ export async function getGoogleMapsRouteData(
   const distanceKm = shortestRoute.distanceMeters / 1000;
   // duration comes as "337s" — parse to seconds
   const durationSeconds = parseDurationSeconds(shortestRoute.duration);
-  return { distanceKm, durationSeconds };
+  return { distanceKm, durationSeconds, polyline: shortestRoute.polyline?.encodedPolyline ?? null };
 }
 
 /**
