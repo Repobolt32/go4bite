@@ -69,6 +69,10 @@ Before implementing complex features, **ask first**:
 - `src/lib/razorpay.ts` and auth code — require approval for changes
 - Don't claim "fixed" without running verification
 - NEVER delete or move any file or directory of any size in the workspace without obtaining explicit, unambiguous user confirmation and consent.
+- Before adding ANY billable external API call: grep the codebase for an
+  existing call to the same endpoint (and check recent commits) — reuse it,
+  widen its field mask, or cache its result instead of adding a duplicate.
+  If a new call is genuinely unavoidable, justify why reuse is impossible.
 
 ## Template Rules (go4bite is clone-per-restaurant; multi-tenant comes later)
 
