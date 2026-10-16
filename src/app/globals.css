@@ -194,3 +194,22 @@ body {
 .font-heading {
   font-family: var(--font-jakarta), sans-serif;
 }
+
+/* Customer-facing surfaces opt into a 10% smaller type ramp. Scoped to the
+   `.customer-type` wrapper so admin/rider keep the default scale. Line-height
+   tokens are unitless ratios, so they scale with font-size automatically. */
+.customer-type {
+  --text-xs: 0.675rem;
+  --text-sm: 0.7875rem;
+  --text-base: 0.9rem;
+  --text-lg: 1.0125rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.35rem;
+  --text-3xl: 1.6875rem;
+  --text-4xl: 2.025rem;
+  --text-5xl: 2.7rem;
+  --text-6xl: 3.375rem;
+  --text-7xl: 4.05rem;
+  --text-8xl: 5.4rem;
+  --text-9xl: 7.2rem;
+}

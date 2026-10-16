@@ -35,7 +35,7 @@ export default function OrderListPage({ params }: { params: Promise<{ phone: str
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="customer-type min-h-screen bg-gray-50 flex flex-col">
       <Header variant="light" />
       
       <main className="flex-1 p-6 max-w-2xl mx-auto w-full">
@@ -71,7 +71,7 @@ export default function OrderListPage({ params }: { params: Promise<{ phone: str
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                             <span className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">{formatFriendlyId(order.friendly_id, order.id)}</span>
-                            <span className={`px-3 sm:px-4 py-1.5 rounded-full text-[10px] sm:text-xs font-bold uppercase tracking-widest border ${getStatusColor(order.order_status || 'created')}`}>
+                            <span className={`px-3 sm:px-4 py-1.5 rounded-full text-[9px] sm:text-xs font-bold uppercase tracking-widest border ${getStatusColor(order.order_status || 'created')}`}>
                               {(order.order_status || 'created').replace(/_/g, ' ')}
                             </span>
                           </div>

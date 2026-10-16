@@ -24,7 +24,7 @@ export default function HomeFeed({ items, loading, getQuantity, onAdd, onRemove,
       <div className="bg-white border-b border-store-muted/10 px-6 pt-6 pb-5">
         <h1 className="font-display text-2xl font-bold text-store-ink tracking-tight">{restaurant.name}</h1>
         {restaurant.tagline && (
-          <p className="font-body text-[13px] text-store-muted mt-1">{restaurant.tagline}</p>
+          <p className="font-body text-[12px] text-store-muted mt-1">{restaurant.tagline}</p>
         )}
       </div>
 
@@ -34,7 +34,7 @@ export default function HomeFeed({ items, loading, getQuantity, onAdd, onRemove,
           <button
             type="button"
             onClick={onViewMenu}
-            className="font-body text-[12px] font-semibold text-store-accent"
+            className="font-body text-[11px] font-semibold text-store-accent"
           >
             View full menu →
           </button>

@@ -4,7 +4,7 @@ import { restaurant } from '../../config/restaurant';
 
 export default function LicenseLock() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center bg-neutral-950 text-white">
+    <div className="customer-type min-h-screen flex flex-col items-center justify-center px-6 text-center bg-neutral-950 text-white">
       <h1 className="text-2xl font-bold">{restaurant.name} is temporarily unavailable</h1>
       <p className="mt-3 text-neutral-400 max-w-md">
         Our ordering service is paused. Please call us directly to place your order.

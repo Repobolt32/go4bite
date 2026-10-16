@@ -1048,7 +1048,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
               <Navigation size={16} className="text-primary shrink-0" />
               <span className="flex flex-wrap items-center gap-2">
                 Delivery Pinpoint
-                <span className="text-[10px] text-primary bg-primary/10 px-2 py-0.5 rounded whitespace-nowrap">Required</span>
+                <span className="text-[9px] text-primary bg-primary/10 px-2 py-0.5 rounded whitespace-nowrap">Required</span>
               </span>
             </label>
             <button
@@ -1070,7 +1070,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
           )}
           {showMap && ((formData.lat && formData.lng) || mapPreview) && (
             <div className="mt-4">
-              <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">
+              <p className="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-1">
                 📍 Drag the pin to adjust your exact location
               </p>
               {mapLoadError ? (
@@ -1107,7 +1107,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       {/* Payment Information Note */}
       <section className="bg-white p-6 rounded-bento border-2 border-slate-50 shadow-sm relative overflow-hidden">
         {isTestMode && (
-          <div className="absolute top-0 right-0 bg-amber-500 text-white text-[8px] font-black px-3 py-1 rounded-bl-xl uppercase tracking-widest animate-pulse">
+          <div className="absolute top-0 right-0 bg-amber-500 text-white text-[7px] font-black px-3 py-1 rounded-bl-xl uppercase tracking-widest animate-pulse">
             Sandbox Mode
           </div>
         )}
@@ -1115,14 +1115,14 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
           <CreditCard size={24} strokeWidth={3} className="shrink-0" />
           <div className="min-w-0">
             <p className="text-xs font-black uppercase tracking-widest truncate sm:whitespace-normal">Secure Online Payment</p>
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-tight break-words">Powered by Razorpay • Cards, UPI, Netbanking</p>
+            <p className="text-[9px] font-bold text-slate-500 uppercase tracking-tight break-words">Powered by Razorpay • Cards, UPI, Netbanking</p>
           </div>
         </div>
 
         {isTestMode && (
           <div className="mt-4 p-3 bg-amber-50 border border-amber-100 rounded-xl">
-            <p className="text-[10px] font-bold text-amber-800 uppercase tracking-tight mb-1">⚠️ Sandbox Scan Limitation</p>
-            <p className="text-[9px] text-amber-600 font-bold leading-tight">
+            <p className="text-[9px] font-bold text-amber-800 uppercase tracking-tight mb-1">⚠️ Sandbox Scan Limitation</p>
+            <p className="text-[8px] text-amber-600 font-bold leading-tight">
               Real apps like PhonePe cannot scan Test QRs. To test UPI, select <span className="text-amber-700">UPI ID / VPA</span> in the modal and type <span className="bg-amber-100 px-1 rounded font-black text-amber-800">success@razorpay</span>
             </p>
           </div>
@@ -1177,14 +1177,14 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         </div>
         {offerResult.appliedOffers.length > 0 && (
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1 text-[10px] font-bold text-primary bg-primary/5 px-3 py-1.5 rounded-xl">
+            <div className="flex items-center gap-1 text-[9px] font-bold text-primary bg-primary/5 px-3 py-1.5 rounded-xl">
               <Tag size={12} /> {offerResult.appliedOffers.length} offer{offerResult.appliedOffers.length > 1 ? 's' : ''} applied
             </div>
             <button
               type="button"
               onClick={fetchOffers}
               disabled={offersLoading}
-              className="flex items-center gap-1 text-[10px] font-bold text-gray-400 hover:text-primary transition-colors"
+              className="flex items-center gap-1 text-[9px] font-bold text-gray-400 hover:text-primary transition-colors"
             >
               <RefreshCw size={12} className={offersLoading ? 'animate-spin' : ''} />
               Refresh

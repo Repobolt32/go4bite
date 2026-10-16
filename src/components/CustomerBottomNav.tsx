@@ -31,14 +31,14 @@ export default function CustomerBottomNav({ activeTab, onSelect, cartCount }: Cu
               type="button"
               onClick={() => onSelect(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
+              className={`relative flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold transition-colors ${
                 isActive ? 'text-store-pill' : 'text-store-muted'
               }`}
             >
               <span className="relative">
                 <Icon size={22} aria-hidden="true" />
                 {id === 'cart' && cartCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2.5 bg-store-accent text-white text-[10px] font-bold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2.5 bg-store-accent text-white text-[9px] font-bold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center">
                     {cartCount}
                   </span>
                 )}

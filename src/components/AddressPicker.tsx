@@ -64,9 +64,9 @@ export default function AddressPicker({
       {showCards && (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
               <span>Saved Delivery Addresses</span>
-              <span className="text-[9px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full font-bold">
+              <span className="text-[8px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full font-bold">
                 {addresses.length}
               </span>
             </p>
@@ -98,7 +98,7 @@ export default function AddressPicker({
                         {a.label}
                       </label>
                       {isSelected && (
-                        <span className="text-[9px] font-black uppercase bg-primary text-white px-2 py-0.5 rounded-md flex items-center gap-0.5">
+                        <span className="text-[8px] font-black uppercase bg-primary text-white px-2 py-0.5 rounded-md flex items-center gap-0.5">
                           <Check size={10} strokeWidth={3} /> Selected
                         </span>
                       )}
@@ -139,12 +139,12 @@ export default function AddressPicker({
 
                   <p
                     id={`address-desc-${a.id}`}
-                    className="text-[11px] text-slate-600 font-medium line-clamp-2 leading-relaxed mb-2"
+                    className="text-[10px] text-slate-600 font-medium line-clamp-2 leading-relaxed mb-2"
                   >
                     {a.address}
                   </p>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100/80 text-[10px] font-bold text-slate-500">
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100/80 text-[9px] font-bold text-slate-500">
                     <span>{a.distanceKm.toFixed(1)} km away</span>
                     {fee !== null && (
                       <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-black">
@@ -168,13 +168,13 @@ export default function AddressPicker({
             </div>
             <div>
               <p className="text-xs font-black text-gray-900 uppercase tracking-tight">Save this location for next time</p>
-              <p className="text-[10px] font-bold text-slate-500">Fast 1-tap checkout on your future orders</p>
+              <p className="text-[9px] font-bold text-slate-500">Fast 1-tap checkout on your future orders</p>
             </div>
           </div>
 
           {/* 1-Tap Quick Chips */}
           <div className="space-y-1.5">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Save address as:</p>
+            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Save address as:</p>
             <div className="flex flex-wrap items-center gap-2">
               {quickTags.map((tag) => {
                 const isActive = label.trim().toLowerCase() === tag.name.toLowerCase();

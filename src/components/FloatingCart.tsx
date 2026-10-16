@@ -23,12 +23,12 @@ export default function FloatingCart({ totalItems, totalPrice }: FloatingCartPro
           <div className="flex items-center gap-2 sm:gap-4">
             <div className="relative p-2 bg-white/20 rounded-xl">
               <ShoppingCart size={24} />
-              <span className="absolute -top-2 -right-2 bg-accent text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ring-2 ring-primary mb-1">
+              <span className="absolute -top-2 -right-2 bg-accent text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ring-2 ring-primary mb-1">
                 {totalItems}
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-[10px] uppercase font-bold tracking-widest text-white/70">Cart Total</span>
+              <span className="text-[9px] uppercase font-bold tracking-widest text-white/70">Cart Total</span>
               <span className="text-xl font-black">Rs {totalPrice}</span>
             </div>
           </div>

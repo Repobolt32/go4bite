@@ -12,6 +12,9 @@ export const useMenu = (category: Category | 'All') => {
   const [categoryMap, setCategoryMap] = useState<Map<string, string>>(new Map());
   const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
+  // True once a menu fetch has returned successfully. Distinguishes a genuinely
+  // empty menu from a not-yet-loaded/failed one so callers can safely act on it.
+  const [loaded, setLoaded] = useState(false);
 
   // Fetch categories once on mount
   useEffect(() => {
@@ -109,6 +112,7 @@ export const useMenu = (category: Category | 'All') => {
           logger.error('[useMenu] Invalid menu data:', validated.error);
           setMenuItems([]);
         }
+        setLoaded(true);
       }
       setLoading(false);
     };
@@ -118,5 +122,5 @@ export const useMenu = (category: Category | 'All') => {
     return () => { cancelled = true; };
   }, [category, categoryMap, categoriesLoaded]);
 
-  return { menuItems, categories, loading };
+  return { menuItems, categories, loading, loaded };
 };

@@ -123,6 +123,17 @@ export const useCart = () => {
     setItems([]);
   }, []);
 
+  // Drop cart lines whose menu item no longer exists (deleted or no longer
+  // available). Names/prices are snapshotted into localStorage, so without this
+  // a removed dish lingers in the cart forever. Call with the full live menu.
+  const reconcileCart = useCallback((menuItems: MenuItem[]) => {
+    const validIds = new Set(menuItems.map((item) => item.id));
+    setItems((prev) => {
+      const next = prev.filter((item) => validIds.has(item.id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, []);
+
   const totalItems = items.reduce((sum, i) => {
     const q = Number.isFinite(i.quantity) && Number.isInteger(i.quantity) && i.quantity >= 1 ? i.quantity : 0;
     return sum + q;
@@ -139,6 +150,7 @@ export const useCart = () => {
     addToCart, 
     removeFromCart, 
     clearCart,
+    reconcileCart,
     totalItems: mounted ? totalItems : 0, 
     totalPrice: mounted ? totalPrice : 0,
     mounted 

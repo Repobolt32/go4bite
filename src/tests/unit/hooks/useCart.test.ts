@@ -225,4 +225,75 @@ describe('useCart', () => {
     expect(result.current.totalItems).toBe(3); // 2 pizzas + 1 burger
     expect(result.current.totalPrice).toBe(550); // 400 + 150
   });
+
+  it('should drop cart lines whose dish no longer exists on reconcile', async () => {
+    const { useCart } = await import('@/hooks/useCart');
+    const { result, unmount } = renderHook(() => useCart());
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    await act(async () => {
+      result.current.addToCart({
+        id: '1',
+        name: 'Pizza',
+        price: 200,
+        category: 'Main Course' as const,
+        tags: [],
+        is_available: true,
+      });
+    });
+    await act(async () => {
+      result.current.addToCart({
+        id: '2',
+        name: 'Deleted Dish',
+        price: 250,
+        category: 'Starters' as const,
+        tags: [],
+        is_available: true,
+      });
+    });
+
+    expect(result.current.items).toHaveLength(2);
+
+    // Live menu only still contains '1' — '2' was deleted.
+    await act(async () => {
+      result.current.reconcileCart([
+        { id: '1', name: 'Pizza', price: 200, category: 'Main Course', tags: [], is_available: true },
+      ]);
+    });
+
+    expect(result.current.items).toHaveLength(1);
+    expect(result.current.items[0].id).toBe('1');
+
+    unmount();
+    const saved = JSON.parse(localStorage.getItem('resto_cart_v2') || '[]');
+    expect(saved).toHaveLength(1);
+    expect(saved[0].id).toBe('1');
+  });
+
+  it('should clear the cart when reconcile finds an empty menu', async () => {
+    const { useCart } = await import('@/hooks/useCart');
+    const { result } = renderHook(() => useCart());
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    await act(async () => {
+      result.current.addToCart({
+        id: '1',
+        name: 'Pizza',
+        price: 200,
+        category: 'Main Course' as const,
+        tags: [],
+        is_available: true,
+      });
+    });
+
+    await act(async () => {
+      result.current.reconcileCart([]);
+    });
+
+    expect(result.current.items).toHaveLength(0);
+  });
 });

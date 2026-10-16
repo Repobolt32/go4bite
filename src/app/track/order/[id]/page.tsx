@@ -109,7 +109,7 @@ export default function SingleOrderPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="customer-type min-h-screen bg-gray-50">
         <Header />
         <div className="flex items-center justify-center pt-20">
           <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin" />
@@ -120,7 +120,7 @@ export default function SingleOrderPage() {
 
   if (!order) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="customer-type min-h-screen bg-gray-50">
         <Header />
         <div className="text-center pt-20">
           <h2 className="font-heading text-2xl font-bold text-gray-900">
@@ -151,7 +151,7 @@ export default function SingleOrderPage() {
   const discountAmount = order.discount_amount ?? 0;
 
   return (
-    <div className="relative min-h-[100dvh] bg-gray-50 flex flex-col">
+    <div className="customer-type relative min-h-[100dvh] bg-gray-50 flex flex-col">
       {/* Fixed full-screen delivery map background — the sheet slides above it */}
       <div
         id="tracker-map-bg"

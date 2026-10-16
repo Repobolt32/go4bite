@@ -14,12 +14,13 @@ const h = vi.hoisted(() => {
     totalItems: 0,
     totalPrice: 0,
     mounted: true,
+    reconcileCart: () => {},
   };
   return { menuItems, cart };
 });
 
 vi.mock('@/hooks/useMenu', () => ({
-  useMenu: () => ({ menuItems: h.menuItems, categories: ['Main Course', 'Rice'], loading: false }),
+  useMenu: () => ({ menuItems: h.menuItems, categories: ['Main Course', 'Rice'], loading: false, loaded: true }),
 }));
 
 vi.mock('@/hooks/useCart', () => ({ useCart: () => h.cart }));

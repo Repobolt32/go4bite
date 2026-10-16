@@ -29,7 +29,7 @@ export default function Header({ variant = 'dark' }: { variant?: 'dark' | 'light
           aria-label="Track Order"
         >
           <Search size={18} className={isDark ? "text-gray-900" : "text-white"} aria-hidden="true" />
-          <span className="text-[13px] sm:text-[14px] md:text-[15px] font-bold ml-2">Track Order</span>
+          <span className="text-[12px] sm:text-[13px] md:text-[14px] font-bold ml-2">Track Order</span>
         </motion.button>
       </Link>
     </header>

@@ -12,7 +12,7 @@ function SuccessContent() {
   const trackHref = orderId ? `/track/order/${encodeURIComponent(orderId)}` : '/track';
 
   return (
-    <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center">
+    <div className="customer-type min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center">
       <motion.div
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
@@ -79,7 +79,7 @@ export default function SuccessPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-white flex items-center justify-center">
+        <div className="customer-type min-h-screen bg-white flex items-center justify-center">
           <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
         </div>
       }

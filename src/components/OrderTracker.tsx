@@ -325,18 +325,18 @@ export default function OrderTracker({
         getServerTime() - fixTs > 60000 && (
         <span
           data-testid="rider-fix-age"
-          className="absolute bottom-3 left-3 z-20 px-3 py-1.5 rounded-full bg-amber-500/90 text-white text-[9px] font-black uppercase tracking-widest font-mono shadow-lg"
+          className="absolute bottom-3 left-3 z-20 px-3 py-1.5 rounded-full bg-amber-500/90 text-white text-[8px] font-black uppercase tracking-widest font-mono shadow-lg"
         >
           Location updated {Math.max(1, Math.floor((getServerTime() - fixTs) / 60000))} min ago
         </span>
       )}
       {showWaitingChip && (
-        <span className="absolute left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap px-4 py-2 rounded-full bg-white/95 text-slate-400 text-[10px] font-black uppercase tracking-widest shadow-lg">
+        <span className="absolute left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap px-4 py-2 rounded-full bg-white/95 text-slate-400 text-[9px] font-black uppercase tracking-widest shadow-lg">
           Waiting for rider location...
         </span>
       )}
       {showUnavailableChip && (
-        <span className="absolute left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap px-4 py-2 rounded-full bg-white/95 text-amber-600 text-[10px] font-black uppercase tracking-widest shadow-lg">
+        <span className="absolute left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap px-4 py-2 rounded-full bg-white/95 text-amber-600 text-[9px] font-black uppercase tracking-widest shadow-lg">
           Rider location unavailable
         </span>
       )}
@@ -392,11 +392,11 @@ export default function OrderTracker({
             
             {customerHelpMessage ? (
               <div className="bg-emerald-50/50 border border-emerald-100/50 text-emerald-800 p-4 rounded-2xl flex flex-col gap-1">
-                <span className="text-[10px] font-black uppercase tracking-widest font-mono text-emerald-600">✓ Help Request Sent</span>
+                <span className="text-[9px] font-black uppercase tracking-widest font-mono text-emerald-600">✓ Help Request Sent</span>
                 <p className="text-xs font-medium leading-relaxed font-mono">
                   &ldquo;{customerHelpMessage}&rdquo;
                 </p>
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-1">
+                <span className="text-[8px] font-bold text-slate-400 uppercase tracking-wider mt-1">
                   We will contact you shortly on your registered phone number.
                 </span>
               </div>
@@ -440,7 +440,7 @@ export default function OrderTracker({
                     }
                   }}
                   disabled={isSendingHelp || !helpInput.trim()}
-                  className="self-end px-6 py-3 bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-slate-800 disabled:opacity-50 transition-all font-mono shadow-md"
+                  className="self-end px-6 py-3 bg-slate-900 text-white rounded-2xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-slate-800 disabled:opacity-50 transition-all font-mono shadow-md"
                 >
                   {isSendingHelp ? 'Sending...' : 'Send Message'}
                 </button>
@@ -452,19 +452,19 @@ export default function OrderTracker({
           <div className="border-t border-slate-100 pt-6 flex flex-col items-center gap-3">
             {restaurant.phone ? (
               <>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] text-center">
+                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-[0.2em] text-center">
                   📞 Need immediate support? Call Restaurant
                 </p>
                 <a
                   href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
-                  className="flex items-center justify-center gap-2 px-6 py-4 bg-white border border-slate-200 text-slate-800 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all w-full max-w-xs font-mono shadow-sm"
+                  className="flex items-center justify-center gap-2 px-6 py-4 bg-white border border-slate-200 text-slate-800 rounded-2xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all w-full max-w-xs font-mono shadow-sm"
                 >
                   <Phone size={14} className="text-slate-600" />
                   {restaurant.phone}
                 </a>
               </>
             ) : null}
-            <p className="text-[9px] font-medium text-slate-400 text-center max-w-sm leading-relaxed mt-2 uppercase tracking-wide">
+            <p className="text-[8px] font-medium text-slate-400 text-center max-w-sm leading-relaxed mt-2 uppercase tracking-wide">
               ℹ️ If you paid online, your manual refund will be processed by the restaurant within 24 hours.
             </p>
           </div>
@@ -608,14 +608,14 @@ export default function OrderTracker({
                 </div>
                 <div>
                   <h4 className="text-sm font-black uppercase tracking-widest text-slate-800">Rider On the Way</h4>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Your food is coming!</p>
+                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-tight">Your food is coming!</p>
                 </div>
               </div>
 
               {riderPhone && (
                 <a
                   href={`tel:${riderPhone}`}
-                  className="flex items-center justify-center gap-2 px-6 py-4 bg-white border border-slate-200 text-slate-800 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all font-mono"
+                  className="flex items-center justify-center gap-2 px-6 py-4 bg-white border border-slate-200 text-slate-800 rounded-2xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all font-mono"
                 >
                   <Phone size={16} /> Call Rider
                 </a>
@@ -632,7 +632,7 @@ export default function OrderTracker({
                     <h4 className="text-xs font-black uppercase tracking-widest text-red-600">
                       Are you absolutely sure you want to cancel? ({timeLeft}s)
                     </h4>
-                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+                    <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">
                       Please provide an optional reason for cancellation:
                     </p>
                     <textarea
@@ -671,7 +671,7 @@ export default function OrderTracker({
                           }
                         }}
                         disabled={isCancelling}
-                        className="flex-1 py-3 bg-red-600 text-white rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-red-700 disabled:opacity-50 transition-all font-mono shadow-sm"
+                        className="flex-1 py-3 bg-red-600 text-white rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-700 disabled:opacity-50 transition-all font-mono shadow-sm"
                       >
                         {isCancelling ? 'Cancelling...' : 'Yes, Cancel Order'}
                       </button>
@@ -682,7 +682,7 @@ export default function OrderTracker({
                           setCancelError(null);
                         }}
                         disabled={isCancelling}
-                        className="px-6 py-3 bg-white border border-slate-200 text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all font-mono"
+                        className="px-6 py-3 bg-white border border-slate-200 text-slate-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all font-mono"
                       >
                         Keep Order
                       </button>
@@ -694,13 +694,13 @@ export default function OrderTracker({
                       <h4 className="text-xs font-black uppercase tracking-widest text-slate-800">
                         Need to cancel? ({timeLeft}s remaining)
                       </h4>
-                      <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                      <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">
                         Address check: you can self-cancel within this window.
                       </p>
                     </div>
                     <button
                       onClick={() => setShowCancelConfirm(true)}
-                      className="w-full sm:w-auto px-6 py-3 border border-red-200 text-red-600 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-red-50 transition-all font-mono shadow-sm"
+                      className="w-full sm:w-auto px-6 py-3 border border-red-200 text-red-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-50 transition-all font-mono shadow-sm"
                     >
                       Cancel Order
                     </button>
@@ -712,14 +712,14 @@ export default function OrderTracker({
                     <h4 className="text-xs font-black uppercase tracking-widest text-slate-800">
                       Need to cancel or change details?
                     </h4>
-                    <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-relaxed">
+                    <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider leading-relaxed">
                       The kitchen is actively preparing your order. Please call the restaurant directly to request changes.
                     </p>
                   </div>
                   {restaurant.phone ? (
                     <a
                       href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
-                      className="flex items-center justify-center gap-2 px-6 py-3 bg-red-600 text-white rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-red-700 transition-all font-mono shadow-md w-full sm:w-auto text-center"
+                      className="flex items-center justify-center gap-2 px-6 py-3 bg-red-600 text-white rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-700 transition-all font-mono shadow-md w-full sm:w-auto text-center"
                     >
                       <Phone size={12} /> Call Restaurant
                     </a>
@@ -744,13 +744,13 @@ export default function OrderTracker({
             }`} />
             <Wifi size={14} className={realtimeConnected ? 'text-emerald-500' : 'text-amber-500'} />
           </div>
-          <span className={`text-[10px] font-black uppercase tracking-widest font-mono ${
+          <span className={`text-[9px] font-black uppercase tracking-widest font-mono ${
             realtimeConnected ? 'text-emerald-600' : 'text-amber-600'
           }`}>
             {realtimeConnected ? 'Live Sync: Active' : 'Reconnecting...'}
           </span>
         </div>
-        <p className="text-[9px] font-bold text-slate-300 uppercase tracking-[0.2em] text-center">
+        <p className="text-[8px] font-bold text-slate-300 uppercase tracking-[0.2em] text-center">
           {`${restaurant.name} Delivery Network`}
         </p>
       </div>
