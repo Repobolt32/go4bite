@@ -49,6 +49,7 @@ import {
   addMenuItem,
   updateMenuItem,
   getCategories,
+  toggleMenuItemFeatured,
   deleteMenuItem,
   uploadDishImage,
 } from '@/app/actions/adminActions';
@@ -598,6 +599,60 @@ describe('adminActions', () => {
       const result = await getCategories();
       expect(result.success).toBe(true);
       expect(result.data).toEqual(mockData);
+    });
+  });
+
+  describe('toggleMenuItemFeatured', () => {
+    const readRow = (tags: unknown) => ({
+      select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { tags }, error: null }) }) }),
+    });
+    const writeRow = (data: unknown, error: unknown = null) => {
+      mocks.mockUpdate.mockReturnValueOnce({
+        eq: () => ({ select: () => ({ single: () => Promise.resolve({ data, error }) }) }),
+      });
+      return { update: mocks.mockUpdate };
+    };
+
+    it('adds the Most Ordered tag and preserves existing tags', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce(readRow(['Recommended']))
+        .mockReturnValueOnce(writeRow({ id: VALID_ITEM, tags: ['Recommended', 'Most Ordered'] }));
+      const result = await toggleMenuItemFeatured(VALID_ITEM, true);
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ tags: ['Recommended', 'Most Ordered'] });
+    });
+
+    it('removes the Most Ordered tag', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce(readRow(['Most Ordered', 'Recommended']))
+        .mockReturnValueOnce(writeRow({ id: VALID_ITEM, tags: ['Recommended'] }));
+      const result = await toggleMenuItemFeatured(VALID_ITEM, false);
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ tags: ['Recommended'] });
+    });
+
+    it('rejects an invalid id without touching the DB', async () => {
+      const result = await toggleMenuItemFeatured('bad id!', true);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Invalid menu item ID');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('returns the DB error when the update fails', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce(readRow([]))
+        .mockReturnValueOnce(writeRow(null, { message: 'boom' }));
+      const result = await toggleMenuItemFeatured(VALID_ITEM, true);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('boom');
+    });
+
+    it('rejects without an admin session', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      const result = await toggleMenuItemFeatured(VALID_ITEM, true);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Unauthorized');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
   });
 

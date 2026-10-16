@@ -415,6 +415,46 @@ export async function getCategories() {
   return { success: true, data };
 }
 
+export async function toggleMenuItemFeatured(id: string, featured: boolean) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+
+  if (!isValidMenuItemId(id)) return { success: false, error: 'Invalid menu item ID' };
+
+  const { data: current, error: readError } = await supabaseAdmin
+    .from('menu_items')
+    .select('tags')
+    .eq('id', id)
+    .single();
+
+  if (readError || !current) {
+    logger.error('Failed to read menu item tags:', readError);
+    return { success: false, error: readError?.message || 'Menu item not found' };
+  }
+
+  const existing = Array.isArray(current.tags) ? (current.tags as string[]) : [];
+  const FEATURED_TAG = 'Most Ordered';
+  const nextTags = featured
+    ? Array.from(new Set([...existing, FEATURED_TAG]))
+    : existing.filter((t) => t !== FEATURED_TAG);
+
+  const { data, error } = await supabaseAdmin
+    .from('menu_items')
+    .update({ tags: nextTags })
+    .eq('id', id)
+    .select()
+    .single();
+
+  if (error) {
+    logger.error('Failed to toggle featured item:', error);
+    return { success: false, error: error.message };
+  }
+
+  revalidatePath('/admin/menu');
+  revalidatePath('/');
+  return { success: true, data };
+}
+
 export async function deleteMenuItem(id: string) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
