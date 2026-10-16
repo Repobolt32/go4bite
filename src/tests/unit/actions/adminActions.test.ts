@@ -50,6 +50,11 @@ import {
   updateMenuItem,
   getCategories,
   toggleMenuItemFeatured,
+  createCategory,
+  updateCategory,
+  reorderCategory,
+  toggleCategoryActive,
+  deleteCategory,
   deleteMenuItem,
   uploadDishImage,
 } from '@/app/actions/adminActions';
@@ -652,6 +657,144 @@ describe('adminActions', () => {
       const result = await toggleMenuItemFeatured(VALID_ITEM, true);
       expect(result.success).toBe(false);
       expect(result.error).toBe('Unauthorized');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  const VALID_CAT = 'c1a2b3c4-d5e6-7890-1234-567890abcdef';
+
+  describe('createCategory', () => {
+    const readCats = (data: unknown, error: unknown = null) => ({ select: () => Promise.resolve({ data, error }) });
+    const insertedRow = (row: unknown) => {
+      mocks.mockInsert.mockReturnValueOnce({ select: () => ({ single: () => Promise.resolve({ data: row, error: null }) }) });
+      return { insert: mocks.mockInsert };
+    };
+
+    it('creates a category with the next display_order', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce(readCats([{ id: 'c1', name: 'Starters', display_order: 1 }, { id: 'c2', name: 'Main Course', display_order: 2 }]))
+        .mockReturnValueOnce(insertedRow({ id: VALID_CAT, name: 'Desserts', display_order: 3, is_active: true }));
+      const result = await createCategory('Desserts');
+      expect(result.success).toBe(true);
+      expect(result.data?.name).toBe('Desserts');
+      expect(mocks.mockInsert).toHaveBeenCalledWith([{ name: 'Desserts', display_order: 3, is_active: true }]);
+    });
+
+    it('trims the name before insert', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce(readCats([]))
+        .mockReturnValueOnce(insertedRow({ id: VALID_CAT, name: 'Drinks', display_order: 1, is_active: true }));
+      await createCategory('  Drinks  ');
+      expect(mocks.mockInsert).toHaveBeenCalledWith([{ name: 'Drinks', display_order: 1, is_active: true }]);
+    });
+
+    it('rejects an empty name', async () => {
+      const result = await createCategory('   ');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Category name is required.');
+      expect(mocks.mockInsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects a name longer than 60 characters', async () => {
+      const result = await createCategory('x'.repeat(61));
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Category name must be 60 characters or fewer.');
+      expect(mocks.mockInsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects a case-insensitive duplicate', async () => {
+      mocks.mockFrom.mockReturnValueOnce(readCats([{ id: 'c1', name: 'starters', display_order: 1 }]));
+      const result = await createCategory('Starters');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Category already exists.');
+      expect(mocks.mockInsert).not.toHaveBeenCalled();
+    });
+
+    it('returns the read error when the categories query fails', async () => {
+      mocks.mockFrom.mockReturnValueOnce(readCats(null, { message: 'boom' }));
+      const result = await createCategory('Desserts');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('boom');
+    });
+
+    it('rejects without an admin session', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      const result = await createCategory('Desserts');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Unauthorized');
+      expect(mocks.mockInsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateCategory', () => {
+    const readCats = (data: unknown, error: unknown = null) => ({ select: () => Promise.resolve({ data, error }) });
+    const updatedRow = (row: unknown) => {
+      mocks.mockUpdate.mockReturnValueOnce({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: row, error: null }) }) }) });
+      return { update: mocks.mockUpdate };
+    };
+
+    it('renames a category, excluding itself from the duplicate check', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce(readCats([{ id: VALID_CAT, name: 'Desserts', display_order: 3 }]))
+        .mockReturnValueOnce(updatedRow({ id: VALID_CAT, name: 'Sweets', display_order: 3, is_active: true }));
+      const result = await updateCategory(VALID_CAT, 'Sweets');
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ name: 'Sweets' });
+    });
+
+    it('rejects renaming to another category name', async () => {
+      mocks.mockFrom.mockReturnValueOnce(readCats([{ id: 'other', name: 'Drinks', display_order: 1 }]));
+      const result = await updateCategory(VALID_CAT, 'Drinks');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Category already exists.');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty name', async () => {
+      const result = await updateCategory(VALID_CAT, '  ');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Category name is required.');
+    });
+  });
+
+  describe('reorderCategory', () => {
+    it('swaps display_order with the previous category on up', async () => {
+      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [
+        { id: 'a', name: 'A', display_order: 1 },
+        { id: 'b', name: 'B', display_order: 2 },
+      ], error: null }) });
+      mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
+      const result = await reorderCategory('b', 'up');
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ display_order: 2 });
+    });
+
+    it('is a no-op at the top', async () => {
+      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [
+        { id: 'a', name: 'A', display_order: 1 },
+        { id: 'b', name: 'B', display_order: 2 },
+      ], error: null }) });
+      const result = await reorderCategory('a', 'up');
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('toggleCategoryActive', () => {
+    it('updates is_active', async () => {
+      mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
+      const result = await toggleCategoryActive(VALID_CAT, false);
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ is_active: false });
+    });
+  });
+
+  describe('deleteCategory', () => {
+    it('hard deletes the category row', async () => {
+      mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
+      const result = await deleteCategory(VALID_CAT);
+      expect(result.success).toBe(true);
+      expect(mocks.mockDelete).toHaveBeenCalled();
       expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
   });
