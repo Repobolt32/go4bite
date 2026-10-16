@@ -43,7 +43,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
       <div className="flex flex-1 flex-col text-left min-w-0">
         {/* Bestseller badge — restyled to store accent */}
         {isBestseller && (
-          <div className="inline-flex self-start bg-store-accent text-white px-2.5 py-1 rounded-store-pill text-[10px] font-semibold uppercase tracking-[0.08em] items-center gap-1 shadow-sm mb-2 font-body">
+          <div className="inline-flex self-start bg-store-accent text-white px-2.5 py-1 rounded-store-pill text-[11px] font-semibold uppercase tracking-[0.08em] items-center gap-1 shadow-sm mb-2 font-body">
             <span role="img" aria-label="Bestseller Logo">🔥</span>
             Bestseller
           </div>
@@ -55,7 +55,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
             <div className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-green-600' : 'bg-red-600'}`} />
           </div>
           <div className="flex flex-col min-w-0">
-            <h3 className="font-display font-semibold text-[17px] leading-tight text-store-ink tracking-tight [text-wrap:balance]">
+            <h3 className="font-display font-semibold text-[15px] leading-tight text-store-ink tracking-tight [text-wrap:balance]">
               {item.name}
             </h3>
           </div>
@@ -63,24 +63,24 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
 
         {/* Description — if present on item */}
         {item.description && (
-          <p className="font-body text-[13px] leading-5 text-store-muted mt-1 line-clamp-2">
+          <p className="font-body text-[12px] leading-5 text-store-muted mt-1 line-clamp-2">
             {item.description}
           </p>
         )}
 
         {/* Social Proof / Order Count (Selective) */}
         {showOrderCount && (
-          <p className="font-body text-[10px] font-medium text-store-muted uppercase tracking-widest mt-1">
+          <p className="font-body text-[11px] font-medium text-store-muted uppercase tracking-widest mt-1">
             120+ orders this week
           </p>
         )}
 
         {/* Category line */}
-        <p className="font-body text-store-muted text-[10px] font-medium mt-1 uppercase tracking-wider">{item.category}</p>
+        <p className="font-body text-store-muted text-[11px] font-medium mt-1 uppercase tracking-wider">{item.category}</p>
 
         {/* Price row — anchored to bottom */}
         <div className="mt-auto pt-3 flex flex-wrap items-center gap-3">
-          <span className="font-display text-lg sm:text-xl font-bold text-store-ink tracking-tight min-w-0">
+          <span className="font-display text-base sm:text-lg font-bold text-store-ink tracking-tight min-w-0">
             Rs {item.price}
           </span>
           {/* Fallback CTA when no thumb exists — keep action accessible */}
@@ -108,7 +108,7 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
                 <button
                   onClick={onAdd}
                   aria-label={`Add ${item.name} to cart`}
-                  className="bg-store-pill text-white rounded-store-pill px-5 py-2 text-xs font-semibold shadow-md hover:opacity-90 transition-all active:scale-95 flex items-center gap-1.5 font-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-store-accent focus-visible:ring-offset-2"
+                  className="bg-store-pill text-white rounded-store-pill px-5 py-2 text-[11px] font-semibold shadow-md hover:opacity-90 transition-all active:scale-95 flex items-center gap-1.5 font-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-store-accent focus-visible:ring-offset-2"
                 >
                   Add <Plus size={14} strokeWidth={3} aria-hidden="true" />
                 </button>

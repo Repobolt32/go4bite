@@ -18,7 +18,7 @@ export default function CategoryTabs({ categories, activeCategory, onSelect }: C
   const allCategories: (Category | 'All')[] = ['All', ...(categories as Category[])];
 
   const pillBase =
-    "px-5 py-2.5 rounded-store-pill text-[14px] font-semibold whitespace-nowrap transition-all duration-200";
+    "px-5 py-2.5 rounded-store-pill text-[13px] font-semibold whitespace-nowrap transition-all duration-200";
 
   return (
     <>
