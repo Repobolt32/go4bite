@@ -221,16 +221,30 @@ export default function MenuManagementClient({
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to hide this item from the menu?')) return;
+    if (!confirm('Delete this dish permanently? This cannot be undone.')) return;
 
     setLoading(id);
     const result = await deleteMenuItem(id);
     if (result.success) {
-      setItems(prev => prev.map(i => i.id === id ? { ...i, is_available: false } : i));
+      setItems(prev => prev.filter(i => i.id !== id));
     } else {
       push('Error: ' + result.error, 'error');
     }
     setLoading(null);
+  };
+
+  const handleToggleFeatured = async (item: MenuItem) => {
+    const isFeatured = item.tags.includes('Most Ordered');
+    const next = !isFeatured;
+    setItems(prev => prev.map(i => i.id === item.id ? {
+      ...i,
+      tags: next ? Array.from(new Set([...i.tags, 'Most Ordered'])) : i.tags.filter(t => t !== 'Most Ordered'),
+    } : i));
+    const result = await toggleMenuItemFeatured(item.id, next);
+    if (!result.success) {
+      push('Failed to update featured: ' + result.error, 'error');
+      setItems(prev => prev.map(i => i.id === item.id ? { ...i, tags: item.tags } : i));
+    }
   };
 
   const handleToggleAvailability = async (id: string, currentStatus: boolean) => {
@@ -403,6 +417,14 @@ export default function MenuManagementClient({
                         <div className="flex items-start justify-between mb-2">
                           <h3 className="font-black text-slate-900 leading-tight">{item.name}</h3>
                           <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => handleToggleFeatured(item)}
+                              className={`p-2 rounded-xl transition-all ${item.tags.includes('Most Ordered') ? 'bg-amber-50 text-amber-500 hover:bg-amber-100' : 'text-slate-400 hover:text-amber-500 hover:bg-amber-50'}`}
+                              aria-label={`${item.tags.includes('Most Ordered') ? 'Unfeature' : 'Feature'} ${item.name} on Home`}
+                              title={item.tags.includes('Most Ordered') ? 'Remove from Highly Ordered' : 'Feature on Home'}
+                            >
+                              <Star size={18} fill={item.tags.includes('Most Ordered') ? 'currentColor' : 'none'} />
+                            </button>
                             <button
                               onClick={() => handleOpenEditModal(item)}
                               className="p-2 text-slate-400 hover:text-primary hover:bg-primary/5 rounded-xl transition-all"

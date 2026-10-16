@@ -263,4 +263,20 @@ describe('MenuManagementClient integration', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Uncategorized' })).toBeInTheDocument());
     confirmSpy.mockRestore();
   });
+
+  it('features a dish and calls toggleMenuItemFeatured optimistically', async () => {
+    const featureItem: MenuItem = { ...mockItem, id: 'item-2', name: 'Jeera Rice', category_id: 'cat-2', category: 'Breads', tags: [] };
+    render(<MenuManagementClient initialItems={[featureItem]} categories={categories} />);
+    fireEvent.click(screen.getByRole('button', { name: /feature Jeera Rice on Home/i }));
+    await waitFor(() => expect(adminMocks.toggleMenuItemFeatured).toHaveBeenCalledWith('item-2', true));
+  });
+
+  it('hard-deletes a dish and removes it from the grid', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<MenuManagementClient initialItems={[mockItem]} categories={categories} />);
+    fireEvent.click(screen.getByRole('button', { name: /delete Butter Chicken/i }));
+    await waitFor(() => expect(adminMocks.deleteMenuItem).toHaveBeenCalledWith('item-1'));
+    await waitFor(() => expect(screen.queryByText('Butter Chicken')).not.toBeInTheDocument());
+    confirmSpy.mockRestore();
+  });
 });
