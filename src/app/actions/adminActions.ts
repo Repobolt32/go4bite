@@ -634,11 +634,11 @@ export async function deleteMenuItem(id: string) {
 
   const { error } = await supabaseAdmin
     .from('menu_items')
-    .update({ is_available: false })
+    .delete()
     .eq('id', id);
 
   if (error) {
-    logger.error('Failed to soft delete menu item:', error);
+    logger.error('Failed to delete menu item:', error);
     return { success: false, error: error.message };
   }
 

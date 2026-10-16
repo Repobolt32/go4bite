@@ -800,10 +800,19 @@ describe('adminActions', () => {
   });
 
   describe('deleteMenuItem', () => {
-    it('should soft delete (set is_available=false)', async () => {
+    it('hard deletes the menu item (no soft is_available write)', async () => {
       mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
       const result = await deleteMenuItem(VALID_ITEM);
       expect(result.success).toBe(true);
+      expect(mocks.mockDelete).toHaveBeenCalled();
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('returns the DB error on failure', async () => {
+      mocks.mockEq.mockReturnValue(Promise.resolve({ error: { message: 'DB error' } }));
+      const result = await deleteMenuItem(VALID_ITEM);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('DB error');
     });
   });
 
