@@ -10,6 +10,12 @@ vi.mock('@/app/actions/adminActions', () => ({
   toggleItemAvailability: vi.fn(),
   updateItemPrice: vi.fn(),
   uploadDishImage: vi.fn(),
+  createCategory: vi.fn(),
+  updateCategory: vi.fn(),
+  reorderCategory: vi.fn(),
+  toggleCategoryActive: vi.fn(),
+  deleteCategory: vi.fn(),
+  toggleMenuItemFeatured: vi.fn(),
 }));
 
 vi.mock('@/app/actions/settingsActions', () => ({

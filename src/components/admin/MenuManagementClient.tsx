@@ -13,6 +13,10 @@ import {
   Trash2,
   Edit2,
   Loader2,
+  FolderPlus,
+  Star,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import {
   addMenuItem,
@@ -20,12 +24,19 @@ import {
   deleteMenuItem,
   toggleItemAvailability,
   updateItemPrice,
+  toggleMenuItemFeatured,
+  createCategory,
+  updateCategory,
+  reorderCategory,
+  toggleCategoryActive,
+  deleteCategory,
 } from '@/app/actions/adminActions';
 import { MenuItem, Category, CategoryData } from '@/types/menu';
 import { useToast } from '@/components/ui/ToastProvider';
 import { canOptimizeImageSrc } from '@/lib/imageOptimization';
 import MenuItemFormModal, { MenuFormState } from './MenuItemFormModal';
 import PriceEditCell from './PriceEditCell';
+import CategoryFormModal from './CategoryFormModal';
 
 export default function MenuManagementClient({
   initialItems,
@@ -43,6 +54,12 @@ export default function MenuManagementClient({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('add');
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
+
+  // Category management (local so mutations reflect without reload)
+  const [cats, setCats] = useState<CategoryData[]>(categories);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [categoryModalMode, setCategoryModalMode] = useState<'create' | 'edit'>('create');
+  const [editingCategory, setEditingCategory] = useState<CategoryData | null>(null);
 
   // Delivery Radius Settings
   const [radius, setRadius] = useState(10);
@@ -81,6 +98,92 @@ export default function MenuManagementClient({
     setModalMode('edit');
     setSelectedItem(item);
     setIsModalOpen(true);
+  };
+
+  const handleOpenCreateCategory = () => {
+    setCategoryModalMode('create');
+    setEditingCategory(null);
+    setIsCategoryModalOpen(true);
+  };
+
+  const handleOpenEditCategory = (cat: CategoryData) => {
+    setCategoryModalMode('edit');
+    setEditingCategory(cat);
+    setIsCategoryModalOpen(true);
+  };
+
+  const handleCategorySubmit = async (name: string): Promise<boolean> => {
+    if (categoryModalMode === 'edit' && editingCategory) {
+      const result = await updateCategory(editingCategory.id, name);
+      if (!result.success) {
+        push('Failed to rename category: ' + result.error, 'error');
+        return false;
+      }
+      setCats(prev => prev.map(c => c.id === editingCategory.id ? { ...c, name } : c));
+      setItems(prev => prev.map(i => i.category_id === editingCategory.id ? { ...i, category: name as Category } : i));
+      setIsCategoryModalOpen(false);
+      setEditingCategory(null);
+      push('Category renamed!', 'success');
+      return true;
+    }
+    const result = await createCategory(name);
+    if (!result.success) {
+      push('Failed to create category: ' + result.error, 'error');
+      return false;
+    }
+    if (result.data) setCats(prev => [...prev, result.data as CategoryData]);
+    setIsCategoryModalOpen(false);
+    push('Category created!', 'success');
+    return true;
+  };
+
+  const handleReorderCategory = async (cat: CategoryData, direction: 'up' | 'down') => {
+    const ordered = [...cats].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
+    const index = ordered.findIndex(c => c.id === cat.id);
+    const swapIndex = direction === 'up' ? index - 1 : index + 1;
+    if (index === -1 || swapIndex < 0 || swapIndex >= ordered.length) return;
+    const a = ordered[index];
+    const b = ordered[swapIndex];
+    const result = await reorderCategory(cat.id, direction);
+    if (!result.success) {
+      push('Failed to reorder category: ' + result.error, 'error');
+      return;
+    }
+    setCats(prev => prev.map(c =>
+      c.id === a.id ? { ...c, display_order: b.display_order }
+      : c.id === b.id ? { ...c, display_order: a.display_order }
+      : c
+    ));
+  };
+
+  const handleToggleCategoryActive = async (cat: CategoryData) => {
+    const next = !cat.is_active;
+    setCats(prev => prev.map(c => c.id === cat.id ? { ...c, is_active: next } : c));
+    const result = await toggleCategoryActive(cat.id, next);
+    if (!result.success) {
+      push('Failed to update category: ' + result.error, 'error');
+      setCats(prev => prev.map(c => c.id === cat.id ? { ...c, is_active: cat.is_active } : c));
+    }
+  };
+
+  const handleDeleteCategory = async (cat: CategoryData) => {
+    const count = items.filter(i => i.category_id === cat.id || i.category === cat.name).length;
+    const msg = count > 0
+      ? `This category has ${count} dish${count === 1 ? '' : 'es'} — they'll become uncategorized. Delete "${cat.name}"?`
+      : `Delete category "${cat.name}"?`;
+    if (!confirm(msg)) return;
+    const result = await deleteCategory(cat.id);
+    if (!result.success) {
+      push('Error: ' + result.error, 'error');
+      return;
+    }
+    setCats(prev => prev.filter(c => c.id !== cat.id));
+    setItems(prev => prev.map(i =>
+      (i.category_id === cat.id || i.category === cat.name)
+        ? { ...i, category_id: undefined, category: 'Uncategorized' as Category }
+        : i
+    ));
+    push('Category deleted!', 'success');
   };
 
   const handleSubmit = async (formData: MenuFormState): Promise<boolean> => {
@@ -159,10 +262,19 @@ export default function MenuManagementClient({
     setLoading(null);
   };
 
-  // Group items by category (using the prop list to ensure order and completeness)
-  const displayCategories = categories.length > 0
-    ? categories
-    : Array.from(new Set(items.map(i => i.category || 'Uncategorized'))).map(name => ({ id: name, name } as CategoryData));
+  const realCats = [...cats].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
+  const hasOrphans = items.some(i => !i.category_id || !realCats.some(c => c.id === i.category_id));
+  const displayCategories: CategoryData[] = realCats.length > 0
+    ? (hasOrphans
+        ? [...realCats, { id: 'uncategorized', name: 'Uncategorized', display_order: 9999, is_active: true }]
+        : realCats)
+    : Array.from(new Set(items.map(i => i.category || 'Uncategorized')))
+        .map(name => ({ id: name, name, display_order: 0, is_active: true } as CategoryData));
+
+  const groupItems = (cat: CategoryData) =>
+    cat.id === 'uncategorized'
+      ? items.filter(i => !i.category_id || !realCats.some(c => c.id === i.category_id))
+      : items.filter(i => i.category_id === cat.id || i.category === cat.name);
 
   return (
     <div className="space-y-12 pb-32">
@@ -174,12 +286,20 @@ export default function MenuManagementClient({
             <h2 className="text-sm font-black text-slate-400 uppercase tracking-widest">Menu</h2>
             <p className="text-slate-500 text-sm">Add a new dish to your menu.</p>
           </div>
-          <button
-            onClick={handleOpenAddModal}
-            className="shrink-0 flex items-center justify-center gap-2 bg-primary text-white px-6 py-4 md:py-3 rounded-2xl font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20"
-          >
-            <Plus size={20} /> Add New Dish
-          </button>
+          <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+            <button
+              onClick={handleOpenCreateCategory}
+              className="flex items-center justify-center gap-2 bg-white text-slate-900 border-2 border-slate-200 px-5 py-3 rounded-2xl font-black uppercase tracking-widest text-xs hover:border-slate-300 hover:scale-105 active:scale-95 transition-all"
+            >
+              <FolderPlus size={18} /> New Category
+            </button>
+            <button
+              onClick={handleOpenAddModal}
+              className="flex items-center justify-center gap-2 bg-primary text-white px-6 py-4 md:py-3 rounded-2xl font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20"
+            >
+              <Plus size={20} /> Add New Dish
+            </button>
+          </div>
         </div>
 
         {/* Card 2 — Delivery Radius */}
@@ -223,13 +343,30 @@ export default function MenuManagementClient({
             </div>
             <h2 className="font-heading text-xl font-bold tracking-tight text-slate-800 uppercase tracking-widest">{cat.name}</h2>
             <div className="flex-1 h-[1px] bg-slate-100" />
+            {cat.id !== 'uncategorized' && (
+              <div className="flex items-center gap-1">
+                <button onClick={() => handleReorderCategory(cat, 'up')} aria-label={`Move ${cat.name} up`} title="Move up" className="p-2 text-slate-400 hover:text-primary hover:bg-primary/5 rounded-xl transition-all">
+                  <ArrowUp size={18} />
+                </button>
+                <button onClick={() => handleReorderCategory(cat, 'down')} aria-label={`Move ${cat.name} down`} title="Move down" className="p-2 text-slate-400 hover:text-primary hover:bg-primary/5 rounded-xl transition-all">
+                  <ArrowDown size={18} />
+                </button>
+                <button onClick={() => handleOpenEditCategory(cat)} aria-label={`Rename ${cat.name}`} title="Rename" className="p-2 text-slate-400 hover:text-primary hover:bg-primary/5 rounded-xl transition-all">
+                  <Edit2 size={18} />
+                </button>
+                <button onClick={() => handleToggleCategoryActive(cat)} aria-label={cat.is_active ? `Hide ${cat.name}` : `Show ${cat.name}`} title={cat.is_active ? 'Hide' : 'Show'} className={`p-2 rounded-xl transition-all ${cat.is_active ? 'bg-green-50 text-green-600 hover:bg-green-100' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>
+                  {cat.is_active ? <Eye size={18} /> : <EyeOff size={18} />}
+                </button>
+                <button onClick={() => handleDeleteCategory(cat)} aria-label={`Delete category ${cat.name}`} title="Delete" className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all">
+                  <Trash2 size={18} />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             <AnimatePresence>
-              {items
-                .filter(i => (i.category_id === cat.id) || (i.category === cat.name))
-                .map((item) => (
+              {groupItems(cat).map((item) => (
                   <motion.div
                     layout
                     key={item.id}
@@ -328,11 +465,18 @@ export default function MenuManagementClient({
           </div>
         </section>
       ))}
+      <CategoryFormModal
+        isOpen={isCategoryModalOpen}
+        mode={categoryModalMode}
+        initialName={editingCategory?.name}
+        onClose={() => { setIsCategoryModalOpen(false); setEditingCategory(null); }}
+        onSubmit={handleCategorySubmit}
+      />
       <MenuItemFormModal
         isOpen={isModalOpen}
         mode={modalMode}
         initialItem={selectedItem}
-        categories={categories}
+        categories={cats}
         onClose={() => setIsModalOpen(false)}
         onSubmit={handleSubmit}
         push={push}

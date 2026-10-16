@@ -27,6 +27,12 @@ const adminMocks = vi.hoisted(() => ({
   toggleItemAvailability: vi.fn().mockResolvedValue({ success: true }),
   updateItemPrice: vi.fn().mockResolvedValue({ success: true }),
   uploadDishImage: vi.fn().mockResolvedValue({ success: true, url: 'https://example.com/img.jpg' }),
+  createCategory: vi.fn().mockResolvedValue({ success: true, data: { id: 'cat-new', name: 'Desserts', display_order: 3, is_active: true } }),
+  updateCategory: vi.fn().mockResolvedValue({ success: true, data: { id: 'cat-1', name: 'Renamed', display_order: 1, is_active: true } }),
+  reorderCategory: vi.fn().mockResolvedValue({ success: true }),
+  toggleCategoryActive: vi.fn().mockResolvedValue({ success: true }),
+  deleteCategory: vi.fn().mockResolvedValue({ success: true }),
+  toggleMenuItemFeatured: vi.fn().mockResolvedValue({ success: true, data: {} }),
 }));
 
 vi.mock('@/app/actions/adminActions', () => adminMocks);
@@ -213,7 +219,7 @@ describe('MenuManagementClient integration', () => {
     const nameInput = await screen.findByLabelText(/Dish Name/i);
     fireEvent.change(nameInput, { target: { value: 'Paneer Tikka' } });
     fireEvent.change(screen.getByLabelText(/Price \(Rs\)/i), { target: { value: '200' } });
-    fireEvent.change(screen.getByLabelText(/Category/i), { target: { value: 'cat-1' } });
+    fireEvent.change(screen.getByLabelText(/^Category$/i), { target: { value: 'cat-1' } });
     const urlInput = screen.getByLabelText(/Image/i);
     fireEvent.change(urlInput, { target: { value: 'https://images.unsplash.com/photo-888' } });
     fireEvent.click(screen.getByText('Create Dish'));
@@ -227,5 +233,34 @@ describe('MenuManagementClient integration', () => {
     fireEvent.change(radiusInput, { target: { value: '7' } });
     fireEvent.click(screen.getByText('Save Radius'));
     await waitFor(() => expect(settingsMocks.updateAppSettings).toHaveBeenCalledWith({ max_delivery_radius: 7 }));
+  });
+
+  it('creates a category and renders its section without reload', async () => {
+    render(<MenuManagementClient initialItems={[mockItem]} categories={categories} />);
+    fireEvent.click(screen.getByRole('button', { name: /new category/i }));
+    fireEvent.change(await screen.findByLabelText(/Category Name/i), { target: { value: 'Desserts' } });
+    fireEvent.click(screen.getByRole('button', { name: /create category/i }));
+    await waitFor(() => expect(adminMocks.createCategory).toHaveBeenCalledWith('Desserts'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Desserts' })).toBeInTheDocument());
+    expect(screen.queryByLabelText(/Category Name/i)).not.toBeInTheDocument();
+  });
+
+  it('renames a category in place', async () => {
+    render(<MenuManagementClient initialItems={[mockItem]} categories={categories} />);
+    fireEvent.click(screen.getByRole('button', { name: /rename Main Course/i }));
+    fireEvent.change(await screen.findByLabelText(/Category Name/i), { target: { value: 'Mains' } });
+    fireEvent.click(screen.getByRole('button', { name: /save category/i }));
+    await waitFor(() => expect(adminMocks.updateCategory).toHaveBeenCalledWith('cat-1', 'Mains'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Mains' })).toBeInTheDocument());
+  });
+
+  it('warns with the dish count and moves dishes to Uncategorized on delete', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<MenuManagementClient initialItems={[mockItem]} categories={categories} />);
+    fireEvent.click(screen.getByRole('button', { name: /delete category Main Course/i }));
+    await waitFor(() => expect(adminMocks.deleteCategory).toHaveBeenCalledWith('cat-1'));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('1 dish'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Uncategorized' })).toBeInTheDocument());
+    confirmSpy.mockRestore();
   });
 });
