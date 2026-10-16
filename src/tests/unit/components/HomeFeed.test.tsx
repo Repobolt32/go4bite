@@ -22,9 +22,11 @@ describe('HomeFeed', () => {
     expect(screen.queryByLabelText('Add Jeera Rice to cart')).not.toBeInTheDocument();
   });
 
-  it('falls back to all available dishes when nothing is tagged', () => {
+  it('hides the Highly Ordered section when nothing is tagged (no all-dishes fallback)', () => {
     render(<HomeFeed items={untagged} loading={false} {...base} />);
-    expect(screen.getByLabelText('Add Jeera Rice to cart')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Highly Ordered' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Add Jeera Rice to cart')).not.toBeInTheDocument();
+    expect(screen.getByText(/no featured dishes yet/i)).toBeInTheDocument();
   });
 
   it('calls onViewMenu when the full-menu link is tapped', () => {
