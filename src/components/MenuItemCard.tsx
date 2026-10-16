@@ -19,8 +19,6 @@ interface MenuItemCardProps {
 export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuItemCardProps) {
   // Logic derivations based on feedback (UI only, no DB change)
   const isBestseller = item.tags.includes('Recommended') || item.tags.includes('Most Ordered');
-  const isChicken = item.name.toLowerCase().includes('chicken');
-  const showOrderCount = isChicken; // Example: only show for chicken items as per feedback
 
   const [imgError, setImgError] = useState(false);
   
@@ -65,13 +63,6 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
         {item.description && (
           <p className="font-body text-[11px] leading-5 text-store-muted mt-1 line-clamp-2">
             {item.description}
-          </p>
-        )}
-
-        {/* Social Proof / Order Count (Selective) */}
-        {showOrderCount && (
-          <p className="font-body text-[10px] font-medium text-store-muted uppercase tracking-widest mt-1">
-            120+ orders this week
           </p>
         )}
 

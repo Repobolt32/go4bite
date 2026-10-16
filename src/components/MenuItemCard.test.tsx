@@ -148,5 +148,17 @@ describe('MenuItemCard', () => {
     expect(legacyContainer.querySelector('.border-green-600')).toBeInTheDocument();
     expect(legacyContainer.querySelector('.border-red-600')).not.toBeInTheDocument();
   });
+
+  it('does not render fake chicken order-count hack for chicken items', () => {
+    render(
+      <MenuItemCard
+        item={mockItem}
+        quantity={0}
+        onAdd={() => {}}
+        onRemove={() => {}}
+      />
+    );
+    expect(screen.queryByText(/120\+ orders this week/i)).not.toBeInTheDocument();
+  });
 });
 
