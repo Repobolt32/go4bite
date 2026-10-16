@@ -111,6 +111,7 @@ type ComputedOrderPricing =
       deliveryFee: number;
       distanceKm: number;
       durationSeconds: number;
+      routePolyline: string | null;
       discountAmount: number;
       appliedOffers: ReturnType<typeof applyOffers>['appliedOffers'];
       priceMap: Map<string, number>;
@@ -216,6 +217,7 @@ async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPric
   }
   const distanceKm = routeData.distanceKm;
   const durationSeconds = routeData.durationSeconds;
+  const routePolyline = routeData.polyline ?? null;
   let deliveryFee = calculateDeliveryFee(distanceKm);
 
   // Enforce max delivery radius
@@ -236,6 +238,7 @@ async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPric
     deliveryFee,
     distanceKm,
     durationSeconds,
+    routePolyline,
     discountAmount,
     appliedOffers: offerResult.appliedOffers,
     priceMap,
@@ -400,6 +403,21 @@ export async function createOrder(input: OrderInput) {
     }
 
     logger.log(`[createOrder] SUCCESS: Order created atomically in DB with ID: ${orderId}`);
+
+    // Persist the checkout-computed road route with the order so trip start
+    // (ensureOrderRoutePolyline) early-returns instead of paying for a second
+    // Compute Routes call. Best-effort enrichment: if this write fails the
+    // dispatch-time fallback fetch still runs, so never fail the order for it.
+    // route_fetched_at intentionally stays NULL — it marks trip-start fetches.
+    if (pricing.routePolyline) {
+      const { error: routeError } = await supabaseAdmin
+        .from('orders')
+        .update({ route_polyline: pricing.routePolyline })
+        .eq('id', orderId);
+      if (routeError) {
+        logger.warn('[createOrder] route_polyline store failed (non-fatal):', routeError.message);
+      }
+    }
 
     // Set customer_session cookie so tracking pages can authenticate the customer.
     // Read any existing session first and append this order id — overwriting would

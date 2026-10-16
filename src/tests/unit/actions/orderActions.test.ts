@@ -541,6 +541,32 @@ authMocks.verifyCustomerSession.mockReset();
       expect(result.error).toContain('clone-config.sql step 3');
       expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
+
+    it('stores the checkout route polyline on the new order (trip start will skip its Google call)', async () => {
+      distanceMocks.getGoogleMapsRouteData.mockResolvedValueOnce({
+        distanceKm: 2.5,
+        durationSeconds: 300,
+        polyline: 'ENC_CHECKOUT',
+      });
+
+      const result = await createOrder({ ...validInput, lat: 24.791, lng: 85.011 });
+
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ route_polyline: 'ENC_CHECKOUT' });
+    });
+
+    it('skips the polyline store when Google returned none (proximity/failure) — dispatch fallback stays authoritative', async () => {
+      distanceMocks.getGoogleMapsRouteData.mockResolvedValueOnce({
+        distanceKm: 2.5,
+        durationSeconds: 300,
+      });
+
+      const result = await createOrder({ ...validInput, lat: 24.792, lng: 85.012 });
+
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
   });
 
   describe('createOrder license gate', () => {

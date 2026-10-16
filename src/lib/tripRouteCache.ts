@@ -1,4 +1,4 @@
-import type { TripRouteData } from '@/lib/distance';
+import type { RouteData, TripRouteData } from '@/lib/distance';
 
 export const TRIP_CACHE_TTL_MS = 120 * 1000;
 
@@ -31,9 +31,9 @@ export async function fetchTripRouteCached(
   return trip;
 }
 
-const legCache = new Map<string, CacheEntry<{ distanceKm: number; durationSeconds: number }>>();
+const legCache = new Map<string, CacheEntry<RouteData>>();
 
-export function getCachedLegRoute(key: string): { distanceKm: number; durationSeconds: number } | null {
+export function getCachedLegRoute(key: string): RouteData | null {
   const hit = legCache.get(key);
   if (!hit) return null;
   if (Date.now() - hit.ts >= TRIP_CACHE_TTL_MS) {
@@ -45,7 +45,7 @@ export function getCachedLegRoute(key: string): { distanceKm: number; durationSe
 
 export function setCachedLegRoute(
   key: string,
-  leg: { distanceKm: number; durationSeconds: number }
+  leg: RouteData
 ): void {
   legCache.set(key, { value: leg, ts: Date.now() });
 }
@@ -65,8 +65,8 @@ export function clearTripRouteCaches(): void {
 
 export async function fetchLegRouteCached(
   key: string,
-  call: () => Promise<{ distanceKm: number; durationSeconds: number } | null>,
-): Promise<{ distanceKm: number; durationSeconds: number } | null> {
+  call: () => Promise<RouteData | null>,
+): Promise<RouteData | null> {
   const hit = legCache.get(key);
   if (hit) {
     if (Date.now() - hit.ts < TRIP_CACHE_TTL_MS) return hit.value;
