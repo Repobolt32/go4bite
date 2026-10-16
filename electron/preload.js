@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   reportAcceptResult: (result) => ipcRenderer.send('accept-order-result', result),
   dismissOrder: (orderData) => ipcRenderer.send('dismiss-order', orderData),
   printReceipt: (kind, dto) => ipcRenderer.invoke('print-receipt', kind, dto),
-  testPrint: () => ipcRenderer.invoke('test-print'),
+  testPrint: (ip) => ipcRenderer.invoke('test-print', ip),
   getPrintConfig: () => ipcRenderer.invoke('get-print-config'),
   setPrintConfig: (ip) => ipcRenderer.invoke('set-print-config', ip),
   onNewOrder: (callback) => {

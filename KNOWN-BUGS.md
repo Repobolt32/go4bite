@@ -103,4 +103,28 @@ the web dashboard streams while mounted.
 ---
 
 ## Not in scope / parked
-- Printer code not working — user: "leave it, for now."
+- Printer code not working — RESOLVED 2026-10-16 (see "Printer (thermal ESC/POS) — resolved" section below).
+
+---
+
+## Printer (thermal ESC/POS) — resolved 2026-10-16
+
+Formerly parked as "Printer code not working" (2026-10-11). Root causes found:
+
+1. `node-thermal-printer` was declared but never installed — crashed Electron on
+   `require`. Fixed 2026-10-10 (`00627c9`); verified bundled inside the packaged
+   asar (`release/win-unpacked/resources/app.asar` contains the lib + its deps).
+2. "Test Print" ignored the typed IP (used the SAVED config), so testing an IP
+   before pressing Save errored "Printer not configured". Fixed: the `test-print`
+   IPC now accepts the field value (`printReceipt.js#testPrint(ip)`); Save is still
+   required to persist the IP.
+3. Expected-behavior notes: printing works ONLY in the Electron desktop app
+   (browser shows "Printing requires the desktop app"), and auto-print was removed
+   by design on 2026-10-14 — KOT/Bill are manual buttons on owner order cards.
+
+Wire-level verification (hardware-free, 2026-10-16): real `kot.js`/`bill.js` +
+real `node-thermal-printer@4.6.1` (EPSON, tcp 9100) against a raw TCP capture —
+KOT renders order no/type/items at 48 cols; bill renders GST split correctly
+(INR 600 taxable -> CGST 14.29 + SGST 14.28) and grand total equals the stored
+`total_amount` (round-off line reconciles any delta). Unit suites green:
+`electronPrint`, `printing/client`, `printActions`, `PrinterSettingsPanel`.

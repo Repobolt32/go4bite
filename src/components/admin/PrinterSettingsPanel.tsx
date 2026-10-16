@@ -6,7 +6,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 interface PrintApi {
   getPrintConfig: () => Promise<{ ip: string } | null>;
   setPrintConfig: (ip: string) => Promise<{ success: boolean; data?: { ip: string }; error?: string }>;
-  testPrint: () => Promise<{ ok: boolean; error?: string }>;
+  testPrint: (ip?: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export default function PrinterSettingsPanel() {
@@ -40,7 +40,7 @@ export default function PrinterSettingsPanel() {
   };
 
   const testPrint = async () => {
-    const res = await api().testPrint();
+    const res = await api().testPrint(ip.trim());
     if (res.ok) push('Test slip sent to printer.', 'success');
     else push(res.error ?? 'Test print failed', 'error');
   };

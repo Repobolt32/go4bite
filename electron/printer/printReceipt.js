@@ -21,11 +21,16 @@ function loadPrintConfig() {
   return null;
 }
 
-function savePrintConfig(ip) {
+function validateIp(ip) {
   const clean = String(ip || '').trim();
   if (!/^[0-9]{1,3}(\.[0-9]{1,3}){3}$/.test(clean)) {
     throw new Error('Enter a valid printer IP, e.g. 192.168.1.50');
   }
+  return clean;
+}
+
+function savePrintConfig(ip) {
+  const clean = validateIp(ip);
   fs.mkdirSync(path.dirname(configPath()), { recursive: true });
   fs.writeFileSync(configPath(), JSON.stringify({ ip: clean }, null, 2));
   return { ip: clean };
@@ -62,8 +67,13 @@ async function printReceipt(kind, dto) {
   }
 }
 
-async function testPrint() {
-  const cfg = loadPrintConfig();
+async function testPrint(ip) {
+  let cfg;
+  try {
+    cfg = typeof ip === 'string' && ip.trim() ? { ip: validateIp(ip) } : loadPrintConfig();
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
   if (!cfg) return { ok: false, error: 'Printer not configured — set printer IP in Settings' };
   try {
     const printer = makePrinter(cfg);
@@ -80,4 +90,4 @@ async function testPrint() {
   }
 }
 
-module.exports = { printReceipt, testPrint, loadPrintConfig, savePrintConfig };
+module.exports = { printReceipt, testPrint, loadPrintConfig, savePrintConfig, validateIp };

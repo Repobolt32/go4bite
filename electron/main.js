@@ -288,7 +288,7 @@ ipcMain.handle('print-receipt', async (_event, kind, dto) => {
   return printerService.printReceipt(kind, dto);
 });
 
-ipcMain.handle('test-print', () => printerService.testPrint());
+ipcMain.handle('test-print', (_event, ip) => printerService.testPrint(ip));
 
 ipcMain.handle('get-print-config', () => printerService.loadPrintConfig());
 

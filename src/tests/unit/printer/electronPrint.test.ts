@@ -8,10 +8,15 @@ import kot from '../../../../electron/printer/kot.js';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import bill from '../../../../electron/printer/bill.js';
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore CJS module; `electron` require yields no `app` under vitest, which the
+// service tolerates (loadPrintConfig catches) — only non-printing branches are tested.
+import printService from '../../../../electron/printer/printReceipt.js';
 
 const { computeBillMath } = billMath;
 const { buildKOT } = kot;
 const { buildBill } = bill;
+const { testPrint, validateIp } = printService;
 
 function makePrinterStub() {
   const calls: string[] = [];
@@ -114,5 +119,23 @@ describe('buildBill', () => {
     const p = makePrinterStub();
     buildBill(p, { ...dto, paymentMethod: 'cod' });
     expect(p.calls).toContain('println:Cash on Delivery');
+  });
+});
+
+describe('printReceipt service — testPrint(ip) handling', () => {
+  it('validateIp trims and accepts a valid IPv4', () => {
+    expect(validateIp(' 192.168.1.50 ')).toBe('192.168.1.50');
+  });
+
+  it('testPrint rejects an invalid IP without touching the printer', async () => {
+    const res = await testPrint('not-an-ip');
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/valid printer IP/);
+  });
+
+  it('testPrint reports not configured when nothing is saved and no IP is passed', async () => {
+    const res = await testPrint();
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/not configured/);
   });
 });

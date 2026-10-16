@@ -37,6 +37,24 @@ describe('PrinterSettingsPanel', () => {
     await waitFor(() => expect(api.setPrintConfig).toHaveBeenCalledWith('192.168.1.60'));
 
     fireEvent.click(screen.getByRole('button', { name: /test print/i }));
-    await waitFor(() => expect(api.testPrint).toHaveBeenCalled());
+    await waitFor(() => expect(api.testPrint).toHaveBeenCalledWith('192.168.1.60'));
+  });
+
+  it('tests the typed IP even before saving (no "not configured" trap)', async () => {
+    const api = {
+      getPrintConfig: vi.fn().mockResolvedValue(null),
+      setPrintConfig: vi.fn(),
+      testPrint: vi.fn().mockResolvedValue({ ok: true }),
+    };
+    // @ts-expect-error test injection
+    window.electronAPI = api;
+
+    render(<PrinterSettingsPanel />);
+    const input = await screen.findByLabelText(/printer ip/i);
+    fireEvent.change(input, { target: { value: '192.168.1.77' } });
+    fireEvent.click(screen.getByRole('button', { name: /test print/i }));
+
+    await waitFor(() => expect(api.testPrint).toHaveBeenCalledWith('192.168.1.77'));
+    expect(api.setPrintConfig).not.toHaveBeenCalled();
   });
 });
