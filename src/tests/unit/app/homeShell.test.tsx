@@ -62,4 +62,11 @@ describe('customer tab shell', () => {
     render(<Home />);
     expect(screen.getByRole('link', { name: /checkout/i })).toHaveAttribute('href', '/checkout');
   });
+
+  it('shows the Hero on the home tab and its CTA switches to the Menu tab', () => {
+    render(<Home />);
+    fireEvent.click(screen.getByRole('button', { name: /explore menu/i }));
+    expect(screen.getAllByRole('button', { name: 'Main Course' }).length).toBeGreaterThanOrEqual(1);
+  });
 });
+

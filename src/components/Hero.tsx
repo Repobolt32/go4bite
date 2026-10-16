@@ -5,7 +5,7 @@ import { ArrowRight, Star } from "lucide-react";
 import Image from "next/image";
 import { restaurant } from "../../config/restaurant";
 
-export default function Hero() {
+export default function Hero({ onExplore }: { onExplore?: () => void }) {
   const scrollToMenu = () => {
     const menuSection = document.getElementById("menu-section");
     if (menuSection) {
@@ -94,7 +94,7 @@ export default function Hero() {
 
           <div className="flex flex-col sm:flex-row items-center gap-8">
             <button
-              onClick={scrollToMenu}
+              onClick={onExplore ?? scrollToMenu}
               className="group relative px-7 py-4 sm:px-10 sm:py-5 bg-[#dc1e0a] text-white font-bold rounded-2xl flex items-center gap-3 transition-all duration-300 shadow-[0_10px_25px_-5px_rgba(220,30,10,0.4)] hover:shadow-[0_15px_30px_-5px_rgba(220,30,10,0.5)] hover:scale-[1.02] active:scale-95 text-base sm:text-lg overflow-hidden"
               style={{
                 background: 'linear-gradient(135deg, #dc1e0a 0%, #991b1b 100%)'
@@ -151,7 +151,7 @@ export default function Hero() {
           {/* Pure Isolated Object: Surgically extracted dish with zero background noise */}
           <div className="relative group">
              <Image 
-              src="/hero-dish-isolated-pure.png" 
+              src={restaurant.heroImage} 
               alt="Signature Biryani"
               width={500}
               height={500}
