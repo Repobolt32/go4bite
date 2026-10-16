@@ -851,4 +851,82 @@ describe('adminActions', () => {
       expect(result.url).toBeDefined();
     });
   });
+
+  describe('edge cases: featured toggle', () => {
+    const readRow = (tags: unknown) => ({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { tags }, error: null }) }) }) });
+    const writeRow = () => {
+      mocks.mockUpdate.mockReturnValueOnce({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: {}, error: null }) }) }) });
+      return { update: mocks.mockUpdate };
+    };
+
+    it('does not duplicate Most Ordered when starring an already-starred dish', async () => {
+      mocks.mockFrom.mockReturnValueOnce(readRow(['Most Ordered'])).mockReturnValueOnce(writeRow());
+      await toggleMenuItemFeatured(VALID_ITEM, true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ tags: ['Most Ordered'] });
+    });
+
+    it('treats non-array tags as empty', async () => {
+      mocks.mockFrom.mockReturnValueOnce(readRow(null)).mockReturnValueOnce(writeRow());
+      await toggleMenuItemFeatured(VALID_ITEM, true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ tags: ['Most Ordered'] });
+    });
+  });
+
+  describe('edge cases: categories', () => {
+    const readCats = (data: unknown) => ({ select: () => Promise.resolve({ data, error: null }) });
+    const updatedRow = (row: unknown) => {
+      mocks.mockUpdate.mockReturnValueOnce({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: row, error: null }) }) }) });
+      return { update: mocks.mockUpdate };
+    };
+    const insertedRow = (row: unknown) => {
+      mocks.mockInsert.mockReturnValueOnce({ select: () => ({ single: () => Promise.resolve({ data: row, error: null }) }) });
+      return { insert: mocks.mockInsert };
+    };
+
+    it('allows renaming a category to its own name (case-insensitive self-exclusion)', async () => {
+      mocks.mockFrom.mockReturnValueOnce(readCats([{ id: VALID_CAT, name: 'Desserts', display_order: 1 }])).mockReturnValueOnce(updatedRow({ id: VALID_CAT, name: 'desserts' }));
+      const result = await updateCategory(VALID_CAT, 'desserts');
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects a 61-character rename', async () => {
+      const result = await updateCategory(VALID_CAT, 'x'.repeat(61));
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Category name must be 60 characters or fewer.');
+    });
+
+    it('accepts exactly 60 characters on create', async () => {
+      mocks.mockFrom.mockReturnValueOnce(readCats([])).mockReturnValueOnce(insertedRow({ id: VALID_CAT, name: 'x'.repeat(60) }));
+      const result = await createCategory('x'.repeat(60));
+      expect(result.success).toBe(true);
+    });
+
+    it('reorder down at the bottom is a no-op', async () => {
+      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [{ id: 'a', display_order: 1 }, { id: 'b', display_order: 2 }], error: null }) });
+      const result = await reorderCategory('b', 'down');
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('reorder with an unknown id errors', async () => {
+      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [{ id: 'a', display_order: 1 }], error: null }) });
+      const result = await reorderCategory(VALID_CAT, 'up');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Category not found');
+    });
+
+    it('deleteCategory surfaces DB errors', async () => {
+      mocks.mockEq.mockReturnValue(Promise.resolve({ error: { message: 'fk' } }));
+      const result = await deleteCategory(VALID_CAT);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('fk');
+    });
+
+    it('toggleCategoryActive surfaces DB errors', async () => {
+      mocks.mockEq.mockReturnValue(Promise.resolve({ error: { message: 'nope' } }));
+      const result = await toggleCategoryActive(VALID_CAT, true);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('nope');
+    });
+  });
 });

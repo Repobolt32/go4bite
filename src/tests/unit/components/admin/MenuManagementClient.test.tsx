@@ -279,4 +279,49 @@ describe('MenuManagementClient integration', () => {
     await waitFor(() => expect(screen.queryByText('Butter Chicken')).not.toBeInTheDocument());
     confirmSpy.mockRestore();
   });
+
+  it('keeps the section and calls nothing when category deletion is cancelled', () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<MenuManagementClient initialItems={[mockItem]} categories={categories} />);
+    fireEvent.click(screen.getByRole('button', { name: /delete category Main Course/i }));
+    expect(adminMocks.deleteCategory).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Main Course' })).toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
+
+  it('keeps the dish when delete is cancelled', () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<MenuManagementClient initialItems={[mockItem]} categories={categories} />);
+    fireEvent.click(screen.getByRole('button', { name: /delete Butter Chicken/i }));
+    expect(adminMocks.deleteMenuItem).not.toHaveBeenCalled();
+    expect(screen.getByText('Butter Chicken')).toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
+
+  it('rolls the star back when the featured action fails', async () => {
+    adminMocks.toggleMenuItemFeatured.mockResolvedValueOnce({ success: false, error: 'nope' });
+    const featureItem: MenuItem = { ...mockItem, tags: [] };
+    render(<MenuManagementClient initialItems={[featureItem]} categories={categories} />);
+    fireEvent.click(screen.getByRole('button', { name: /feature Butter Chicken on Home/i }));
+    await waitFor(() => expect(adminMocks.toggleMenuItemFeatured).toHaveBeenCalledWith('item-1', true));
+    await waitFor(() => expect(screen.getByRole('button', { name: /feature Butter Chicken on Home/i })).toBeInTheDocument());
+  });
+
+  it('shows an Uncategorized section for a dish with no category', async () => {
+    const orphan: MenuItem = { ...mockItem, id: 'item-9', name: 'Mystery Dish', category_id: undefined, category: 'Other' };
+    render(<MenuManagementClient initialItems={[orphan]} categories={categories} />);
+    expect(await screen.findByRole('heading', { name: 'Uncategorized' })).toBeInTheDocument();
+    expect(screen.getByText('Mystery Dish')).toBeInTheDocument();
+  });
+
+  it('moves dishes into Uncategorized when the last category is deleted', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<MenuManagementClient initialItems={[mockItem]} categories={[categories[0]]} />);
+    fireEvent.click(screen.getByRole('button', { name: /delete category Main Course/i }));
+    await waitFor(() => expect(adminMocks.deleteCategory).toHaveBeenCalledWith('cat-1'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Uncategorized' })).toBeInTheDocument());
+    expect(screen.getByText('Butter Chicken')).toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
 });
+

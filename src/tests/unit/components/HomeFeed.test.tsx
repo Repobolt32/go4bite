@@ -35,4 +35,24 @@ describe('HomeFeed', () => {
     fireEvent.click(screen.getByRole('button', { name: /view full menu/i }));
     expect(onViewMenu).toHaveBeenCalled();
   });
+
+  it('shows a dish tagged only Recommended', () => {
+    const recommended = [{ ...tagged[0], id: '3', name: 'Gulab Jamun', tags: ['Recommended'] }];
+    render(<HomeFeed items={recommended} loading={false} {...base} />);
+    expect(screen.getByRole('heading', { name: 'Highly Ordered' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Add Gulab Jamun to cart')).toBeInTheDocument();
+  });
+
+  it('renders no heading while loading', () => {
+    render(<HomeFeed items={tagged} loading={true} {...base} />);
+    expect(screen.queryByRole('heading', { name: 'Highly Ordered' })).not.toBeInTheDocument();
+  });
+
+  it('calls onViewMenu from the empty state', () => {
+    const onViewMenu = vi.fn();
+    render(<HomeFeed items={untagged} loading={false} {...base} onViewMenu={onViewMenu} />);
+    fireEvent.click(screen.getByText(/browse the menu/i));
+    expect(onViewMenu).toHaveBeenCalledTimes(1);
+  });
 });
+
