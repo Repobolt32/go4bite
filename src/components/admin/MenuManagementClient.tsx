@@ -119,8 +119,10 @@ export default function MenuManagementClient({
         push('Failed to rename category: ' + result.error, 'error');
         return false;
       }
-      setCats(prev => prev.map(c => c.id === editingCategory.id ? { ...c, name } : c));
-      setItems(prev => prev.map(i => i.category_id === editingCategory.id ? { ...i, category: name as Category } : i));
+      // Use the server-normalized name (trimmed/NFC), not the raw input.
+      const savedName = (result.data as { name?: string } | null)?.name ?? name;
+      setCats(prev => prev.map(c => c.id === editingCategory.id ? { ...c, name: savedName } : c));
+      setItems(prev => prev.map(i => i.category_id === editingCategory.id ? { ...i, category: savedName as Category } : i));
       setIsCategoryModalOpen(false);
       setEditingCategory(null);
       push('Category renamed!', 'success');
@@ -149,11 +151,20 @@ export default function MenuManagementClient({
       push('Failed to reorder category: ' + result.error, 'error');
       return;
     }
+    // Optimistic swap, then overwrite with the server's canonical 1..n orders
+    // (the server renormalizes, so its answer wins on ties/stale local state).
     setCats(prev => prev.map(c =>
       c.id === a.id ? { ...c, display_order: b.display_order }
       : c.id === b.id ? { ...c, display_order: a.display_order }
       : c
     ));
+    const serverOrders = Array.isArray(result.data)
+      ? (result.data as { id: string; display_order: number }[])
+      : [];
+    if (serverOrders.length > 0) {
+      const orderMap = new Map(serverOrders.map(row => [row.id, row.display_order]));
+      setCats(prev => prev.map(c => orderMap.has(c.id) ? { ...c, display_order: orderMap.get(c.id)! } : c));
+    }
   };
 
   const handleToggleCategoryActive = async (cat: CategoryData) => {
@@ -189,35 +200,67 @@ export default function MenuManagementClient({
   const handleSubmit = async (formData: MenuFormState): Promise<boolean> => {
     setLoading('modal');
 
-    const data = {
-      ...formData,
-      price: parseFloat(formData.price),
-      category: formData.category as Category,
-      tags: selectedItem?.tags || []
-    };
+    const price = parseFloat(formData.price);
+    let result: { success: boolean; data?: unknown; error?: string } | undefined;
 
-    let result;
     if (modalMode === 'add') {
+      const data = {
+        name: formData.name,
+        price,
+        category: formData.category as Category,
+        category_id: formData.category_id || undefined,
+        image_url: formData.image_url || undefined,
+        is_available: formData.is_available,
+      };
       result = await addMenuItem(data);
+      if (result?.success) {
+        if (result.data) setItems(prev => [result!.data as MenuItem, ...prev]);
+        setIsModalOpen(false);
+        setSelectedItem(null);
+        setLoading(null);
+        return true;
+      }
     } else if (selectedItem) {
-      result = await updateMenuItem(selectedItem.id, data);
+      // Delta only: never resend the snapshot captured at modal-open
+      // (is_available/tags) — another admin may have starred or toggled the
+      // dish meanwhile, and a full-object write would silently revert it.
+      const nextCategoryId = formData.category_id || undefined;
+      const nextImageUrl = formData.image_url || undefined;
+      const updates: {
+        name?: string;
+        price?: number;
+        category?: Category;
+        category_id?: string;
+        image_url?: string;
+      } = {};
+      if (formData.name !== selectedItem.name) updates.name = formData.name;
+      if (price !== selectedItem.price) updates.price = price;
+      if (nextCategoryId !== selectedItem.category_id) {
+        updates.category_id = nextCategoryId;
+        updates.category = (cats.find(c => c.id === nextCategoryId)?.name || '') as Category;
+      }
+      if (nextImageUrl !== selectedItem.image_url) updates.image_url = nextImageUrl;
+
+      if (Object.keys(updates).length === 0) {
+        setIsModalOpen(false);
+        setSelectedItem(null);
+        setLoading(null);
+        return true;
+      }
+
+      result = await updateMenuItem(selectedItem.id, updates);
+      if (result?.success) {
+        setItems(prev => prev.map(i => i.id === selectedItem.id ? { ...i, ...updates } : i));
+        setIsModalOpen(false);
+        setSelectedItem(null);
+        setLoading(null);
+        return true;
+      }
     }
 
-    if (result?.success) {
-      if (modalMode === 'add' && result.data) {
-        setItems(prev => [result.data as MenuItem, ...prev]);
-      } else if (selectedItem) {
-        setItems(prev => prev.map(i => i.id === selectedItem.id ? { ...i, ...data } : i));
-      }
-      setIsModalOpen(false);
-      setSelectedItem(null);
-      setLoading(null);
-      return true;
-    } else {
-      push('Error: ' + result?.error, 'error');
-      setLoading(null);
-      return false;
-    }
+    push('Error: ' + (result?.error ?? 'Something went wrong'), 'error');
+    setLoading(null);
+    return false;
   };
 
   const handleDelete = async (id: string) => {

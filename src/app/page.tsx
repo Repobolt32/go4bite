@@ -19,7 +19,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<CustomerTab>('home');
   const [activeCategory, setActiveCategory] = useState<Category | 'All'>('All');
   const [locked, setLocked] = useState(false);
-  const { menuItems, categories, loading, loaded } = useMenu(activeCategory);
+  const { menuItems, categories, loading, loaded, allItemIds } = useMenu(activeCategory);
   const { items, addToCart, removeFromCart, totalItems, totalPrice, reconcileCart } = useCart();
 
   useEffect(() => {
@@ -35,17 +35,19 @@ export default function Home() {
   const getQuantity = (id: string) => items.find((i) => i.id === id)?.quantity || 0;
 
   // Self-heal stale carts: once the full menu has loaded, drop any saved lines
-  // whose dish no longer exists (e.g. deleted by the owner). Only 'All' holds the
-  // complete menu — category views are subsets — so guard on it.
+  // whose dish no longer exists (e.g. deleted by the owner). Only 'All' holds
+  // the complete menu — category views are subsets — so guard on it. Reconciles
+  // against ALL dish ids: out-of-stock dishes stay in the cart (checkout
+  // re-validates server-side); only truly deleted dishes are pruned.
   useEffect(() => {
     if (!loaded || loading || activeCategory !== 'All') return;
-    reconcileCart(menuItems);
-  }, [loaded, loading, activeCategory, menuItems, reconcileCart]);
+    reconcileCart(allItemIds);
+  }, [loaded, loading, activeCategory, allItemIds, reconcileCart]);
 
   if (locked) return <LicenseLock />;
 
   return (
-    <div className="customer-type min-h-screen bg-store-bg pb-28">
+    <div className="customer-type min-h-screen bg-store-bg pb-40">
       <LiveOrderBanner />
       <Header variant="light" />
 

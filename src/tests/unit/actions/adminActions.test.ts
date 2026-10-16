@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   mockSingle: vi.fn(),
   mockInsert: vi.fn(),
   mockUpdate: vi.fn(),
+  mockUpsert: vi.fn(),
   mockDelete: vi.fn(),
   mockOrder: vi.fn(),
   mockFrom: vi.fn(),
@@ -70,6 +71,7 @@ describe('adminActions', () => {
       select: mocks.mockSelect,
       insert: mocks.mockInsert,
       update: mocks.mockUpdate,
+      upsert: mocks.mockUpsert,
       delete: mocks.mockDelete,
       eq: mocks.mockEq,
       order: mocks.mockOrder,
@@ -79,6 +81,7 @@ describe('adminActions', () => {
     mocks.mockSelect.mockReturnValue(chain);
     mocks.mockInsert.mockReturnValue(chain);
     mocks.mockUpdate.mockReturnValue(chain);
+    mocks.mockUpsert.mockReturnValue(chain);
     mocks.mockDelete.mockReturnValue(chain);
   });
 
@@ -499,7 +502,7 @@ describe('adminActions', () => {
     });
 
     it('still succeeds when the batch audit row was already absent', async () => {
-      // delete chain resolves { error: null, count: 0 } → cleanup success (idempotent)
+      // delete chain resolves { error: null, count: 0 } ??? cleanup success (idempotent)
       const mockSingle = vi.fn().mockResolvedValue({ data: { order_status: 'cancelled', batch_id: 'batch-9' }, error: null });
       const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEqSelect });
@@ -758,25 +761,29 @@ describe('adminActions', () => {
   });
 
   describe('reorderCategory', () => {
-    it('swaps display_order with the previous category on up', async () => {
+    it('renormalizes 1..n via a single atomic upsert on up', async () => {
       mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [
-        { id: 'a', name: 'A', display_order: 1 },
-        { id: 'b', name: 'B', display_order: 2 },
+        { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 1 },
+        { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 2 },
       ], error: null }) });
-      mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
-      const result = await reorderCategory('b', 'up');
+      mocks.mockUpsert.mockReturnValue({ select: () => Promise.resolve({ data: [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 1 }, { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 2 }], error: null }) });
+      const result = await reorderCategory('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'up');
       expect(result.success).toBe(true);
-      expect(mocks.mockUpdate).toHaveBeenCalledWith({ display_order: 2 });
+      expect(mocks.mockUpsert).toHaveBeenCalledWith(
+        [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 1 }, { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 2 }],
+        { onConflict: 'id' }
+      );
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
 
     it('is a no-op at the top', async () => {
       mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [
-        { id: 'a', name: 'A', display_order: 1 },
-        { id: 'b', name: 'B', display_order: 2 },
+        { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 1 },
+        { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 2 },
       ], error: null }) });
-      const result = await reorderCategory('a', 'up');
+      const result = await reorderCategory('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'up');
       expect(result.success).toBe(true);
-      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+      expect(mocks.mockUpsert).not.toHaveBeenCalled();
     });
   });
 
@@ -902,17 +909,45 @@ describe('adminActions', () => {
     });
 
     it('reorder down at the bottom is a no-op', async () => {
-      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [{ id: 'a', display_order: 1 }, { id: 'b', display_order: 2 }], error: null }) });
-      const result = await reorderCategory('b', 'down');
+      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', display_order: 1 }, { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', display_order: 2 }], error: null }) });
+      const result = await reorderCategory('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'down');
       expect(result.success).toBe(true);
-      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+      expect(mocks.mockUpsert).not.toHaveBeenCalled();
     });
 
     it('reorder with an unknown id errors', async () => {
-      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [{ id: 'a', display_order: 1 }], error: null }) });
+      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', display_order: 1 }], error: null }) });
       const result = await reorderCategory(VALID_CAT, 'up');
       expect(result.success).toBe(false);
       expect(result.error).toBe('Category not found');
+    });
+
+    it('repairs tied display_order values instead of silently no-oping', async () => {
+      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [
+        { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 5 },
+        { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 5 },
+      ], error: null }) });
+      mocks.mockUpsert.mockReturnValue({ select: () => Promise.resolve({ data: [], error: null }) });
+      const result = await reorderCategory('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'up');
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpsert).toHaveBeenCalledWith(
+        [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 1 }, { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 2 }],
+        { onConflict: 'id' }
+      );
+    });
+
+    it('surfaces upsert errors without partial writes', async () => {
+      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', display_order: 1 }, { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', display_order: 2 }], error: null }) });
+      mocks.mockUpsert.mockReturnValue({ select: () => Promise.resolve({ data: null, error: { message: 'upsert boom' } }) });
+      const result = await reorderCategory('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'up');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('upsert boom');
+    });
+
+    it('rejects a non-UUID category id', async () => {
+      const result = await reorderCategory('not-a-uuid', 'up');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Invalid category ID');
     });
 
     it('deleteCategory surfaces DB errors', async () => {
@@ -927,6 +962,73 @@ describe('adminActions', () => {
       const result = await toggleCategoryActive(VALID_CAT, true);
       expect(result.success).toBe(false);
       expect(result.error).toBe('nope');
+    });
+
+    it('treats NFC/NFD unicode variants as duplicates', async () => {
+      const nfdName = 'Cafe\u0301';
+      mocks.mockFrom.mockReturnValueOnce(readCats([{ id: 'c1', name: 'Caf\u00e9', display_order: 1 }]));
+      const result = await createCategory(nfdName);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Category already exists.');
+      expect(mocks.mockInsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('hardening: menu item writes', () => {
+    it('addMenuItem rejects an empty name', async () => {
+      const result = await addMenuItem({ name: '   ', price: 100, category: 'Main', is_available: true });
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Dish name is required.');
+      expect(mocks.mockInsert).not.toHaveBeenCalled();
+    });
+
+    it('addMenuItem sanitizes tags (non-strings dropped, trimmed, deduped)', async () => {
+      mocks.mockInsert.mockReturnValue({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ITEM }, error: null }) }) });
+      await addMenuItem({ name: 'Pizza', price: 100, category: 'Main', is_available: true, tags: ['Most Ordered', ' Most Ordered ', 42, null, ''] });
+      expect(mocks.mockInsert).toHaveBeenCalledWith(expect.objectContaining({ tags: ['Most Ordered'] }));
+    });
+
+    it('addMenuItem rejects a non-UUID category_id', async () => {
+      const result = await addMenuItem({ name: 'Pizza', price: 100, category: 'Main', category_id: 'not-a-uuid', is_available: true });
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Invalid category ID');
+      expect(mocks.mockInsert).not.toHaveBeenCalled();
+    });
+
+    it('updateMenuItem strips unknown/dangerous keys (id, created_at)', async () => {
+      mocks.mockEq.mockReturnValue({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ITEM }, error: null }) }) });
+      const hostile = { name: 'X', id: 'hacked', created_at: 'y' } as unknown as { name?: string };
+      const result = await updateMenuItem(VALID_ITEM, hostile);
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ name: 'X' });
+    });
+
+    it('updateMenuItem rejects an empty name', async () => {
+      const result = await updateMenuItem(VALID_ITEM, { name: '  ' });
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Dish name is required.');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateMenuItem rejects a non-boolean is_available', async () => {
+      const hostile = { is_available: 'yes' } as unknown as { is_available?: boolean };
+      const result = await updateMenuItem(VALID_ITEM, hostile);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Invalid availability value.');
+    });
+
+    it('updateMenuItem rejects a non-UUID category_id', async () => {
+      const hostile = { category_id: 'not-a-uuid' } as unknown as { category_id?: string };
+      const result = await updateMenuItem(VALID_ITEM, hostile);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Invalid category ID');
+    });
+
+    it('updateMenuItem with no valid fields errors instead of writing', async () => {
+      const result = await updateMenuItem(VALID_ITEM, { category: 'Main' });
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('No valid fields to update.');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
   });
 });

@@ -13,6 +13,18 @@ import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 const ALLOWED_ORDER_STATUSES = ['created', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled'];
 const ALLOWED_PAYMENT_STATUSES = ['pending', 'paid', 'requires_refund', 'refund_processing', 'refunded'];
 
+// Tags are allow-listed to strings only: a non-string value inside the JSONB
+// array would fail the customer-side zod parse and blank the whole menu.
+function sanitizeTags(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  return Array.from(new Set(
+    input
+      .filter((t): t is string => typeof t === 'string')
+      .map((t) => t.trim().slice(0, 60))
+      .filter(Boolean)
+  )).slice(0, 10);
+}
+
 const VALID_ORDER_TRANSITIONS: Record<string, string[]> = {
   created: ['confirmed', 'cancelled'],
   confirmed: ['preparing', 'cancelled'],
@@ -336,6 +348,7 @@ export async function addMenuItem(item: {
   category_id?: string;
   image_url?: string;
   is_available: boolean;
+  tags?: unknown;
 }) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
@@ -344,11 +357,29 @@ export async function addMenuItem(item: {
     return { success: false, error: 'Price must be a valid number greater than zero.' };
   }
 
-  const { category: _category, ...insertData } = item;
+  const name = typeof item.name === 'string' ? item.name.trim() : '';
+  if (!name) return { success: false, error: 'Dish name is required.' };
+  if (name.length > 200) return { success: false, error: 'Dish name must be 200 characters or fewer.' };
 
+  if (item.category_id != null && !(typeof item.category_id === 'string' && isValidUUID(item.category_id))) {
+    return { success: false, error: 'Invalid category ID' };
+  }
+
+  if (item.image_url != null && (typeof item.image_url !== 'string' || item.image_url.length > 2048)) {
+    return { success: false, error: 'Invalid image URL.' };
+  }
+
+  // Explicit column allow-list — never spread caller input into the insert.
   const { data, error } = await supabaseAdmin
     .from('menu_items')
-    .insert([insertData])
+    .insert({
+      name,
+      price: item.price,
+      category_id: item.category_id || null,
+      image_url: item.image_url || null,
+      is_available: item.is_available !== false,
+      tags: sanitizeTags(item.tags),
+    })
     .select()
     .single();
 
@@ -375,11 +406,59 @@ export async function updateMenuItem(id: string, updates: {
 
   if (!isValidMenuItemId(id)) return { success: false, error: 'Invalid menu item ID' };
 
-  if (updates.price !== undefined && (typeof updates.price !== 'number' || !Number.isFinite(updates.price) || updates.price <= 0)) {
-    return { success: false, error: 'Price must be a valid number greater than zero.' };
+  // Field allow-list — server actions are callable endpoints, so unknown or
+  // dangerous keys (id, created_at, ...) must never reach the UPDATE.
+  const raw = updates as { [key: string]: unknown };
+  const updateData: {
+    name?: string;
+    price?: number;
+    category_id?: string | null;
+    image_url?: string | null;
+    is_available?: boolean;
+    tags?: string[];
+  } = {};
+
+  if (raw.name !== undefined) {
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    if (!name) return { success: false, error: 'Dish name is required.' };
+    if (name.length > 200) return { success: false, error: 'Dish name must be 200 characters or fewer.' };
+    updateData.name = name;
+  }
+  if (raw.price !== undefined) {
+    if (typeof raw.price !== 'number' || !Number.isFinite(raw.price) || raw.price <= 0) {
+      return { success: false, error: 'Price must be a valid number greater than zero.' };
+    }
+    updateData.price = raw.price;
+  }
+  if (raw.category_id !== undefined) {
+    if (raw.category_id === null) {
+      updateData.category_id = null;
+    } else if (typeof raw.category_id === 'string' && isValidUUID(raw.category_id)) {
+      updateData.category_id = raw.category_id;
+    } else {
+      return { success: false, error: 'Invalid category ID' };
+    }
+  }
+  if (raw.image_url !== undefined) {
+    if (raw.image_url === null) {
+      updateData.image_url = null;
+    } else if (typeof raw.image_url === 'string' && raw.image_url.length <= 2048) {
+      updateData.image_url = raw.image_url;
+    } else {
+      return { success: false, error: 'Invalid image URL.' };
+    }
+  }
+  if (raw.is_available !== undefined) {
+    if (typeof raw.is_available !== 'boolean') return { success: false, error: 'Invalid availability value.' };
+    updateData.is_available = raw.is_available;
+  }
+  if (raw.tags !== undefined) {
+    updateData.tags = sanitizeTags(raw.tags);
   }
 
-  const { category: _category, ...updateData } = updates;
+  if (Object.keys(updateData).length === 0) {
+    return { success: false, error: 'No valid fields to update.' };
+  }
 
   const { data, error } = await supabaseAdmin
     .from('menu_items')
@@ -432,7 +511,7 @@ export async function toggleMenuItemFeatured(id: string, featured: boolean) {
     return { success: false, error: readError?.message || 'Menu item not found' };
   }
 
-  const existing = Array.isArray(current.tags) ? (current.tags as string[]) : [];
+  const existing = sanitizeTags(current.tags);
   const FEATURED_TAG = 'Most Ordered';
   const nextTags = featured
     ? Array.from(new Set([...existing, FEATURED_TAG]))
@@ -458,10 +537,18 @@ export async function toggleMenuItemFeatured(id: string, featured: boolean) {
 export type CategoryRow = { id: string; name: string; display_order: number | null; is_active: boolean | null; created_at?: string };
 
 function validateCategoryName(name: unknown): { ok: true; value: string } | { ok: false; error: string } {
-  const trimmed = typeof name === 'string' ? name.trim() : '';
-  if (!trimmed) return { ok: false, error: 'Category name is required.' };
-  if (trimmed.length > 60) return { ok: false, error: 'Category name must be 60 characters or fewer.' };
-  return { ok: true, value: trimmed };
+  // NFC-normalize and strip zero-width characters so visually identical
+  // names can't bypass the duplicate check.
+  const cleaned = typeof name === 'string'
+    ? name.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
+    : '';
+  if (!cleaned) return { ok: false, error: 'Category name is required.' };
+  if (cleaned.length > 60) return { ok: false, error: 'Category name must be 60 characters or fewer.' };
+  return { ok: true, value: cleaned };
+}
+
+function categoryNamesMatch(a: string, b: string): boolean {
+  return a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase();
 }
 
 export async function createCategory(name: string) {
@@ -481,7 +568,7 @@ export async function createCategory(name: string) {
   }
 
   const rows = (existing ?? []) as { name: string; display_order: number | null }[];
-  if (rows.some((c) => c.name.toLowerCase() === check.value.toLowerCase())) {
+  if (rows.some((c) => categoryNamesMatch(c.name, check.value))) {
     return { success: false, error: 'Category already exists.' };
   }
 
@@ -521,7 +608,7 @@ export async function updateCategory(id: string, name: string) {
   }
 
   const rows = (existing ?? []) as { id: string; name: string }[];
-  if (rows.some((c) => c.id !== id && c.name.toLowerCase() === check.value.toLowerCase())) {
+  if (rows.some((c) => c.id !== id && categoryNamesMatch(c.name, check.value))) {
     return { success: false, error: 'Category already exists.' };
   }
 
@@ -545,7 +632,7 @@ export async function updateCategory(id: string, name: string) {
 export async function reorderCategory(id: string, direction: 'up' | 'down') {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
-  if (!id || typeof id !== 'string') return { success: false, error: 'Invalid category ID' };
+  if (!isValidUUID(id)) return { success: false, error: 'Invalid category ID' };
   if (direction !== 'up' && direction !== 'down') return { success: false, error: 'Invalid direction' };
 
   const { data, error: readError } = await supabaseAdmin
@@ -558,32 +645,34 @@ export async function reorderCategory(id: string, direction: 'up' | 'down') {
     return { success: false, error: readError.message };
   }
 
-  const rows = ((data ?? []) as { id: string; display_order: number | null }[]);
+  const rows = ((data ?? []) as { id: string; name: string; display_order: number | null }[]);
   const index = rows.findIndex((c) => c.id === id);
   if (index === -1) return { success: false, error: 'Category not found' };
 
   const swapIndex = direction === 'up' ? index - 1 : index + 1;
   if (swapIndex < 0 || swapIndex >= rows.length) return { success: true };
 
-  const a = rows[index];
-  const b = rows[swapIndex];
-  const orderA = a.display_order ?? index + 1;
-  const orderB = b.display_order ?? swapIndex + 1;
+  const swapped = [...rows];
+  swapped[index] = rows[swapIndex];
+  swapped[swapIndex] = rows[index];
 
-  const first = await supabaseAdmin.from('categories').update({ display_order: orderB }).eq('id', a.id);
-  if (first.error) {
-    logger.error('Failed to reorder category:', first.error);
-    return { success: false, error: first.error.message };
-  }
-  const second = await supabaseAdmin.from('categories').update({ display_order: orderA }).eq('id', b.id);
-  if (second.error) {
-    logger.error('Failed to reorder category:', second.error);
-    return { success: false, error: second.error.message };
+  // Renormalize 1..n in a SINGLE upsert — one atomic statement, so a failure
+  // leaves both rows untouched (no half-applied swap / duplicate orders).
+  // Also repairs pre-existing duplicate or tied display_order values.
+  const payload = swapped.map((row, i) => ({ id: row.id, name: row.name, display_order: i + 1 }));
+  const { data: updated, error: upsertError } = await supabaseAdmin
+    .from('categories')
+    .upsert(payload, { onConflict: 'id' })
+    .select('id, display_order');
+
+  if (upsertError) {
+    logger.error('Failed to reorder categories:', upsertError);
+    return { success: false, error: upsertError.message };
   }
 
   revalidatePath('/admin/menu');
   revalidatePath('/');
-  return { success: true };
+  return { success: true, data: updated };
 }
 
 export async function toggleCategoryActive(id: string, isActive: boolean) {

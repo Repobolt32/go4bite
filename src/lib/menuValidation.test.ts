@@ -147,6 +147,43 @@ describe('menuValidation', () => {
         expect(result.data).toHaveLength(0);
       }
     });
+
+    it('hardening: malformed tags degrade to [] instead of failing the menu', () => {
+      const items = [
+        { id: '1', name: 'A', price: 10, category: 'C', tags: 'not-an-array', is_available: true },
+        { id: '2', name: 'B', price: 10, category: 'C', tags: null, is_available: true },
+        { id: '3', name: 'C', price: 10, category: 'C', tags: ['Most Ordered', 42], is_available: true },
+      ];
+      const result = validateMenuItems(items);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data[0].tags).toEqual([]);
+        expect(result.data[1].tags).toEqual([]);
+        expect(result.data[2].tags).toEqual([]);
+      }
+    });
+
+    it('hardening: one malformed row is dropped, valid rows survive', () => {
+      const items = [
+        { id: '1', name: 'Good', price: 10, category: 'C', tags: [], is_available: true },
+        { id: '2', name: 'Bad', price: 'free', category: 'C', tags: [], is_available: true },
+      ];
+      const result = validateMenuItems(items);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.map(i => i.name)).toEqual(['Good']);
+      }
+    });
+
+    it('hardening: preserves description (previously stripped by the schema)', () => {
+      const result = validateMenuItems([
+        { id: '1', name: 'A', price: 10, category: 'C', tags: [], is_available: true, description: 'Tasty' },
+      ]);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data[0].description).toBe('Tasty');
+      }
+    });
   });
 
   describe('validateCategories', () => {
@@ -166,6 +203,17 @@ describe('menuValidation', () => {
       
       const result = validateCategories(invalidCategories);
       expect(result.success).toBe(false);
+    });
+
+    it('hardening: one bad category is dropped, the rest survive', () => {
+      const result = validateCategories([
+        { id: '1', name: 'Good', display_order: 1, is_active: true },
+        { id: '2', name: 'Bad', display_order: null, is_active: true },
+      ]);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.map(c => c.name)).toEqual(['Good']);
+      }
     });
   });
 });

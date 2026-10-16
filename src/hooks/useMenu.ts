@@ -8,6 +8,10 @@ import { logger } from '@/lib/logger';
 
 export const useMenu = (category: Category | 'All') => {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  // Every fetched item id, INCLUDING unavailable ones — cart reconciliation
+  // must only drop dishes that no longer exist, not dishes that are merely
+  // out of stock (those stay in the cart; checkout re-validates server-side).
+  const [allItemIds, setAllItemIds] = useState<string[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [categoryMap, setCategoryMap] = useState<Map<string, string>>(new Map());
   const [categoriesLoaded, setCategoriesLoaded] = useState(false);
@@ -87,9 +91,8 @@ export const useMenu = (category: Category | 'All') => {
       let query = supabase
         .from('menu_items')
         .select('*')
-        .order('name')
-        .eq('is_available', true);
-      
+        .order('name');
+
       if (categoryId) {
         query = query.eq('category_id', categoryId);
       }
@@ -99,12 +102,18 @@ export const useMenu = (category: Category | 'All') => {
       if (error) {
         logger.error('[useMenu] Error fetching menu items:', error);
       } else if (data) {
-        // Map category back in memory to preserve compatibility
-        const mapped = data.map(item => ({
+        setAllItemIds(data.map(item => String(item.id)));
+        // Availability is filtered in memory so the query can feed both the
+        // visible menu and the reconcile id list from a single fetch.
+        const available = data.filter(item => item.is_available === true);
+        // Map category back in memory to preserve compatibility. Prefer the
+        // category_id lookup (stays correct across renames); the legacy
+        // `category` text column is only a fallback for rows without one.
+        const mapped = available.map(item => ({
           ...item,
-          category: item.category || (item.category_id ? (map.get(item.category_id) || 'Other') : 'Other')
+          category: (item.category_id ? ((map.get(item.category_id) || item.category) || 'Other') : (item.category || 'Other'))
         }));
-        
+
         const validated = validateMenuItems(mapped);
         if (validated.success) {
           setMenuItems(validated.data);
@@ -122,5 +131,5 @@ export const useMenu = (category: Category | 'All') => {
     return () => { cancelled = true; };
   }, [category, categoryMap, categoriesLoaded]);
 
-  return { menuItems, categories, loading, loaded };
+  return { menuItems, categories, loading, loaded, allItemIds };
 };

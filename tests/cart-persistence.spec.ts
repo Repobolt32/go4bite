@@ -7,6 +7,10 @@ test.beforeAll(async () => {
   await ensureE2EMenu(createE2EClient());
 });
 
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 async function getMenuItems(page: Page): Promise<{ name: string; addLabel: string }[]> {
   const addButtons = page.locator('button[aria-label^="Add "]');
   const timeoutMs = 20000;
@@ -74,14 +78,14 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
         expect(menuItems.length).toBeGreaterThan(0);
       }
 
-      // Add item to cart
+      // Add item to cart (supports both initial "Add ... to cart" and stepper "Add one more ...")
       const item = menuItems[cycle % menuItems.length];
-      const addBtn = page.getByRole('button', { name: item.addLabel });
+      const addBtn = page.getByRole('button', {
+        name: new RegExp(`^Add (${escapeRegex(item.name)} to cart|one more ${escapeRegex(item.name)})$`),
+      });
 
-      // Wait for button to be visible/enabled/stable before clicking —
-      // menu re-renders (async fetch + dev compile) detach the button
-      // mid-click under parallel load (cycle-5 flake, 2026-10-09).
-      await addBtn.scrollIntoViewIfNeeded();
+      // Center the button in viewport to avoid fixed bottom overlays (FloatingCart / CustomerBottomNav)
+      await addBtn.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
       await expect(addBtn).toBeVisible({ timeout: 15000 });
       await expect(addBtn).toBeEnabled({ timeout: 15000 });
       await addBtn.click();
@@ -144,13 +148,16 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
 
     // Rapidly add and remove items
     for (let i = 0; i < 10; i++) {
-      const addBtn = page.getByRole('button', { name: menuItems[0].addLabel });
-      await addBtn.scrollIntoViewIfNeeded();
+      const addBtn = page.getByRole('button', {
+        name: new RegExp(`^Add (${escapeRegex(menuItems[0].name)} to cart|one more ${escapeRegex(menuItems[0].name)})$`),
+      });
+      await addBtn.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
       await addBtn.click();
       await page.waitForTimeout(100);
 
       const removeBtn = page.locator('button[aria-label^="Remove one "]').first();
       if (await removeBtn.isVisible().catch(() => false)) {
+        await removeBtn.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
         await removeBtn.click();
         await page.waitForTimeout(100);
       }
@@ -176,7 +183,7 @@ test.describe('Bug #3: Cart Persistence Across Multiple Orders', () => {
 
     // Add item and immediately navigate (potential race condition)
     const addBtn = page.getByRole('button', { name: menuItems[0].addLabel });
-    await addBtn.scrollIntoViewIfNeeded();
+    await addBtn.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
     await addBtn.click();
 
     // Navigate immediately without waiting

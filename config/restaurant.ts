@@ -9,5 +9,6 @@ export const restaurant = {
   phone: process.env.NEXT_PUBLIC_RESTO_PHONE || '',
   city: process.env.NEXT_PUBLIC_RESTO_CITY || '',
   yearsTagline: process.env.NEXT_PUBLIC_RESTO_HERITAGE || '',
-  heroImage: '/hero-dish-isolated-pure.png',
+  heroImage: process.env.NEXT_PUBLIC_RESTO_HERO_IMAGE || '/hero-dish-isolated-pure.png',
+  heroAlt: process.env.NEXT_PUBLIC_RESTO_HERO_ALT || 'Signature dish',
 } as const;

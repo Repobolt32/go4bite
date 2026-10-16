@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -246,6 +246,7 @@ describe('MenuManagementClient integration', () => {
   });
 
   it('renames a category in place', async () => {
+    adminMocks.updateCategory.mockResolvedValueOnce({ success: true, data: { id: 'cat-1', name: 'Mains', display_order: 1, is_active: true } });
     render(<MenuManagementClient initialItems={[mockItem]} categories={categories} />);
     fireEvent.click(screen.getByRole('button', { name: /rename Main Course/i }));
     fireEvent.change(await screen.findByLabelText(/Category Name/i), { target: { value: 'Mains' } });

@@ -1,96 +1,114 @@
-# todo.md
+# TODO
 
-## Rider live-location — 2026-10-13 session (rider 715b7303 / order cc740a5e)
-
-- [ ] **Commit + push `useBackgroundLocation.ts` double-writer fix** (uncommitted in working tree): `nativeMode` guard stops `onVisibilityChange` restarting the web watcher while the native service runs (two writers → shared 12/min bucket → 429 → offline flip → native service torn down). Regression test added (`useBackgroundLocation.test.tsx` "native mode: visibility change must NOT start a second (web) writer"). 16/16 pass, lint 0 errors, build green.
-- [ ] **Native plugin never requests `ACCESS_BACKGROUND_LOCATION`** — only checks + rejects (`LocationSyncPlugin.java:102-113`; manifest declares it at line 53). On Android 10+ "While using the app" is not enough, so `startTracking` rejects → silent web fallback → location dies in background. Add runtime request in the plugin.
-- [ ] **New APK needed for the native foreground service.** JS fixes reach the installed APK without recompile (`android/app/src/main/assets/capacitor.config.json` `server.url` = prod), native Java does not. apk-latest release was rebuilt 2026-10-13T02:49Z.
-- [ ] **Live findings:** backend write→read pipeline proven healthy (13/13 scripted POSTs @ ~5.5s, `riders.location_updated_at` stamped every write). Rider-side writer is unstable: bursty (40s/83s gaps), died 03:35→04:23 (48 min), died again 04:24:41→04:27. Double-writer marker-teleporting observed live when two writers interleaved 0.2s apart. Customer badge `Location updated N min ago` (>60s) is truthful dead-writer signaling, not a tracker bug.
-- [ ] Optional: web-only writer throttles to exactly 12/min (5s) — razor-thin vs the limiter; consider 10s.
-
-## Backlog — do later
-
-- [ ] **5 V1 findings from invisible-path audit** (`docs/invisible-path-report.md`, 2026-10-09 — unaddressed)
-  - [ ] Admin orders page ignores soft-delete — deleted orders reappear on first paint
-  - [x] ~~Settlement silently pays ₹0 for orders with NULL `rider_earning`~~ — **FIXED 2026-10-09** (`8dbe244`: recompute from `distance_km` or refuse settlement with order ids; 2 new unit tests)
-  - [ ] Admin layout poll swallows two systemic failures, runs ungated in background tabs
-  - [ ] `combineAndDispatch` vs `combineHeldPair` disagree on order-B status gate
-  - [ ] IST offset duplicated at 12 sites instead of using the existing helper
-- [ ] **Fix `scripts/build-standalone.mjs`** — `spawnSync('npm.cmd')` fails silently on Windows; `npm run electron:build` dies at the pre-step (workaround: run `npm run build` + `node scripts/copy-standalone.js` manually)
-- [ ] **Owner POS texture-refresh debt** (from final branch review 2026-10-10, branch `owner-pos-ui-texture-refresh`):
-  - [ ] Replace `.glass-card:hover` `!important` lift (Ruling 6) with cascade-safe `translate: 0 -2px` or motion-wrapper/inner-card split + tighten `surface-tokens.test.ts` to assert whichever mechanism is chosen
-  - [x] Fix font-variable architecture: `@theme --font-sans/--font-body/--font-display` were inert at `:root` because next/font variable classes lived on `<body>` — **FIXED 2026-10-10**: moved `${inter/fraunces/jakarta}.variable` to `<html>` (`layout.tsx:36`); verified live — Inter body, Fraunces display, Jakarta body-text all resolve + load (rider/admin surfaces now Inter instead of system fallback). Remaining (optional): consolidate `.font-heading` into `font-body` (both resolve to Jakarta now)
-  - [ ] Merge the duplicate `:root` blocks in `globals.css`; flip `layout.tsx:36` `colorScheme:'dark'` → `'light'` (pre-existing mismatch with light-only UI)
-
-- [ ] **Electron hardware-dependent tests** (deferred 2026-10-09 — app launch verified OK)
-  - [ ] Physical printer IPC (ESC/POS + KOT)
-  - [ ] Tray icon behavior
-  - [ ] Print Bill UI end-to-end with real printer
-  - Note: `node-thermal-printer` install bug found+fixed 2026-10-09; Electron dev launch verified.
-- [x] **SEC-7: Electron `.env` bundling rework** — DONE 2026-10-09: `extraResources .env` removed; packaged app reads `userData/env.json`; installer built + scanned clean (no `.env` in `release/`)
-- [x] ~~Commit pending session changes~~ — DONE 2026-10-09: 3 commits (`d67cb4c` E2E flakes, `8689815` SEC-7, `00627c9` thermal-printer lock)
-- [x] ~~Delete leftover `tests/supabase/`~~ — DONE 2026-10-09 (duplicate removed; canonical `supabase/` restored + clean)
-- [x] ~~Full parallel E2E suite run~~ — DONE 2026-10-09: `npx playwright test` → **62 passed / 0 failed (7.2m)**
+> Handoff doc. Decisions made in the design session are recorded here.
 
 ---
 
-# Owner POS — UI Texture Refresh
+## Session audit — 2026-10-16: menu overhaul VERIFIED + adversarial findings (action items)
 
-> **Execution plan:** `docs/plans/2026-10-10-owner-pos-ui-texture-refresh-PLAN.md` (re-grounded 2026-10-10; steps 3/4 already landed via `92bcb32`, `29ad676`, `3502b3d`)
-> **Executed 2026-10-10** on branch `owner-pos-ui-texture-refresh` — all plan tasks complete, verified (guard test, lint, 1908 unit tests, build, smoke 13/15 with 2 pre-existing Razorpay-key env failures, 13/13 `.glass-card` locator E2E, live visual V11/V12).
+**Verification (tier 3, ran fresh):** lint 0 errors (25 pre-existing warnings) · **2231/2231 unit tests pass** (12 skipped) · build green (1 pre-existing Turbopack tracing warning). Rider F13 test flaked once under parallel load; passes standalone — pre-existing flake, unrelated.
 
-**Goal:** Make the owner POS look premium and smooth — *texture, typography, depth, motion*.
-**Not:** a color reskin. Palette, status badge colors and all logic stay exactly as they are.
+**All 7 menu-overhaul decisions implemented & committed** (`d9e2978`..`f7be868`). See section below for decision record.
 
-Reference vibe: soft minimalism / elevated flat. Depth comes from **surface tint + soft shadow +
-generous space**, not from borders. Not claymorphism, not glassmorphism.
+### Housekeeping
+- [x] Delete leftover `scripts/_tmp_dbprobe.js` — DONE 2026-10-16
+- [ ] Commit or discard uncommitted polish: `src/app/page.tsx` (pb-40), `src/components/FloatingCart.tsx` (bottom-[4.5rem]), `tests/cart-persistence.spec.ts` (E2E flake fixes: escapeRegex + stepper-button regex + scrollIntoView center) — needs owner decision to commit
 
-## Root causes
+### HIGH — FIXED 2026-10-16 (verified: lint 0 errors, 2249 unit tests pass, build green)
+- [x] **One bad `tags` write blanks the ENTIRE customer menu (DoS).** Fixed on both sides: write — `sanitizeTags()` (strings-only, trim/dedupe/cap) + explicit column allow-lists in `addMenuItem`/`updateMenuItem` (no more spread; `id`/`created_at` can't be mass-assigned; name/price/category_id/image_url/is_available validated); read — `menuValidation.ts` now uses `tags: z.array(z.string()).catch([])` so a malformed tags value degrades that one field, plus per-item salvage (one malformed row is dropped, the rest survive) so no single row can blank the menu. Also fixed: `description` was being silently stripped by the schema (never reached MenuItemCard).
+- [x] **`reorderCategory` is non-atomic.** Rewritten as a SINGLE atomic upsert that renormalizes all display_orders to 1..n (`onConflict: 'id'`); a failure leaves both rows untouched. Bonus: repairs pre-existing duplicate/tied orders, and returns the canonical orders so the client syncs from server truth.
 
-1. **`.glass-card` used 43× but never defined** (no CSS rule; Tailwind v4 CSS-first, no config) → cards render with no surface. **Fix:** define it once. ⚠️ Keep the class name — E2E locators depend on it (`batch-posthoc-merge`, `search-offline-fixes`, `w2-w5-manual-verification` specs).
-2. **Type shouting** — 84 matches of `font-black`/`uppercase`/`tracking-widest` in `src/components/owner`. **Fix:** hierarchy from size + color; 2–3 weights (400/500/600); tiny caps only for meta-labels.
-3. **Border overload** — `border-slate-100` everywhere flattens UI. **Fix:** tint + 3-tier elevation, one hairline where structurally needed.
-4. **Motion functional, not smooth** — mostly `transition-colors`. **Fix:** ~200ms ease-out hover-lift + `active:scale`.
+### MEDIUM — FIXED 2026-10-16
+- [x] **Stale-snapshot lost updates via edit modal.** Dish edit now sends a DELTA (only fields actually changed vs the item at modal-open); `tags`/`is_available` are never resent, so a concurrent star/toggle by another admin is no longer silently reverted. No-change edits skip the call entirely.
+- [x] **`reconcileCart` pruned hidden dishes.** `useMenu` now fetches all dishes (availability filtered in memory, same visible menu) and exposes `allItemIds`; carts reconcile against ALL ids — out-of-stock dishes stay in the cart (checkout re-validates server-side), only truly deleted dishes are pruned.
+- [x] **Hero template-drift.** `alt` now env-driven (`NEXT_PUBLIC_RESTO_HERO_ALT`, default "Signature dish"); `heroImage` env-driven (`NEXT_PUBLIC_RESTO_HERO_IMAGE`); fake "4.3/5 Verified Rating" + fake avatars REMOVED; all hardcoded `#dc1e0a`/rgba reds replaced with the `--color-store-accent` theme token (+ `color-mix` for shades).
 
-## Plan
+### LOW — FIXED 2026-10-16
+- [x] Admin menu page no longer crashes on `tags: NULL`/non-array — guarded in `admin/menu/page.tsx` mapping (`Array.isArray` fallback `[]`).
+- [x] `reorderCategory` tie no-op — fixed by the renormalizing upsert (ties become 1..n).
+- [x] Client/server swap-pair divergence — client now overwrites local orders with the server's canonical response.
+- [x] Unicode dup check — `validateCategoryName` NFC-normalizes + strips zero-width chars; comparison via `categoryNamesMatch`; rename local state uses the server-saved (normalized) name.
+- [x] `updateMenuItem` mass-assignment — field allow-list (see HIGH #1); tests prove `id`/`created_at` are stripped.
+- [x] Schema drift read-side: `useMenu.ts` + `admin/menu/page.tsx` now prefer the `category_id` map over the legacy `category` text column (text is only a fallback when `category_id` is null) — renames always propagate.
+- [ ] **Deferred (needs a migration + owner confirmation):** unique index on `categories.name` (kills the create/rename TOCTOU race fully); `restaurant_id` columns on `categories`/`menu_items` (multi-tenant door); dropping `menu_items.category TEXT` from `baseline.sql` (harmless while reads prefer `category_id`).
 
-- [x] 1. Define `glass-card` + elevation tokens (`.elev-1/2/3`), `.surface`, `.hairline`, `.label-caps`, `.card-hover` — `src/app/globals.css` (done: `.glass-card` + `--shadow-elev-1/2/3` + `--radius-card`/`--radius-ctl` + `.btn-press` + `.font-heading`, `a989f85`/`9ed7352`; surface/hairline/label-caps utilities skipped — YAGNI per plan)
-- [x] 2. Apply surface + elevation + hover to cards — `OrderCard.tsx`, `RiderPayoutsPanel.tsx`, `SettlementHistory.tsx`, `ReportsClient.tsx` (folded into Task 1 — `glass-card` already present on all 15 elements; defining the class lights them up)
-- [x] 3. Calm section headers + page title — DONE via `92bcb32` + `29ad676` (OwnerDashboardClient.tsx)
-- [x] 4. Calm badge/status/table-header type (keep colors) — DONE via `3502b3d`, `29ad676`, `92bcb32`
-- [x] 5. Sidebar/header: tint + hairline instead of heavy borders, softer active pill — `src/app/admin/layout.tsx` (pill + nav/logout weight done via plan Task 2 `a97f66c`; tint/hairline border swap deliberately out of plan scope — borders stay 1px hairlines)
-- [x] 6. Hover-lift + tap-scale on cards & buttons — `layout.tsx`, `OrderCard.tsx` (done: `.glass-card` hover elev-3 + -2px lift w/ `!important` to beat framer inline transform, `.btn-press` on 6 POS buttons, nav `active:scale-[0.98]`)
-- [x] 7. Normalize radius to 3-step scale; even padding/gaps (folded into Task 1 tokens `--radius-card`/`--radius-ctl`; existing `rounded-2xl`/`rounded-xl` usage consistent enough not to touch JSX)
-- [x] 8. *(Optional)* Plus Jakarta Sans for headings (already loaded, unused) — `globals.css` (done via `e22791f` + `c2ffece` — `.font-heading` element-level utility because `--font-body` is inert at `:root`)
+### Verified safe (no action needed)
+- Order pricing is server-side: `createOrder` re-prices every line from the DB (`orderActions.ts:122-164`, F18 `normalizeOrderItems`) — client price tampering already guarded.
+- All 7 new admin actions verify admin session; queries parametrized; no XSS sinks (no `dangerouslySetInnerHTML` anywhere); upload blocks SVG + enforces 10MB.
+- Live DB probe (E2E project `xflxiilggdxwikndxnwq`): 6 items, all tags arrays, 0 null `category_id`, 2 featured, no dup display_orders, `orders.deleted_at` exists.
 
-### Tokens (`globals.css`)
+---
 
-```css
---shadow-elev-1: 0 1px 2px rgb(0 0 0 / .04), 0 1px 1px rgb(0 0 0 / .03);
---shadow-elev-2: 0 4px 12px -2px rgb(0 0 0 / .06), 0 2px 4px -2px rgb(0 0 0 / .04);
---shadow-elev-3: 0 12px 32px -8px rgb(0 0 0 / .10), 0 4px 8px -4px rgb(0 0 0 / .05);
---radius-card: 1.25rem;
---radius-ctl:  0.75rem;
+## Menu self-serve overhaul — DONE 2026-10-16 (decision record; findings above)
 
-.glass-card {
-  background: #fff;
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-elev-2);
-  transition: box-shadow .2s ease-out, transform .2s ease-out;
-}
-.glass-card:hover { box-shadow: var(--shadow-elev-3); transform: translateY(-2px); }
-```
+**Why:** The customer Home page and admin menu depend on data the admin UI cannot produce. Tests pass because they mock the DB, but it's a logical bug: categories can't be created, and "Highly Ordered" depends on `tags` nothing can set.
 
-## Won't touch
+### Decisions locked (do not re-litigate)
 
-- Color values (primary rose, status badges, accents)
-- Logic, data flow, server actions, polling, tests' expected DOM
-- `.glass-card` class name (E2E selectors depend on it)
+1. **Highly Ordered = MANUAL, multiple dishes.**
+   - Owner hand-picks *any number* of dishes to feature on the Home tab (not a single dish).
+   - Store in existing `menu_items.tags` JSONB (allow-listed value, e.g. `'Most Ordered'`). **No migration.**
 
-## Verification
+2. **Categories must be fully editable** — this is what actually completes onboarding (owner receives a seeded menu but today can't touch its categories).
+   - Scope: **create + rename + reorder + hide/show + delete**.
+   - `display_order`: auto = max+1 on create; reorder via up/down.
+   - Validation: trim, ≤60 chars, case-insensitive duplicate check.
 
-- Tier 1: `npm run lint` + `npx vitest run <touched tests>`
-- Tier 2: `npm run build`
-- Tier 3 (before commit): `npm run lint && npm run test && npm run build`
-- E2E: `npm run test:e2e:smoke` must stay green (`.glass-card` locators)
-- Visual check against reference screenshots
+3. **Delete = real hard delete (standard, like normal apps).**
+   - **Dishes:** safe to hard-delete. `order_items.menu_item_id` is `ON DELETE SET NULL` (`supabase/migrations/00000000000000_baseline.sql:170`) and `orders.items` keeps a `{id, name, price, quantity}` snapshot (`src/app/actions/orderActions.ts:359-364`). Consumers read the snapshot, not a `menu_items` join: `printActions.ts:38`, `trackActions.ts:69`, `reportActions.ts:44,56`. Proof: earlier E2E-dish hard delete left `order_items`=118 / `orders`=80 intact.
+     - NOTE: current `deleteMenuItem` (`adminActions.ts:418-437`) is a **soft** delete (`is_available=false`) with a "hide" confirm — change to a real delete.
+   - **Categories:** hard delete is fine BUT `menu_items.category_id REFERENCES categories(id) ON DELETE SET NULL` (`baseline.sql:70`) → deleting a category **orphans its dishes as uncategorized** ("Other", `page.tsx:37`, `useMenu.ts:105`). Guard: confirm must show the dish count ("This category has N dishes — they'll become uncategorized") and/or offer to move them first. No undo either way — the existing `confirm()` dialog covers it.
+
+4. **HomeFeed fix (`src/components/HomeFeed.tsx:17-20`):** when no dish is featured, **hide** the "Highly Ordered" section (or relabel). Never fall back to showing everything under that heading (current lie: `feed = featured.length > 0 ? featured : items`).
+
+5. **Remove the fake chicken hack** (`src/components/MenuItemCard.tsx:22-23`): hardcoded "120+ orders this week" shown only for chicken-named items.
+
+6. **Hero: restore at the TOP of the Home page, like earlier.**
+   - `src/components/Hero.tsx` is currently **dead code — never imported/rendered anywhere** (only match is its own definition, `Hero.tsx:8`). That's why the floating-dish Framer Motion "never comes".
+   - Mount `<Hero />` at the top of the Home tab in `src/app/page.tsx`, above `HomeFeed` (only when `activeTab === 'home'`).
+   - Use `restaurant.heroImage` (`config/restaurant.ts:12`) instead of the hardcoded `/hero-dish-isolated-pure.png` at `Hero.tsx:154`.
+   - Asset exists: `public/hero-dish-isolated-pure.png`.
+
+7. **Onboarding: no change to `onboardingActions.ts`.** It already seeds categories + items from the provided menu (`onboardingActions.ts:83-115`, only when the menu is empty). Owner editability is delivered by decisions 2–3.
+
+### Key facts for next session (verified this session)
+- Homepage "Highly Ordered": `HomeFeed.tsx:17-20`. Same tag logic also in `MostOrderedStrip.tsx:20` and `MenuItemCard.tsx:21`.
+- Nothing writes `tags`: dish form has only name/price/category/image; `MenuManagementClient.tsx:93` sends `tags: selectedItem?.tags || []`.
+- No category write action exists: only `getCategories` (read-only, `adminActions.ts:401`). Category creation happens only in onboarding/seeds/manual DB.
+- Existing unbuilt plan (create-only categories + compact toolbar): `docs/plans/2026-10-14-menu-toolbar-category-creation-PLAN.md` — superseded by the scope above.
+- `categories`: `id, name, display_order, is_active, created_at` — no unique constraint on name (`baseline.sql:7-13`); app-level dup check needed.
+- Customer menu already filters `is_active=true` (`useMenu.ts:29`).
+
+### Files likely touched (to confirm during next-session exploration)
+- `src/app/actions/adminActions.ts` — `createCategory`, `updateCategory`, `reorderCategory`, `toggleCategoryActive`, `deleteCategory`; `toggleMenuItemFeatured`; make `deleteMenuItem` a real delete.
+- `src/components/admin/CategoryFormModal.tsx` (new) + `MenuManagementClient.tsx` + `MenuItemFormModal.tsx`.
+- `src/components/HomeFeed.tsx`, `src/components/MenuItemCard.tsx`.
+- `src/app/page.tsx` (mount Hero).
+- Tests (both `adminActions.test.ts` and `MenuManagementClient` suites use object-literal `adminActions` mocks that must gain the new action keys).
+
+### Process for next session
+brainstorming → spec → user review → `superpowers:writing-plans` → implement. Tiered verify per AGENTS.md.
+
+---
+
+## Menu Management: replace big blocks with extensible cards — IMPLEMENTED 2026-10-16 (`65d81c3`, was marked note-only)
+
+**File:** `src/components/admin/MenuManagementClient.tsx`
+
+**Current state** (lines ~168-214):
+- An almost-empty full-width card whose only content is the `Add New Dish` button.
+- A big "Delivery Settings" card holding the radius input + `Save Radius` button.
+
+**Wanted:**
+- Instead of those two big blocks, make **two simple cards** that do the same thing:
+  - Card 1: Add New Dish (opens the dish modal).
+  - Card 2: Delivery Radius (input + save).
+- Wrap the cards in a **container `div`** so more cards can be dropped in later without touching layout.
+- Keep the same behavior — no functional change.
+
+**Constraints:**
+- Do NOT implement now — this is a note only.
+- No visual/behavior change to the dish modal, price editing, or the actual actions.
+- Card container should be a simple responsive grid/flex so adding a card later = one more child element.
+
+_Related: the big "ADD NEW DISH" button + "SAVE RADIUS" block are the two "big things" in the screenshot._

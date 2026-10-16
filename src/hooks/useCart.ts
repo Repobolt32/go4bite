@@ -123,11 +123,13 @@ export const useCart = () => {
     setItems([]);
   }, []);
 
-  // Drop cart lines whose menu item no longer exists (deleted or no longer
-  // available). Names/prices are snapshotted into localStorage, so without this
-  // a removed dish lingers in the cart forever. Call with the full live menu.
-  const reconcileCart = useCallback((menuItems: MenuItem[]) => {
-    const validIds = new Set(menuItems.map((item) => item.id));
+  // Drop cart lines whose menu item no longer exists. Call with the ids of ALL
+  // live dishes (including unavailable ones) — out-of-stock dishes stay in the
+  // cart (checkout re-validates server-side); only truly deleted ids are pruned.
+  // Names/prices are snapshotted into localStorage, so without this a removed
+  // dish lingers in the cart forever.
+  const reconcileCart = useCallback((menuItems: (string | { id: string })[]) => {
+    const validIds = new Set(menuItems.map((entry) => (typeof entry === 'string' ? entry : entry.id)));
     setItems((prev) => {
       const next = prev.filter((item) => validIds.has(item.id));
       return next.length === prev.length ? prev : next;

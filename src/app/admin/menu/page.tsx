@@ -31,10 +31,14 @@ export default async function AdminMenuPage() {
     categoryMap.set(cat.id, cat.name);
   });
 
-  // Map item.category to guarantee UI and MenuManagementClient compatibility
+  // Map item.category to guarantee UI and MenuManagementClient compatibility.
+  // Prefer the category_id lookup (stays correct across renames); the legacy
+  // `category` text column is only a fallback for rows without a category_id.
+  // tags is guarded: a NULL/non-array JSONB value must not crash the page.
   const mappedItems = (menuItems || []).map(item => ({
     ...item,
-    category: item.category || (item.category_id ? (categoryMap.get(item.category_id) || 'Other') : 'Other')
+    category: (item.category_id ? (categoryMap.get(item.category_id) || item.category || 'Other') : (item.category || 'Other')),
+    tags: Array.isArray(item.tags) ? item.tags : [],
   })) as MenuItem[];
 
   return (

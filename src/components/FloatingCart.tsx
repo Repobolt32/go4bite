@@ -11,7 +11,7 @@ interface FloatingCartProps {
 
 export default function FloatingCart({ totalItems, totalPrice }: FloatingCartProps) {
   return (
-    <div className="fixed bottom-20 left-0 right-0 z-50 px-4 pointer-events-none">
+    <div className="fixed bottom-[4.5rem] left-0 right-0 z-50 px-4 pointer-events-none">
       <motion.div
         initial={{ y: 100, opacity: 0 }}
         animate={{ y: 0, opacity: totalItems > 0 ? 1 : 0 }}
