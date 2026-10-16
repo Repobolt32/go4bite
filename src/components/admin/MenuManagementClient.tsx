@@ -166,24 +166,29 @@ export default function MenuManagementClient({
 
   return (
     <div className="space-y-12 pb-32">
-      {/* Header Actions */}
-      <div className="flex flex-col gap-6">
-        <div className="flex items-center justify-end gap-6 bg-white p-5 md:p-8 rounded-3xl border border-slate-100 shadow-sm relative overflow-hidden group">
+      {/* Menu action cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Card 1 — Add New Dish */}
+        <div className="bg-white p-5 md:p-8 rounded-3xl border border-slate-100 shadow-sm flex items-center justify-between gap-6">
+          <div>
+            <h2 className="text-sm font-black text-slate-400 uppercase tracking-widest">Menu</h2>
+            <p className="text-slate-500 text-sm">Add a new dish to your menu.</p>
+          </div>
           <button
             onClick={handleOpenAddModal}
-            className="flex items-center justify-center gap-2 bg-primary text-white px-6 py-4 md:py-3 rounded-2xl font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20"
+            className="shrink-0 flex items-center justify-center gap-2 bg-primary text-white px-6 py-4 md:py-3 rounded-2xl font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-lg shadow-primary/20"
           >
             <Plus size={20} /> Add New Dish
           </button>
         </div>
 
-        {/* Delivery Settings Card */}
-        <div className="bg-white p-6 md:p-8 rounded-3xl border border-slate-100 shadow-sm">
+        {/* Card 2 — Delivery Radius */}
+        <div className="bg-white p-5 md:p-8 rounded-3xl border border-slate-100 shadow-sm">
           <h2 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
             <TrendingUp size={16} className="text-primary" />
             Delivery Settings
           </h2>
-          <div className="flex flex-col sm:flex-row items-center gap-6">
+          <div className="flex flex-col sm:flex-row items-center gap-4">
             <div className="flex-1 w-full">
               <label htmlFor="maxRadius" className="block text-xs font-bold text-slate-500 mb-2">Maximum Delivery Radius (Kilometers)</label>
               <div className="relative">
@@ -207,9 +212,6 @@ export default function MenuManagementClient({
               Save Radius
             </button>
           </div>
-          <p className="mt-3 text-[10px] font-bold text-slate-400 uppercase tracking-tight">
-            Orders beyond this distance will be automatically rejected at checkout.
-          </p>
         </div>
       </div>
 

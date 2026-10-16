@@ -31,10 +31,12 @@ const adminMocks = vi.hoisted(() => ({
 
 vi.mock('@/app/actions/adminActions', () => adminMocks);
 
-vi.mock('@/app/actions/settingsActions', () => ({
+const settingsMocks = vi.hoisted(() => ({
   getAppSettings: vi.fn().mockResolvedValue({ success: true, data: { max_delivery_radius: 10 } }),
   updateAppSettings: vi.fn().mockResolvedValue({ success: true }),
 }));
+
+vi.mock('@/app/actions/settingsActions', () => settingsMocks);
 
 import MenuManagementClient from '@/components/admin/MenuManagementClient';
 import MenuItemFormModal from '@/components/admin/MenuItemFormModal';
@@ -217,5 +219,13 @@ describe('MenuManagementClient integration', () => {
     fireEvent.click(screen.getByText('Create Dish'));
     await waitFor(() => expect(adminMocks.addMenuItem).toHaveBeenCalled());
     expect(adminMocks.addMenuItem).toHaveBeenCalledWith(expect.objectContaining({ name: 'Paneer Tikka', price: 200, category: 'Main Course' }));
+  });
+
+  it('saves the delivery radius from the compact card', async () => {
+    render(<MenuManagementClient initialItems={[mockItem]} categories={categories} />);
+    const radiusInput = await screen.findByLabelText(/Maximum Delivery Radius/i);
+    fireEvent.change(radiusInput, { target: { value: '7' } });
+    fireEvent.click(screen.getByText('Save Radius'));
+    await waitFor(() => expect(settingsMocks.updateAppSettings).toHaveBeenCalledWith({ max_delivery_radius: 7 }));
   });
 });
