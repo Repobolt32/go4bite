@@ -31,6 +31,17 @@ vi.mock('@/app/actions/licenseActions', () => ({
 
 vi.mock('@/components/LiveOrderBanner', () => ({ default: () => null }));
 
+vi.mock('../../../../config/restaurant', () => ({
+  restaurant: {
+    name: 'Resto',
+    tagline: 'Authentic Taste. Delivered Fresh.',
+    yearsTagline: 'Since 1990',
+    city: 'City',
+    heroImage: '/hero-dish-isolated-pure.png',
+    heroAlt: 'Signature dish',
+  },
+}));
+
 import Home from '@/app/page';
 
 describe('customer tab shell', () => {
@@ -67,6 +78,35 @@ describe('customer tab shell', () => {
     render(<Home />);
     fireEvent.click(screen.getByRole('button', { name: /explore menu/i }));
     expect(screen.getAllByRole('button', { name: 'Main Course' }).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('home tab: hero is flush under a light-on-dark logo and reduced headline', () => {
+    render(<Home />);
+
+    expect(screen.getByText('Resto').className).toContain('text-white');
+
+    const main = screen.getByRole('main');
+    expect(main.className).not.toContain('pt-20');
+    expect(main.firstElementChild?.tagName).toBe('SECTION');
+
+    const h1 = screen.getByRole('heading', { level: 1 });
+    expect(h1.className).toContain('clamp(1.75rem,6vw,4rem)');
+    expect(h1.className).not.toContain('clamp(2.25rem,8vw,5.5rem)');
+
+    const subtext = screen.getByText(/Loved by our customers/i);
+    expect(subtext.className).not.toContain('18px');
+  });
+
+  it('menu and cart tabs: header goes dark-on-light and content clears the header', () => {
+    render(<Home />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^menu$/i }));
+    expect(screen.getByText('Resto').className).toContain('text-gray-900');
+    expect(screen.getByRole('main').firstElementChild?.className).toContain('customer-header-offset');
+
+    fireEvent.click(screen.getByRole('button', { name: /^cart$/i }));
+    expect(screen.getByText('Resto').className).toContain('text-gray-900');
+    expect(screen.getByRole('main').firstElementChild?.className).toContain('customer-header-offset');
   });
 });
 
