@@ -16,6 +16,8 @@ export default function RestaurantInfoForm() {
   const [gstin, setGstin] = useState('');
   const [fssaiLicense, setFssaiLicense] = useState('');
   const [isoLicense, setIsoLicense] = useState('');
+  const [gstRate, setGstRate] = useState(5);
+  const [billFooter, setBillFooter] = useState('');
   const [taxEnabled, setTaxEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -33,6 +35,8 @@ export default function RestaurantInfoForm() {
     gstin: string;
     fssai_license: string;
     iso_license: string;
+    gstRate?: number;
+    billFooter?: string;
     taxEnabled?: boolean;
   }) => {
     setName(data.name ?? '');
@@ -45,6 +49,8 @@ export default function RestaurantInfoForm() {
     setGstin(data.gstin ?? '');
     setFssaiLicense(data.fssai_license ?? '');
     setIsoLicense(data.iso_license ?? '');
+    setGstRate(data.gstRate ?? 5);
+    setBillFooter(data.billFooter ?? '');
     setTaxEnabled(!!data.taxEnabled);
   };
 
@@ -66,6 +72,8 @@ export default function RestaurantInfoForm() {
               gstin: string;
               fssai_license: string;
               iso_license: string;
+              gstRate?: number;
+              billFooter?: string;
               taxEnabled?: boolean;
             },
           );
@@ -100,6 +108,8 @@ export default function RestaurantInfoForm() {
         taxEnabled,
         fssai_license: fssaiLicense,
         iso_license: isoLicense,
+        gstRate,
+        billFooter,
       });
       if (res.success) {
         push('Business information saved.', 'success');
@@ -276,6 +286,31 @@ export default function RestaurantInfoForm() {
               className="h-4 w-4 rounded border-gray-300"
             />
             Show GST breakup on bills (CGST 2.5% + SGST 2.5%)
+          </label>
+
+          <label className="block text-xs font-bold uppercase text-slate-500">
+            GST rate % <span className="normal-case font-medium">(used for the printed tax split)</span>
+            <input
+              aria-label="GST rate"
+              type="number"
+              min={1}
+              max={100}
+              value={gstRate}
+              onChange={(e) => setGstRate(Number(e.target.value))}
+              className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
+            />
+          </label>
+
+          <label className="block text-xs font-bold uppercase text-slate-500">
+            Bill footer <span className="normal-case font-medium">(optional)</span>
+            <input
+              aria-label="Bill footer"
+              type="text"
+              value={billFooter}
+              maxLength={120}
+              onChange={(e) => setBillFooter(e.target.value)}
+              className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
+            />
           </label>
 
           <label className="block text-xs font-bold uppercase text-slate-500">

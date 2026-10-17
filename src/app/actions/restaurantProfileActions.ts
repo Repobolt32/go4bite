@@ -27,6 +27,8 @@ type RestaurantProfileData = {
   gstin: string;
   fssai_license: string;
   iso_license: string;
+  gstRate: number;
+  billFooter: string;
   taxEnabled: boolean;
 };
 
@@ -41,6 +43,8 @@ const EMPTY_PROFILE: RestaurantProfileData = {
   gstin: '',
   fssai_license: '',
   iso_license: '',
+  gstRate: 5,
+  billFooter: '',
   taxEnabled: false,
 };
 
@@ -55,6 +59,8 @@ function validateProfile(input: {
   gstin?: string;
   fssai_license?: string;
   iso_license?: string;
+  gstRate?: number;
+  billFooter?: string;
   taxEnabled?: boolean;
 }): { valid: true; normalized: RestaurantProfileData } | { valid: false; error: string } {
   const name = (input.name ?? '').trim();
@@ -116,6 +122,16 @@ function validateProfile(input: {
     return { valid: false, error: 'iso_license must be at most 40 characters' };
   }
 
+  const gstRate = typeof input.gstRate === 'number' && Number.isFinite(input.gstRate) ? input.gstRate : 5;
+  if (gstRate <= 0 || gstRate > 100) {
+    return { valid: false, error: 'gstRate must be between 1 and 100' };
+  }
+
+  const billFooter = (input.billFooter ?? '').trim();
+  if (billFooter.length > 120) {
+    return { valid: false, error: 'billFooter must be at most 120 characters' };
+  }
+
   return {
     valid: true,
     normalized: {
@@ -129,6 +145,8 @@ function validateProfile(input: {
       gstin,
       fssai_license: fssaiRaw,
       iso_license: isoRaw,
+      gstRate,
+      billFooter,
       taxEnabled: input.taxEnabled === true,
     },
   };
@@ -157,7 +175,7 @@ export async function getRestaurantProfile() {
   try {
     const { data, error } = await supabaseAdmin
       .from('restaurant_profile')
-      .select('name, email, phone, address, city, state, pincode, gstin, fssai_license, iso_license, tax_enabled')
+      .select('name, email, phone, address, city, state, pincode, gstin, fssai_license, iso_license, tax_enabled, gst_rate, bill_footer')
       .eq('restaurant_id', tenantId)
       .maybeSingle();
 
@@ -186,6 +204,8 @@ export async function getRestaurantProfile() {
         gstin: data.gstin ?? '',
         fssai_license: data.fssai_license ?? '',
         iso_license: data.iso_license ?? '',
+        gstRate: Number(data.gst_rate ?? 5),
+        billFooter: data.bill_footer ?? '',
         taxEnabled: data.tax_enabled ?? false,
       },
     };
@@ -207,6 +227,8 @@ export async function saveRestaurantProfile(input: {
   gstin: string;
   fssai_license?: string;
   iso_license?: string;
+  gstRate?: number;
+  billFooter?: string;
   taxEnabled?: boolean;
 }) {
   const auth = await verifyAdminSession();
@@ -248,6 +270,8 @@ export async function saveRestaurantProfile(input: {
         gstin: f.gstin,
         fssai_license: f.fssai_license === '' ? null : f.fssai_license,
         iso_license: f.iso_license === '' ? null : f.iso_license,
+        gst_rate: f.gstRate,
+        bill_footer: f.billFooter === '' ? null : f.billFooter,
         tax_enabled: input.taxEnabled === true,
         updated_at: new Date().toISOString(),
       },

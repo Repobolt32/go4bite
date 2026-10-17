@@ -55,12 +55,13 @@ export async function getOrderForPrint(orderId: string) {
       name: string | null; phone: string | null; address: string | null;
       city: string | null; state: string | null; pincode: string | null;
       gstin: string | null; tax_enabled: boolean | null;
+      fssai_license: string | null; gst_rate: number | null; bill_footer: string | null;
     } | null = null;
 
     if (tenantId) {
       const { data } = await supabaseAdmin
         .from('restaurant_profile')
-        .select('name, phone, address, city, state, pincode, gstin, tax_enabled')
+        .select('name, phone, address, city, state, pincode, gstin, tax_enabled, fssai_license, gst_rate, bill_footer')
         .eq('restaurant_id', tenantId)
         .maybeSingle();
       profile = data;
@@ -89,6 +90,9 @@ export async function getOrderForPrint(orderId: string) {
         pincode: profile?.pincode ?? '',
         phone: profile?.phone ?? '',
         gstin: profile?.gstin ?? '',
+        fssaiLicense: profile?.fssai_license ?? '',
+        gstRate: Number(profile?.gst_rate ?? 5),
+        billFooter: profile?.bill_footer ?? '',
         taxEnabled: profile?.tax_enabled ?? false,
       },
     };

@@ -728,9 +728,11 @@ export type Database = {
       restaurant_profile: {
         Row: {
           address: string | null
+          bill_footer: string | null
           city: string | null
           email: string | null
           fssai_license: string | null
+          gst_rate: number
           gstin: string | null
           iso_license: string | null
           tax_enabled: boolean
@@ -743,9 +745,11 @@ export type Database = {
         }
         Insert: {
           address?: string | null
+          bill_footer?: string | null
           city?: string | null
           email?: string | null
           fssai_license?: string | null
+          gst_rate?: number
           gstin?: string | null
           iso_license?: string | null
           tax_enabled?: boolean
@@ -758,9 +762,11 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          bill_footer?: string | null
           city?: string | null
           email?: string | null
           fssai_license?: string | null
+          gst_rate?: number
           gstin?: string | null
           iso_license?: string | null
           tax_enabled?: boolean
