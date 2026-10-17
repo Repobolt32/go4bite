@@ -117,11 +117,32 @@ describe('Track order page — map background + sheet layout', () => {
     await vi.waitFor(() => expect(screen.getByTestId('tracker-map-bg')).toBeInTheDocument());
     expect(screen.getByTestId('tracker-sheet')).toBeInTheDocument();
     expect(document.getElementById('tracker-map-bg')).toBeTruthy();
-    expect(screen.getByTestId('order-status-heading').textContent).toBe('confirmed');
+    const statusHeading = screen.getByTestId('order-status-heading');
+    expect(statusHeading.textContent).toBe('confirmed');
+    expect(statusHeading.closest('header')).not.toBeNull();
+    expect(screen.queryByLabelText('Track Order')).not.toBeInTheDocument();
     expect(screen.getByText('Back to List')).toBeInTheDocument();
     expect(screen.getByText('GO-1234')).toBeInTheDocument();
     expect(screen.getByTestId('tracker-step-confirmed').getAttribute('data-step-status')).toBe('current');
     expect(screen.getByText('Order Summary')).toBeInTheDocument();
     expect(screen.getByText('Test Street, Test City')).toBeInTheDocument();
+  });
+
+  it('surfaces an updated status in the header without the Track Order action', async () => {
+    mocks.getOrderTrackingData.mockResolvedValue({
+      success: true,
+      order: { ...baseOrder, order_status: 'out_for_delivery' },
+      serverNow: new Date().toISOString(),
+      riderLocation: null,
+    });
+
+    await act(async () => {
+      render(<SingleOrderPage />);
+    });
+
+    const statusHeading = await screen.findByTestId('order-status-heading');
+    expect(statusHeading.textContent).toBe('out for delivery');
+    expect(statusHeading.closest('header')).not.toBeNull();
+    expect(screen.queryByLabelText('Track Order')).not.toBeInTheDocument();
   });
 });

@@ -1,11 +1,18 @@
 "use client";
 
+import type { ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { restaurant } from '../../config/restaurant';
 
-export default function Header({ variant = 'dark' }: { variant?: 'dark' | 'light' }) {
+export default function Header({
+  variant = 'dark',
+  rightSlot,
+}: {
+  variant?: 'dark' | 'light';
+  rightSlot?: ReactNode;
+}) {
   const isDark = variant === 'dark';
   
   return (
@@ -18,20 +25,24 @@ export default function Header({ variant = 'dark' }: { variant?: 'dark' | 'light
         </Link>
       </div>
 
-      <Link href="/track" className="pointer-events-auto">
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          className={`flex items-center justify-center rounded-full transition-colors shadow-lg px-3 py-1.5 sm:px-4 sm:py-2 md:px-6 md:py-3 ${
-            isDark ? 'bg-white text-gray-900' : 'bg-gray-900 text-white'
-          }`}
-          style={{ letterSpacing: "0.2px" }}
-          aria-label="Track Order"
-        >
-          <Search size={18} className={isDark ? "text-gray-900" : "text-white"} aria-hidden="true" />
-          <span className="text-[12px] sm:text-[13px] md:text-[14px] font-bold ml-2">Track Order</span>
-        </motion.button>
-      </Link>
+      {rightSlot ? (
+        <div className="pointer-events-auto">{rightSlot}</div>
+      ) : (
+        <Link href="/track" className="pointer-events-auto">
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            className={`flex items-center justify-center rounded-full transition-colors shadow-lg px-3 py-1.5 sm:px-4 sm:py-2 md:px-6 md:py-3 ${
+              isDark ? 'bg-white text-gray-900' : 'bg-gray-900 text-white'
+            }`}
+            style={{ letterSpacing: "0.2px" }}
+            aria-label="Track Order"
+          >
+            <Search size={18} className={isDark ? "text-gray-900" : "text-white"} aria-hidden="true" />
+            <span className="text-[12px] sm:text-[13px] md:text-[14px] font-bold ml-2">Track Order</span>
+          </motion.button>
+        </Link>
+      )}
     </header>
   );
 }
