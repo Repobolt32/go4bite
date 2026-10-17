@@ -246,6 +246,8 @@ describe('get: no row', () => {
       gstin: '',
       fssai_license: '',
       iso_license: '',
+      gstRate: 5,
+      billFooter: '',
       taxEnabled: false,
     });
   });
@@ -274,7 +276,7 @@ describe('get: row returned', () => {
     } as unknown as ReturnType<typeof db.from>);
     const res = await getRestaurantProfile();
     expect(res.success).toBe(true);
-    expect(res.data).toEqual({ ...row, taxEnabled: false });
+    expect(res.data).toEqual({ ...row, taxEnabled: false, gstRate: 5, billFooter: '' });
   });
 });
 
@@ -346,5 +348,55 @@ describe('tax_enabled', () => {
     const res = await saveRestaurantProfile(validPayload);
     expect(res.success).toBe(true);
     expect(captured.tax_enabled).toBe(false);
+  });
+});
+
+describe('gst rate + bill footer', () => {
+  it('defaults gstRate 5 and empty billFooter when columns absent', async () => {
+    db.from.mockReturnValueOnce({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { ...validProfileRow }, error: null }) }) }),
+    });
+    const res = await getRestaurantProfile();
+    expect(res.success).toBe(true);
+    expect(res.data?.gstRate).toBe(5);
+    expect(res.data?.billFooter).toBe('');
+  });
+
+  it('maps stored gst_rate and bill_footer', async () => {
+    db.from.mockReturnValueOnce({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { ...validProfileRow, gst_rate: 12, bill_footer: 'Hi' }, error: null }) }) }),
+    });
+    const res = await getRestaurantProfile();
+    expect(res.data?.gstRate).toBe(12);
+    expect(res.data?.billFooter).toBe('Hi');
+  });
+
+  it('persists gst_rate and bill_footer on save', async () => {
+    let captured: Record<string, unknown> = {};
+    db.from.mockReturnValueOnce({
+      upsert: async (payload: Record<string, unknown>) => { captured = payload; return { error: null }; },
+    });
+    const res = await saveRestaurantProfile({ ...validPayload, gstRate: 12, billFooter: 'Visit' });
+    expect(res.success).toBe(true);
+    expect(captured.gst_rate).toBe(12);
+    expect(captured.bill_footer).toBe('Visit');
+  });
+
+  it('defaults gst_rate 5 and stores empty bill_footer as null when omitted', async () => {
+    let captured: Record<string, unknown> = {};
+    db.from.mockReturnValueOnce({
+      upsert: async (payload: Record<string, unknown>) => { captured = payload; return { error: null }; },
+    });
+    const res = await saveRestaurantProfile(validPayload);
+    expect(res.success).toBe(true);
+    expect(captured.gst_rate).toBe(5);
+    expect(captured.bill_footer).toBeNull();
+  });
+
+  it('rejects a gst rate above 100', async () => {
+    const res = await saveRestaurantProfile({ ...validPayload, gstRate: 101 });
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/gstRate/i);
+    expect(db.from).not.toHaveBeenCalled();
   });
 });
