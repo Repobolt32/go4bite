@@ -78,6 +78,14 @@ describe('computeBillMath (inclusive GST)', () => {
     expect(m.base).toBe(479);
     expect(m.roundOff).toBe(0);
   });
+
+  it('splits inclusive tax at a custom rate (12% -> 112 = 100 + 6 + 6)', () => {
+    const m = computeBillMath({ itemsSubtotal: 112, discountAmount: 0, deliveryFee: 0, totalAmount: 112, taxEnabled: true, gstRate: 12 });
+    expect(m.taxTotal).toBe(12);
+    expect(m.cgst).toBe(6);
+    expect(m.sgst).toBe(6);
+    expect(m.base).toBe(100);
+  });
 });
 
 describe('buildKOT', () => {
