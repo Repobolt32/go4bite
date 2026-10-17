@@ -35,7 +35,7 @@ const orderRow = {
 const profileRow = {
   name: 'Test Restaurant', phone: '9876543210', address: '12 Test Street',
   city: 'Pune', state: 'Maharashtra', pincode: '411001', gstin: '07ABCDE1234F1Z5',
-  tax_enabled: true,
+  fssai_license: '12345678901234', gst_rate: 5, bill_footer: 'Thanks', tax_enabled: true,
 };
 
 function mockTables(order: Partial<typeof orderRow> | null, profile: typeof profileRow | null) {
@@ -87,7 +87,10 @@ describe('getOrderForPrint', () => {
       itemsSubtotal: 399,
       totalAmount: 419,
       deliveryFee: 20,
-      restaurant: { name: 'Test Restaurant', gstin: '07ABCDE1234F1Z5', taxEnabled: true },
+      restaurant: {
+        name: 'Test Restaurant', gstin: '07ABCDE1234F1Z5', fssaiLicense: '12345678901234',
+        gstRate: 5, billFooter: 'Thanks', taxEnabled: true,
+      },
     });
     expect(res.data?.items).toEqual([{ name: 'Chicken Chilli Dry', price: 399, quantity: 1 }]);
   });
@@ -108,7 +111,8 @@ describe('getOrderForPrint', () => {
     const res = await getOrderForPrint(ORDER_ID);
     expect(res.success).toBe(true);
     expect(res.data?.restaurant).toEqual({
-      name: '', address: '', city: '', state: '', pincode: '', phone: '', gstin: '', taxEnabled: false,
+      name: '', address: '', city: '', state: '', pincode: '', phone: '', gstin: '',
+      fssaiLicense: '', gstRate: 5, billFooter: '', taxEnabled: false,
     });
   });
 });

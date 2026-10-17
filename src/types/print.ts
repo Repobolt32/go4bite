@@ -12,6 +12,9 @@ export interface PrintRestaurant {
   pincode: string;
   phone: string;
   gstin: string;
+  fssaiLicense: string;
+  gstRate: number;
+  billFooter: string;
   taxEnabled: boolean;
 }
 
