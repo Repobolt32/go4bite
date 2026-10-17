@@ -9,7 +9,7 @@ function money(n) {
 }
 
 function row(label, value) {
-  const l = label.length > 28 ? label.slice(0, 28) : label.padEnd(28);
+  const l = label.length > 36 ? label.slice(0, 36) : label.padEnd(36);
   return `${l}${String(value).padStart(12)}`;
 }
 

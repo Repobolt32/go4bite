@@ -51,7 +51,8 @@ const dto = {
   restaurant: {
     name: 'Test Restaurant', address: '12 Test Street', city: 'Pune',
     state: 'Maharashtra', pincode: '411001', phone: '9876543210',
-    gstin: '07ABCDE1234F1Z5', taxEnabled: true,
+    gstin: '07ABCDE1234F1Z5', fssaiLicense: '12345678901234',
+    gstRate: 5, taxEnabled: true, billFooter: 'Thanks & Visit Again !!!',
   },
 };
 
@@ -103,11 +104,15 @@ describe('buildKOT', () => {
 });
 
 describe('buildBill', () => {
-  it('prints PAID, GSTIN, CGST/SGST rows, grand total in Rs., thanks', () => {
+  it('prints a TAX INVOICE with FSSAI, GSTIN, GST split and grand total', () => {
     const p = makePrinterStub();
     buildBill(p, dto);
-    expect(p.calls).toContain('println:PAID');
+    expect(p.calls).toContain('println:TAX INVOICE');
+    expect(p.calls.some((c) => c.includes('FSSAI: 12345678901234'))).toBe(true);
     expect(p.calls.some((c) => c.includes('GSTIN: 07ABCDE1234F1Z5'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('1 x Chicken Chilli Dry'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('2 x Butter Naan'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('Taxable Value') && c.includes('479.00'))).toBe(true);
     expect(p.calls.some((c) => c.includes('CGST 2.5%') && c.includes('11.41'))).toBe(true);
     expect(p.calls.some((c) => c.includes('SGST 2.5%') && c.includes('11.40'))).toBe(true);
     expect(p.calls.some((c) => c.includes('GRAND TOTAL') && c.includes('Rs. 499.00'))).toBe(true);
@@ -116,17 +121,31 @@ describe('buildBill', () => {
     expect(p.calls).toContain('cut');
   });
 
-  it('omits GST rows and GSTIN when taxEnabled false', () => {
-    const p = makePrinterStub();
-    buildBill(p, { ...dto, restaurant: { ...dto.restaurant, taxEnabled: false } });
-    expect(p.calls.some((c) => c.includes('CGST'))).toBe(false);
-    expect(p.calls.some((c) => c.includes('GSTIN'))).toBe(false);
-  });
-
-  it('prints Cash on Delivery line for cod orders', () => {
+  it('never prints a PAID stamp or a Cash on Delivery line, even for cod payment_method', () => {
     const p = makePrinterStub();
     buildBill(p, { ...dto, paymentMethod: 'cod' });
-    expect(p.calls).toContain('println:Cash on Delivery');
+    expect(p.calls.some((c) => c === 'println:PAID')).toBe(false);
+    expect(p.calls.some((c) => c.includes('Cash on Delivery'))).toBe(false);
+    expect(p.calls).toContain('println:Paid Online');
+  });
+
+  it('prints a plain RECEIPT with no tax rows when taxEnabled is false', () => {
+    const p = makePrinterStub();
+    buildBill(p, { ...dto, restaurant: { ...dto.restaurant, taxEnabled: false } });
+    expect(p.calls).toContain('println:RECEIPT');
+    expect(p.calls.some((c) => c.includes('CGST'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('Taxable Value'))).toBe(false);
+  });
+
+  it('uses the profile footer and omits GSTIN/FSSAI lines when empty', () => {
+    const p = makePrinterStub();
+    buildBill(p, {
+      ...dto,
+      restaurant: { ...dto.restaurant, billFooter: 'Visit Soon', gstin: '', fssaiLicense: '' },
+    });
+    expect(p.calls.some((c) => c.includes('Visit Soon'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('GSTIN'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('FSSAI'))).toBe(false);
   });
 });
 
