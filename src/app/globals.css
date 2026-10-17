@@ -213,3 +213,11 @@ body {
   --text-8xl: 5.4rem;
   --text-9xl: 7.2rem;
 }
+
+/* Single source of truth for vertical clearance below the absolute <Header>.
+   Customer pages that render content directly under the header apply this
+   class instead of ad-hoc pt-* utilities, so the logo can never collide with a
+   heading. 6rem clears the tallest header state (desktop logo row + padding). */
+.customer-header-offset {
+  padding-top: 6rem;
+}

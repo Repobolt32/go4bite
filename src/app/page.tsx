@@ -50,13 +50,13 @@ export default function Home() {
   return (
     <div className="customer-type min-h-screen bg-store-bg pb-40">
       <LiveOrderBanner />
-      <Header variant="light" />
+      <Header variant={activeTab === 'home' ? 'dark' : 'light'} />
 
-      <main className="pt-20">
+      <main>
         {activeTab === 'home' && (
           <>
-            <InstallPrompt />
             <Hero onExplore={() => setActiveTab('menu')} />
+            <InstallPrompt />
             <HomeFeed
               items={menuItems}
               loading={loading}
@@ -68,24 +68,28 @@ export default function Home() {
           </>
         )}
         {activeTab === 'menu' && (
-          <MenuView
-            categories={categories}
-            activeCategory={activeCategory}
-            onSelectCategory={setActiveCategory}
-            items={menuItems}
-            loading={loading}
-            getQuantity={getQuantity}
-            onAdd={addToCart}
-            onRemove={removeFromCart}
-          />
+          <div className="customer-header-offset">
+            <MenuView
+              categories={categories}
+              activeCategory={activeCategory}
+              onSelectCategory={setActiveCategory}
+              items={menuItems}
+              loading={loading}
+              getQuantity={getQuantity}
+              onAdd={addToCart}
+              onRemove={removeFromCart}
+            />
+          </div>
         )}
         {activeTab === 'cart' && (
-          <CartView
-            items={items}
-            totalPrice={totalPrice}
-            onRemove={removeFromCart}
-            onBrowseMenu={() => setActiveTab('menu')}
-          />
+          <div className="customer-header-offset">
+            <CartView
+              items={items}
+              totalPrice={totalPrice}
+              onRemove={removeFromCart}
+              onBrowseMenu={() => setActiveTab('menu')}
+            />
+          </div>
         )}
       </main>
 

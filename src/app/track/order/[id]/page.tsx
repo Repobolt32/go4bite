@@ -160,7 +160,17 @@ export default function SingleOrderPage() {
         className="fixed inset-0 z-0 bg-gray-50"
       />
 
-      <Header variant="light" />
+      <Header
+        variant="light"
+        rightSlot={
+          <span
+            data-testid="order-status-heading"
+            className="whitespace-nowrap rounded-full border border-primary/10 bg-white/95 px-3 py-1 text-xs font-black text-primary uppercase tracking-widest shadow-md sm:text-sm"
+          >
+            {(order.order_status || 'created').replace(/_/g, ' ')}
+          </span>
+        }
+      />
 
       {/* Floating order identity over the map (same content/classes as before) */}
       <div className="pointer-events-none absolute inset-x-4 top-20 z-10 flex flex-col items-start gap-3 sm:inset-x-6 md:inset-x-12">
@@ -173,12 +183,6 @@ export default function SingleOrderPage() {
         </Link>
         <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-bento bg-white/95 px-5 py-4 shadow-lg">
           <h2 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight">{order.friendly_id}</h2>
-          <span
-            data-testid="order-status-heading"
-            className="text-xs sm:text-sm font-black text-primary uppercase tracking-widest bg-primary/5 px-4 py-1 rounded-full border border-primary/10"
-          >
-            {(order.order_status || 'created').replace(/_/g, ' ')}
-          </span>
         </div>
       </div>
 

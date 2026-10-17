@@ -355,7 +355,7 @@ export default function OrderTracker({
           <div className="flex flex-col items-center justify-center gap-4 text-center">
             <AlertCircle size={80} strokeWidth={1} className="animate-pulse" />
             <div>
-              <h3 className="text-3xl font-black font-mono tracking-tighter">ORDER CANCELLED</h3>
+              <h3 className="text-2xl font-black font-mono tracking-tighter">ORDER CANCELLED</h3>
               {cancelledBy === 'auto' && (
                 <p className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-2">
                   Auto-cancelled: Restaurant did not accept in time
@@ -480,16 +480,16 @@ export default function OrderTracker({
             >
               <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full blur-[40px] -mr-16 -mt-16 pointer-events-none" />
               <div className="flex items-center gap-4 z-10">
-                <div className="w-14 h-14 bg-primary/10 text-primary rounded-2xl flex items-center justify-center shadow-inner">
-                  <Clock size={28} />
+                <div className="w-12 h-12 bg-primary/10 text-primary rounded-2xl flex items-center justify-center shadow-inner">
+                  <Clock size={24} />
                 </div>
                 <div>
                   <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">Estimated Arrival</h4>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-4xl font-black text-slate-800 tracking-tighter">
+                    <span className="text-2xl font-black text-slate-800 tracking-tighter">
                       {etaMinutesProp > 0 ? etaMinutesProp : 'Soon'}
                     </span>
-                    {etaMinutesProp > 0 && <span className="text-sm font-bold text-slate-500 uppercase">Mins</span>}
+                    {etaMinutesProp > 0 && <span className="text-xs font-bold text-slate-500 uppercase">Mins</span>}
                   </div>
                 </div>
               </div>

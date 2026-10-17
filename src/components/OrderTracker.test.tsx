@@ -303,5 +303,21 @@ describe('OrderTracker', () => {
     expect(screen.queryByText(/Rider location unavailable/i)).toBeNull();
     vi.useRealTimers();
   });
+
+  it('renders the ETA number at a proportionate size (not text-4xl)', () => {
+    render(<OrderTracker orderId="123" initialStatus="out_for_delivery" etaMinutesProp={14} />);
+
+    const eta = screen.getByText('14');
+    expect(eta.className).toContain('text-2xl');
+    expect(eta.className).not.toContain('text-4xl');
+  });
+
+  it('renders the cancelled heading at a proportionate size (not text-3xl)', () => {
+    render(<OrderTracker orderId="123" initialStatus="cancelled" />);
+
+    const heading = screen.getByText(/ORDER CANCELLED/i);
+    expect(heading.className).toContain('text-2xl');
+    expect(heading.className).not.toContain('text-3xl');
+  });
 });
 

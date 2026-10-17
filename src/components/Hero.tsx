@@ -79,7 +79,7 @@ export default function Hero({ onExplore }: { onExplore?: () => void }) {
             </div>
           )}
 
-          <h1 className="text-[clamp(2.25rem,8vw,5.5rem)] font-extrabold text-white leading-[1.05] tracking-[-0.03em] mb-10 filter drop-shadow-sm">
+          <h1 className="text-[clamp(1.75rem,6vw,4rem)] font-extrabold text-white leading-[1.05] tracking-[-0.03em] mb-10 filter drop-shadow-sm">
             {restaurant.tagline.split('.').map((part, i) =>
               part.trim() ? (
                 <span key={i}>
@@ -91,7 +91,7 @@ export default function Hero({ onExplore }: { onExplore?: () => void }) {
             )}
           </h1>
 
-          <p className="text-base sm:text-lg md:text-[18px] text-zinc-400 mb-8 sm:mb-12 max-w-xl leading-[1.6] font-medium">
+          <p className="text-base sm:text-lg text-zinc-400 mb-8 sm:mb-12 max-w-xl leading-[1.6] font-medium">
             {restaurant.city
               ? `Loved by our customers in ${restaurant.city}. Fresh, authentic food delivered fast.`
               : 'Loved by our customers. Fresh, authentic food delivered fast.'}
@@ -100,7 +100,7 @@ export default function Hero({ onExplore }: { onExplore?: () => void }) {
           <div className="flex flex-col sm:flex-row items-center gap-8">
             <button
               onClick={onExplore ?? scrollToMenu}
-              className="group relative px-7 py-4 sm:px-10 sm:py-5 text-white font-bold rounded-2xl flex items-center gap-3 transition-all duration-300 hover:scale-[1.02] active:scale-95 text-base sm:text-lg overflow-hidden"
+              className="group relative px-6 py-3.5 sm:px-8 sm:py-4 text-white font-bold rounded-2xl flex items-center gap-3 transition-all duration-300 hover:scale-[1.02] active:scale-95 text-sm sm:text-base overflow-hidden"
               style={{
                 background: `linear-gradient(135deg, ${ACCENT} 0%, color-mix(in srgb, ${ACCENT} 70%, black) 100%)`,
                 boxShadow: `0 10px 25px -5px ${accentAlpha(40)}`

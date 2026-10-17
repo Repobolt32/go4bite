@@ -38,7 +38,7 @@ export default function OrderListPage({ params }: { params: Promise<{ phone: str
     <div className="customer-type min-h-screen bg-gray-50 flex flex-col">
       <Header variant="light" />
       
-      <main className="flex-1 p-6 max-w-2xl mx-auto w-full">
+      <main className="customer-header-offset flex-1 px-6 pb-6 max-w-2xl mx-auto w-full">
         <h2 className="font-heading text-2xl font-bold text-gray-900 mb-8 px-2 flex items-center gap-3">
           <Package size={24} className="text-primary" />
           Recent Orders
