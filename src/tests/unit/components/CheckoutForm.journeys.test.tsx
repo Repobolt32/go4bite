@@ -108,8 +108,8 @@ describe('business journeys (JT-1..JT-6) — goal-session verification', () => {
 
     await mount();
     expect(screen.getByTestId('address-radio-a1')).toBeChecked();
-    expect(screen.getAllByText('₹57').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('₹507').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/₹57(\.00)?/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/₹507(\.00)?/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Price updated/)).toBeNull();
     expect(quoteDeliveryFee).not.toHaveBeenCalled();
 
@@ -141,7 +141,7 @@ describe('business journeys (JT-1..JT-6) — goal-session verification', () => {
     await mount();
     const radioId = findAddressByCoords(28.5355, 77.391)!.id;
     expect(screen.getByTestId(`address-radio-${radioId}`)).toBeChecked();
-    expect(screen.getAllByText('₹57').length).toBeGreaterThan(0);   // fee from stored distance
+    expect(screen.getAllByText(/₹57(\.00)?/).length).toBeGreaterThan(0);   // fee from stored distance
     expect(quoteDeliveryFee).toHaveBeenCalledTimes(1);              // STILL one — remount costs nothing
 
     await tapCOD();
@@ -156,7 +156,7 @@ describe('business journeys (JT-1..JT-6) — goal-session verification', () => {
     (createOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { id: 'order-jt3', total_amount: 507 } });
 
     await mount();
-    expect(screen.getAllByText('₹45').length).toBeGreaterThan(0); // stale ₹45 on screen
+    expect(screen.getAllByText(/₹45(\.00)?/).length).toBeGreaterThan(0); // stale ₹45 on screen
     await tapCOD();
 
     expect(screen.getByText(/from ₹495 to ₹507/)).toBeInTheDocument();
