@@ -403,7 +403,7 @@ export default function OwnerDashboardClient({
   }, [push]);
 
   const confirmedOrders = orders.filter(o => o.order_status === 'confirmed');
-  const activeOrders = orders.filter(o => o.order_status === 'preparing' || o.order_status === 'ready');
+  const activeOrders = orders.filter(o => o.order_status === 'preparing' || o.order_status === 'ready' || o.order_status === 'awaiting_pickup_otp');
   const dispatchedOrders = orders.filter(o => o.order_status === 'out_for_delivery');
 
   return (
