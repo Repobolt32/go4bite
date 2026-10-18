@@ -49,7 +49,17 @@ function programDb(opts: { pendingReturns: ReturnRow[]; ordersSeq?: QueryFinal[]
   const ordersSeq = [...(opts.ordersSeq ?? [])];
   vi.mocked(supabaseAdmin.from).mockImplementation((table: string) => {
     if (table === 'riders') {
-      return chain({ data: { id: RIDER_ID, phone: '9999999999', is_online: true, is_active: true }, error: null });
+      // The gate reads pending returns from an `order_returns(id, status)` embed.
+      return chain({
+        data: {
+          id: RIDER_ID,
+          phone: '9999999999',
+          is_online: true,
+          is_active: true,
+          order_returns: opts.pendingReturns.map((r) => ({ id: r.id, status: 'pending' })),
+        },
+        error: null,
+      });
     }
     if (table === 'orders') {
       const next = ordersSeq.shift();

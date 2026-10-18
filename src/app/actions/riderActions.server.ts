@@ -49,22 +49,13 @@ export async function verifyRiderExists(riderId: string, sessionToken?: string):
 }
 
 /**
- * Part C: a rider holding a pending food-return (order cancelled after
- * pickup) must finish the handback before taking new work. Fails open on a
- * transient DB error so a blip never deadlocks an active rider.
+ * Part C: true when the rider row (fetched with an `order_returns(id, status)`
+ * embed) carries a pending handback. Embedding keeps the gate to the single
+ * rider fetch already made by the caller — no extra round trip per poll.
  */
-async function hasPendingReturn(riderId: string): Promise<boolean> {
-  try {
-    const { count, error } = await supabaseAdmin
-      .from('order_returns')
-      .select('id', { count: 'exact', head: true })
-      .eq('rider_id', riderId)
-      .eq('status', 'pending');
-    if (error) return false;
-    return (count ?? 0) > 0;
-  } catch {
-    return false;
-  }
+function riderHasPendingReturn(rider: unknown): boolean {
+  const returns = (rider as { order_returns?: { status?: string | null }[] | null } | null)?.order_returns;
+  return Array.isArray(returns) && returns.some((r) => r?.status === 'pending');
 }
 
 /** Part C: pending return legs assigned to the rider (for the return UI). */
@@ -73,10 +64,17 @@ export async function getRiderPendingReturns(
 ): Promise<{ returnId: string; orderId: string; createdAt: string | null }[]> {
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || !session.session?.id) return [];
+  return fetchPendingReturns(session.session.id);
+}
+
+/** Post-auth read of pending returns (extracted so the dashboard verifies once). */
+async function fetchPendingReturns(
+  riderId: string
+): Promise<{ returnId: string; orderId: string; createdAt: string | null }[]> {
   const { data, error } = await supabaseAdmin
     .from('order_returns')
     .select('id, order_id, created_at')
-    .eq('rider_id', session.session.id)
+    .eq('rider_id', riderId)
     .eq('status', 'pending');
   if (error || !data) return [];
   return data.map((r) => ({ returnId: r.id, orderId: r.order_id, createdAt: r.created_at }));
@@ -311,7 +309,7 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
 
   const { data: rider } = await supabaseAdmin
     .from('riders')
-    .select('phone, is_online')
+    .select('phone, is_online, order_returns(id, status)')
     .eq('id', riderId)
     .single();
 
@@ -320,7 +318,7 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
   }
 
   // Part C: block new accepts while a food-return handback is pending.
-  if (await hasPendingReturn(riderId)) {
+  if (riderHasPendingReturn(rider)) {
     return { success: false, error: 'Returning an order - finish the handback first' };
   }
 
@@ -1032,7 +1030,7 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
   const [stats, activeOrders, pendingReturns] = await Promise.all([
     computeRiderStats(riderId),
     fetchActiveOrders(riderId),
-    getRiderPendingReturns(sessionToken),
+    fetchPendingReturns(riderId),
   ]);
   return { success: true, authExpired: false, stats, activeOrders, pendingReturns };
 }
@@ -1070,11 +1068,11 @@ export async function getOffersForRider(
 
     const { data: riderRow, error: riderErr } = await (supabaseAdmin as unknown as {
       from: (t: string) => {
-        select: (cols: string) => { eq: (c: string, v: string) => { single: () => Promise<{ data: { is_online?: boolean | null } | null; error: unknown }> } };
+        select: (cols: string) => { eq: (c: string, v: string) => { single: () => Promise<{ data: { is_online?: boolean | null; order_returns?: { status?: string | null }[] | null } | null; error: unknown }> } };
       };
     })
       .from('riders')
-      .select('is_online')
+      .select('is_online, order_returns(id, status)')
       .eq('id', riderId)
       .single();
 
@@ -1088,7 +1086,7 @@ export async function getOffersForRider(
     }
 
     // Part C: no new offers while a food-return handback is pending.
-    if (await hasPendingReturn(riderId)) {
+    if (riderHasPendingReturn(riderRow)) {
       return { success: true, data: [] };
     }
 
