@@ -121,12 +121,16 @@ describe('buildBill', () => {
     expect(p.calls).toContain('cut');
   });
 
-  it('never prints a PAID stamp or a Cash on Delivery line, even for cod payment_method', () => {
-    const p = makePrinterStub();
-    buildBill(p, { ...dto, paymentMethod: 'cod' });
-    expect(p.calls.some((c) => c === 'println:PAID')).toBe(false);
-    expect(p.calls.some((c) => c.includes('Cash on Delivery'))).toBe(false);
-    expect(p.calls).toContain('println:Paid Online');
+  it('prints Pay on Delivery for cod and Paid Online otherwise; never a standalone PAID stamp', () => {
+    const cod = makePrinterStub();
+    buildBill(cod, { ...dto, paymentMethod: 'cod' });
+    expect(cod.calls).toContain('println:Pay on Delivery');
+    expect(cod.calls).not.toContain('println:Paid Online');
+    expect(cod.calls.some((c) => c === 'println:PAID')).toBe(false);
+
+    const online = makePrinterStub();
+    buildBill(online, { ...dto, paymentMethod: 'online' });
+    expect(online.calls).toContain('println:Paid Online');
   });
 
   it('prints a plain RECEIPT with no tax rows when taxEnabled is false', () => {

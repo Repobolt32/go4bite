@@ -66,7 +66,7 @@ function buildBill(printer, dto) {
   printer.setTextNormal();
   printer.bold(false);
   printer.drawLine();
-  printer.println('Paid Online');
+  printer.println(dto.paymentMethod === 'cod' ? 'Pay on Delivery' : 'Paid Online');
   printer.println(r.billFooter || 'Thanks & Visit Again !!!');
   printer.drawLine();
   printer.cut();
