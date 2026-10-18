@@ -29,12 +29,19 @@ export default function PrinterSettingsPanel() {
     const api = (window as unknown as { electronAPI?: PrintApi }).electronAPI;
     if (!api) return;
     setVisible(true);
-    api.getPrintConfig().then((cfg) => {
-      if (!cfg) return;
-      setConnectionType(cfg.connectionType);
-      if (cfg.ip) setIp(cfg.ip);
-      if (cfg.printerName) setPrinterName(cfg.printerName);
-    });
+    api
+      .getPrintConfig()
+      .then((cfg) => {
+        if (!cfg) return;
+        setConnectionType(cfg.connectionType === 'wired' ? 'wired' : 'wireless');
+        if (cfg.ip) setIp(cfg.ip);
+        if (cfg.printerName) setPrinterName(cfg.printerName);
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : 'Failed to load printer settings';
+        push(msg, 'error');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!visible) return null;
@@ -52,15 +59,23 @@ export default function PrinterSettingsPanel() {
       const res = await api().setPrintConfig(buildConfig());
       if (res.success) push('Printer settings saved.', 'success');
       else push(res.error ?? 'Failed to save printer settings', 'error');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to save printer settings';
+      push(msg, 'error');
     } finally {
       setSaving(false);
     }
   };
 
   const testPrint = async () => {
-    const res = await api().testPrint(buildConfig());
-    if (res.ok) push('Test slip sent to printer.', 'success');
-    else push(res.error ?? 'Test print failed', 'error');
+    try {
+      const res = await api().testPrint(buildConfig());
+      if (res.ok) push('Test slip sent to printer.', 'success');
+      else push(res.error ?? 'Test print failed', 'error');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Test print failed';
+      push(msg, 'error');
+    }
   };
 
   return (

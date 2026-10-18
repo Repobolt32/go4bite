@@ -53,9 +53,15 @@ describe('PrinterSettingsPanel', () => {
 
     render(<PrinterSettingsPanel />);
     fireEvent.click(await screen.findByRole('button', { name: /wired/i }));
+    expect(screen.getByLabelText(/printer name/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/printer ip/i)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/printer name/i), { target: { value: 'EPSON TM-T82' } });
-    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /test print/i }));
+    await waitFor(() =>
+      expect(api.testPrint).toHaveBeenCalledWith({ connectionType: 'wired', printerName: 'EPSON TM-T82' })
+    );
 
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await waitFor(() =>
       expect(api.setPrintConfig).toHaveBeenCalledWith({ connectionType: 'wired', printerName: 'EPSON TM-T82' })
     );
