@@ -38,6 +38,12 @@ vi.mock('@/lib/weekRange', () => ({
   getCurrentWeekRange: () => ({ weekStart: '2026-05-25', weekEnd: '2026-05-31' }),
 }));
 
+vi.mock('@/lib/payout', () => ({
+  getPayoutWeekday: () => 4,
+  getNextPayoutDate: () => '2026-05-28',
+  formatPayoutDate: () => 'Thursday, 28 May',
+}));
+
 const emptyResult = {
   weekly: [
     { date: '2026-05-25', deliveries: 0, deliveryFees: 0, pickupPay: 0, bonus: 0, total: 0 },
@@ -312,5 +318,13 @@ describe('EarningsView', () => {
 
     expect(mocks.getRiderEarningHistory).toHaveBeenCalledTimes(2);
     expect(mocks.getRiderEarningHistory).toHaveBeenLastCalledWith('different-rider-id', undefined);
+  });
+
+  it('shows the next payout date line', async () => {
+    await act(async () => {
+      render(<EarningsView riderId="r1" todayEarnings={0} todayDeliveries={0} todayDistanceKm={0} todayBonus={0} todayDeliveryFees={0} todayPickupPay={0} />);
+    });
+    expect(screen.getByText(/next payout/i)).toBeInTheDocument();
+    expect(screen.getByTestId('next-payout-date')).toHaveTextContent('Thursday, 28 May');
   });
 });
