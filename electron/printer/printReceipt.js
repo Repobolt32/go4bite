@@ -121,5 +121,5 @@ async function testPrint(configOrIp) {
 }
 
 module.exports = {
-  printReceipt, testPrint, loadPrintConfig, savePrintConfig, validateIp, normalizePrintConfig,
+  printReceipt, testPrint, loadPrintConfig, savePrintConfig, validateIp, normalizePrintConfig, friendlyError,
 };
