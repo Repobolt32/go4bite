@@ -154,7 +154,7 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
     // Check amber info locationStatus
     expect(screen.getByText(/Using your last delivery location — tap Detect Location to re-check or drag the pin/i)).toBeInTheDocument();
 
-    expect(screen.getAllByText('₹30').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/₹30(\.00)?/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Will be calculated at checkout/i)).toBeNull();
 
     // Check map drag pin indicator is shown

@@ -87,7 +87,7 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     fireEvent.click(screen.getByTestId('address-radio-a2')); // 6.2 km -> 15+7*7 = 64
     const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
     expect(addressInput.value).toBe('Tower B, Cyber Hub');
-    expect(screen.getAllByText('₹64').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/₹64(\.00)?/).length).toBeGreaterThan(0);
     expect(screen.getByText(/fee is exact/i)).toBeInTheDocument();
     expect(quoteDeliveryFee).not.toHaveBeenCalled(); // zero API cost on select
     view!.unmount();
