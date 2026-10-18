@@ -115,13 +115,10 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
     render(<CheckoutForm />);
 
     await waitFor(() => {
-      expect(screen.getByText('Taxable Value')).toBeInTheDocument();
+      expect(screen.getByText('GST (Govt. Taxes)')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('CGST 2.5%')).toBeInTheDocument();
-    expect(screen.getByText('₹11.41')).toBeInTheDocument();
-    expect(screen.getByText('SGST 2.5%')).toBeInTheDocument();
-    expect(screen.getByText('₹11.40')).toBeInTheDocument();
+    expect(screen.getByText('₹22.81')).toBeInTheDocument();
     expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
     expect(screen.getByText('Prices include GST')).toBeInTheDocument();
   });
@@ -139,9 +136,7 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
       expect(screen.getByText('Bill Details')).toBeInTheDocument();
     });
 
-    expect(screen.queryByText('Taxable Value')).toBeNull();
-    expect(screen.queryByText(/CGST/)).toBeNull();
-    expect(screen.queryByText(/SGST/)).toBeNull();
+    expect(screen.queryByText('GST (Govt. Taxes)')).toBeNull();
     expect(screen.queryByText('Prices include GST')).toBeNull();
     expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
   });
@@ -201,6 +196,7 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
       deliveryFee: 20,
       totalAmount: 499,
       paymentMethod: 'online',
+      paymentStatus: 'paid',
       restaurant: {
         name: 'Resto',
         phone: '1234567890',

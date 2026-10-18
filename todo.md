@@ -4,6 +4,169 @@
 
 ---
 
+## DONE 2026-10-18: Checkout shows a single "GST" line (screen only)
+
+**Status:** IMPLEMENTED + VERIFIED (branch `feat/billing-followups`) — lint 0 errors, 34 targeted tests pass, build green. Not committed.
+
+**Why:** The checkout "Bill Details" currently lists a heavy tax breakdown
+(`Taxable Value` + `CGST 2.5%` + `SGST 2.5%`). The owner wants the checkout to
+look lighter, while the **printed paper bill keeps the full statutory split**.
+Totals never change (GST is inclusive), so there is no pricing impact.
+
+**Where it lives today:**
+- Screen rows: `src/components/BillDetails.tsx:38-47` (Taxable Value, CGST, SGST, notice).
+- Paper bill (leave alone): `electron/printer/bill.js:52-58`.
+- Both read the same math: `src/lib/billMath.ts` (TS) and
+  `electron/printer/billMath.js` (kept byte-identical by a parity test,
+  `src/tests/unit/lib/billMath.test.ts:77`).
+
+### Decisions (defaults — flip any before implementing)
+1. **Merge** `CGST` + `SGST` into ONE screen line: `GST (Govt. Taxes)` = `m.taxTotal`.
+2. **Drop `Taxable Value`** from the checkout screen only (matches the reference
+   screenshot; less clutter). Paper bill keeps it.
+3. **Keep** the `Prices include GST` microcopy on screen.
+4. **Paper bill UNCHANGED** (still `Taxable Value` + `CGST` + `SGST` split).
+5. Admin toggle label reworded (see file 3).
+
+### Scope
+- IN: checkout screen tax lines + admin toggle wording + screen tests.
+- OUT: pricing math, DB/migrations, server actions, printer/`bill.js`.
+- OUT: the two severe bugs below (tracked separately, not fixed here).
+
+### Changes
+
+**1. `src/components/BillDetails.tsx`**
+- Delete the `Taxable Value` row (`:38`).
+- Replace the `CGST`/`SGST` pair (`:39-44`) with a single:
+  `{taxEnabled && m.taxTotal > 0 && <Row label="GST (Govt. Taxes)" value={rupee(m.taxTotal)} />}`
+- Keep the `Prices include GST` line (`:47`).
+- Remove the now-unused `const rate = gstRate > 0 ? gstRate : 5;` (`:25`) — `gstRate`
+  is still passed to `computeBillMath`, so the prop stays.
+- Resulting rows: `Sub Total` · [`Discount`] · `GST (Govt. Taxes)` · [`Delivery Fee`]
+  · [`Round off`] · `Prices include GST` · `GRAND TOTAL`.
+
+**2. Tests — screen assertions only**
+- `src/tests/unit/components/BillDetails.test.tsx`
+  - test 1 (`479/0/20/499`, rate 5): remove `Taxable Value` + `CGST 2.5%` + `SGST 2.5%`
+    assertions; assert `GST (Govt. Taxes)` and `₹22.81`.
+  - test 2 (`taxEnabled=false`): replace the `queryByText` checks with: no
+    `GST (Govt. Taxes)`; keep `Sub Total`/`GRAND TOTAL` present.
+  - test 3 (`399/-49/20/370`): drop the `₹350.00 // Taxable Value` assertion; assert
+    `GST (Govt. Taxes)` and `₹16.67`.
+- `src/tests/unit/components/CheckoutForm.tax.test.tsx`
+  - VC-3 (on) `:117-126`: remove `Taxable Value` + `CGST` + `SGST`; assert
+    `GST (Govt. Taxes)` + `₹22.81`; keep `Prices include GST`.
+  - VC-3 (off) `:142-145`: assert no `GST (Govt. Taxes)`; keep `Prices include GST` null.
+- **No change** to `src/tests/unit/printer/electronPrint.test.ts` (paper split stays).
+
+**3. `src/components/admin/RestaurantInfoForm.tsx:288`**
+- Reword label `Show GST breakup on bills (CGST 2.5% + SGST 2.5%)` → `Show GST on bills`.
+  (The `tax_enabled` behavior is unchanged; checkout no longer shows the split.)
+
+### Value reference (rate 5%, inclusive)
+| taxable | taxTotal (merged GST) |
+|---------|-----------------------|
+| 479     | ₹22.81                |
+| 350     | ₹16.67                |
+
+### Verification (AGENTS.md Tier 2)
+- `npm run lint`
+- `npx vitest run src/tests/unit/components/BillDetails.test.tsx src/tests/unit/components/CheckoutForm.tax.test.tsx src/tests/unit/printer/electronPrint.test.ts src/tests/unit/lib/billMath.test.ts`
+- `npm run build`
+
+### Rollback
+Revert the 3 code files + 2 test files. No data or migration impact.
+
+### Open bugs (NOT in this plan — found 2026-10-18, awaiting a go-ahead)
+1. **Paper bill can print "Paid Online" for an unpaid online order.** Label is driven
+   only by `payment_method` (`electron/printer/bill.js:69`); the print gate only blocks
+   cancelled orders and never reads `payment_status` (`src/app/actions/printActions.ts:38,43`).
+   Online orders start `payment_status: 'pending'` (`orderActions.ts:374`).
+   Fix idea: gate the label on `payment_status === 'paid'` → "Paid Online" / "Payment Pending" / "Pay on Delivery".
+2. **Checkout can silently hide GST while the paper bill shows it.**
+   `getPublicCheckoutConfig` returns `taxEnabled:false` on rate-limit, DB error, missing
+   tenant, or exception (`src/app/actions/restaurantProfileActions.ts:230-253`), so the
+   screen drops tax lines even when `tax_enabled` is true server-side.
+   Fix idea: distinguish "config unavailable" from "taxes off".
+
+---
+
+## DONE 2026-10-18: Never print "Paid Online" for an unpaid online order
+
+**Status:** IMPLEMENTED + VERIFIED (branch `feat/billing-followups`) — lint 0 errors, 34 targeted tests pass, build green. Not committed.
+**Severity:** HIGH — a false "paid" receipt can release food without payment.
+
+**Why:** The payment line on the printed bill is chosen from `payment_method` alone
+(`electron/printer/bill.js:69`), and `getOrderForPrint` never reads `payment_status`
+(`src/app/actions/printActions.ts:38,43`). Online orders start `payment_status: 'pending'`
+(`orderActions.ts:374`) and only flip to `'paid'` after Razorpay webhook/signature confirm
+(`orderActions.ts:693,735`). So the bill can print **"Paid Online"** for an online order
+that is still pending, failed, or never captured.
+
+### Decision — payment line rule (display only)
+| payment method | payment_status | printed line |
+|----------------|----------------|--------------|
+| `cod`          | any            | `Pay on Delivery` |
+| `online` (or other) | `paid`    | `Paid Online` |
+| `online` (or other) | anything else (pending/failed/requires_refund/refunded/…) | `Payment Pending` |
+
+- Default = **accurate label** (do NOT hard-block printing; the kitchen/delivery may still
+  need a slip, e.g. for a COD-converted order). Owner may later prefer to block printing
+  until paid — out of scope.
+- Simplicity: any non-`paid` online state prints `Payment Pending`. (A distinct `Refunded`
+  label is a possible later refinement.)
+- No DB/migration change: `orders.payment_status` already exists.
+
+### Changes
+
+**1. `src/types/print.ts`** — add to `PrintDTO` (after `paymentMethod`, `:32`):
+```ts
+  paymentStatus: string; // 'paid' | 'pending' | 'failed' | 'requires_refund' | 'refunded'
+```
+
+**2. `src/app/actions/printActions.ts`**
+- Add `payment_status` to the `orders` select (`:38`).
+- Add to the DTO literal (after `paymentMethod`, `:84`):
+  `paymentStatus: order.payment_status ?? 'pending',`
+
+**3. `electron/printer/bill.js`** — replace the ternary at `:69` with a helper:
+```js
+function paymentLine(dto) {
+  if (dto.paymentMethod === 'cod') return 'Pay on Delivery';
+  return dto.paymentStatus === 'paid' ? 'Paid Online' : 'Payment Pending';
+}
+// ...
+  printer.println(paymentLine(dto));
+```
+
+### Tests
+- `src/tests/unit/printer/electronPrint.test.ts`
+  - Add `paymentStatus: 'paid'` to the `dto` fixture (`:50`).
+  - Update the `it` at `:124`: keep `cod → Pay on Delivery`; keep `online + paid → Paid Online`;
+    **add** `online + pending → 'Payment Pending'` and assert it is **not** `Paid Online`.
+- `src/tests/unit/actions/printActions.test.ts`
+  - Add `payment_status: 'paid'` to `orderRow` (`:30`); assert `res.data.paymentStatus === 'paid'`
+    in the "returns full DTO" test (`:84`).
+  - Add a case: `{ ...orderRow, payment_status: 'pending' }` → `res.data.paymentStatus === 'pending'`.
+- `src/tests/unit/components/CheckoutForm.tax.test.tsx`
+  - Add `paymentStatus: 'paid'` to the inline DTO at `:203` (keeps the parity test's
+    `Paid Online` intent explicit; this test only asserts the GRAND TOTAL line today).
+
+### Not affected
+- `kot.js` (KOT has no payment line); `billMath`; totals; migrations; the screen.
+- `src/lib/printing/client.ts` just relays the DTO — no change.
+
+### Verification (AGENTS.md Tier 2)
+- `npm run lint`
+- `npx vitest run src/tests/unit/printer/electronPrint.test.ts src/tests/unit/actions/printActions.test.ts src/tests/unit/components/CheckoutForm.tax.test.tsx src/tests/unit/printing/client.test.ts`
+- `npm run build`
+
+### Rollback
+Revert `src/types/print.ts`, `src/app/actions/printActions.ts`, `electron/printer/bill.js`,
+and the 3 test files. No data or migration impact.
+
+---
+
 ## Session audit — 2026-10-16: menu overhaul VERIFIED + adversarial findings (action items)
 
 **Verification (tier 3, ran fresh):** lint 0 errors (25 pre-existing warnings) · **2231/2231 unit tests pass** (12 skipped) · build green (1 pre-existing Turbopack tracing warning). Rider F13 test flaked once under parallel load; passes standalone — pre-existing flake, unrelated.

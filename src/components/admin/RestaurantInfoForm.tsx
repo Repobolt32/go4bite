@@ -282,10 +282,10 @@ export default function RestaurantInfoForm() {
               type="checkbox"
               checked={taxEnabled}
               onChange={(e) => setTaxEnabled(e.target.checked)}
-              aria-label="Show GST breakup on bills"
+              aria-label="Show GST on bills"
               className="h-4 w-4 rounded border-gray-300"
             />
-            Show GST breakup on bills (CGST 2.5% + SGST 2.5%)
+            Show GST on bills
           </label>
 
           <label className="block text-xs font-bold uppercase text-slate-500">

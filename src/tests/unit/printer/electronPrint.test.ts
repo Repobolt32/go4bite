@@ -48,6 +48,7 @@ const dto = {
   deliveryFee: 20,
   totalAmount: 499,
   paymentMethod: 'online',
+  paymentStatus: 'paid',
   restaurant: {
     name: 'Test Restaurant', address: '12 Test Street', city: 'Pune',
     state: 'Maharashtra', pincode: '411001', phone: '9876543210',
@@ -121,7 +122,7 @@ describe('buildBill', () => {
     expect(p.calls).toContain('cut');
   });
 
-  it('prints Pay on Delivery for cod and Paid Online otherwise; never a standalone PAID stamp', () => {
+  it('prints Pay on Delivery for cod and Paid Online only when paid; never a standalone PAID stamp', () => {
     const cod = makePrinterStub();
     buildBill(cod, { ...dto, paymentMethod: 'cod' });
     expect(cod.calls).toContain('println:Pay on Delivery');
@@ -129,8 +130,13 @@ describe('buildBill', () => {
     expect(cod.calls.some((c) => c === 'println:PAID')).toBe(false);
 
     const online = makePrinterStub();
-    buildBill(online, { ...dto, paymentMethod: 'online' });
+    buildBill(online, { ...dto, paymentMethod: 'online', paymentStatus: 'paid' });
     expect(online.calls).toContain('println:Paid Online');
+
+    const pending = makePrinterStub();
+    buildBill(pending, { ...dto, paymentMethod: 'online', paymentStatus: 'pending' });
+    expect(pending.calls).toContain('println:Payment Pending');
+    expect(pending.calls).not.toContain('println:Paid Online');
   });
 
   it('prints a plain RECEIPT with no tax rows when taxEnabled is false', () => {

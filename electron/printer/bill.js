@@ -9,6 +9,11 @@ function itemLine(item) {
   return left.padEnd(37) + amount;
 }
 
+function paymentLine(dto) {
+  if (dto.paymentMethod === 'cod') return 'Pay on Delivery';
+  return dto.paymentStatus === 'paid' ? 'Paid Online' : 'Payment Pending';
+}
+
 function buildBill(printer, dto) {
   const r = dto.restaurant || {};
   const items = Array.isArray(dto.items) ? dto.items : [];
@@ -66,7 +71,7 @@ function buildBill(printer, dto) {
   printer.setTextNormal();
   printer.bold(false);
   printer.drawLine();
-  printer.println(dto.paymentMethod === 'cod' ? 'Pay on Delivery' : 'Paid Online');
+  printer.println(paymentLine(dto));
   printer.println(r.billFooter || 'Thanks & Visit Again !!!');
   printer.drawLine();
   printer.cut();

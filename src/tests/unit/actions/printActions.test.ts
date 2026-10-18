@@ -28,6 +28,7 @@ const orderRow = {
   discount_amount: 0,
   delivery_fee: 20,
   payment_method: 'online',
+  payment_status: 'paid',
   order_status: 'preparing',
   created_at: '2026-10-09T07:01:00.000Z',
 };
@@ -87,12 +88,20 @@ describe('getOrderForPrint', () => {
       itemsSubtotal: 399,
       totalAmount: 419,
       deliveryFee: 20,
+      paymentStatus: 'paid',
       restaurant: {
         name: 'Test Restaurant', gstin: '07ABCDE1234F1Z5', fssaiLicense: '12345678901234',
         gstRate: 5, billFooter: 'Thanks', taxEnabled: true,
       },
     });
     expect(res.data?.items).toEqual([{ name: 'Chicken Chilli Dry', price: 399, quantity: 1 }]);
+  });
+
+  it('carries a non-paid payment_status through to the DTO', async () => {
+    mockTables({ ...orderRow, payment_status: 'pending' }, profileRow);
+    const res = await getOrderForPrint(ORDER_ID);
+    expect(res.success).toBe(true);
+    expect(res.data?.paymentStatus).toBe('pending');
   });
 
   it('parses items when stored as JSON string', async () => {

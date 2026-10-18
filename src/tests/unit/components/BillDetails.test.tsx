@@ -19,11 +19,8 @@ describe('BillDetails', () => {
     expect(screen.getByTestId('bill-details')).toBeInTheDocument();
     expect(screen.getByText('Bill Details')).toBeInTheDocument();
     expect(screen.getByText('Sub Total')).toBeInTheDocument();
-    expect(screen.getByText('Taxable Value')).toBeInTheDocument();
-    expect(screen.getByText('CGST 2.5%')).toBeInTheDocument();
-    expect(screen.getByText('₹11.41')).toBeInTheDocument();
-    expect(screen.getByText('SGST 2.5%')).toBeInTheDocument();
-    expect(screen.getByText('₹11.40')).toBeInTheDocument();
+    expect(screen.getByText('GST (Govt. Taxes)')).toBeInTheDocument();
+    expect(screen.getByText('₹22.81')).toBeInTheDocument();
     expect(screen.getByText('Delivery Fee')).toBeInTheDocument();
     expect(screen.getByText('Prices include GST')).toBeInTheDocument();
     expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
@@ -41,9 +38,7 @@ describe('BillDetails', () => {
       />
     );
 
-    expect(screen.queryByText('Taxable Value')).toBeNull();
-    expect(screen.queryByText(/CGST/)).toBeNull();
-    expect(screen.queryByText(/SGST/)).toBeNull();
+    expect(screen.queryByText('GST (Govt. Taxes)')).toBeNull();
     expect(screen.queryByText('Prices include GST')).toBeNull();
     expect(screen.getByText('Sub Total')).toBeInTheDocument();
     expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
@@ -63,6 +58,7 @@ describe('BillDetails', () => {
 
     expect(screen.getByText('Discount')).toBeInTheDocument();
     expect(screen.getByText('-₹49.00')).toBeInTheDocument();
-    expect(screen.getByText('₹350.00')).toBeInTheDocument(); // Taxable Value
+    expect(screen.getByText('GST (Govt. Taxes)')).toBeInTheDocument();
+    expect(screen.getByText('₹16.67')).toBeInTheDocument();
   });
 });

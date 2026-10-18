@@ -22,7 +22,6 @@ export default function BillDetails({
   gstRate,
 }: Props) {
   const m = computeBillMath({ itemsSubtotal, discountAmount, deliveryFee, totalAmount, taxEnabled, gstRate });
-  const rate = gstRate > 0 ? gstRate : 5;
   return (
     <details className="bg-white rounded-bento border-2 border-slate-100 shadow-md" data-testid="bill-details" open>
       <summary className="flex items-center justify-between p-4 sm:p-6 cursor-pointer font-bold text-slate-900">
@@ -35,13 +34,7 @@ export default function BillDetails({
       <div className="px-4 sm:px-6 pb-4 space-y-2 text-sm font-bold text-slate-600">
         <Row label="Sub Total" value={rupee(round2(itemsSubtotal))} />
         {discountAmount > 0 && <Row label="Discount" value={`-${rupee(discountAmount)}`} green />}
-        {taxEnabled && <Row label="Taxable Value" value={rupee(m.taxable)} />}
-        {taxEnabled && m.taxTotal > 0 && (
-          <>
-            <Row label={`CGST ${rate / 2}%`} value={rupee(m.cgst)} />
-            <Row label={`SGST ${rate / 2}%`} value={rupee(m.sgst)} />
-          </>
-        )}
+        {taxEnabled && m.taxTotal > 0 && <Row label="GST (Govt. Taxes)" value={rupee(m.taxTotal)} />}
         {deliveryFee > 0 && <Row label="Delivery Fee" value={rupee(deliveryFee)} />}
         {m.roundOff !== 0 && <Row label="Round off" value={`${m.roundOff > 0 ? '+' : '-'}${rupee(m.roundOff)}`} />}
         {taxEnabled && <p className="text-[11px] font-medium text-slate-400">Prices include GST</p>}

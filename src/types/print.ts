@@ -30,5 +30,6 @@ export interface PrintDTO {
   deliveryFee: number;
   totalAmount: number;
   paymentMethod: string;
+  paymentStatus: string; // 'paid' | 'pending' | 'failed' | 'requires_refund' | 'refunded'
   restaurant: PrintRestaurant;
 }
