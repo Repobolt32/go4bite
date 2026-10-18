@@ -48,6 +48,40 @@ export async function verifyRiderExists(riderId: string, sessionToken?: string):
   return { success: true };
 }
 
+/**
+ * Part C: a rider holding a pending food-return (order cancelled after
+ * pickup) must finish the handback before taking new work. Fails open on a
+ * transient DB error so a blip never deadlocks an active rider.
+ */
+async function hasPendingReturn(riderId: string): Promise<boolean> {
+  try {
+    const { count, error } = await supabaseAdmin
+      .from('order_returns')
+      .select('id', { count: 'exact', head: true })
+      .eq('rider_id', riderId)
+      .eq('status', 'pending');
+    if (error) return false;
+    return (count ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Part C: pending return legs assigned to the rider (for the return UI). */
+export async function getRiderPendingReturns(
+  sessionToken: string
+): Promise<{ returnId: string; orderId: string; createdAt: string | null }[]> {
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success || !session.session?.id) return [];
+  const { data, error } = await supabaseAdmin
+    .from('order_returns')
+    .select('id, order_id, created_at')
+    .eq('rider_id', session.session.id)
+    .eq('status', 'pending');
+  if (error || !data) return [];
+  return data.map((r) => ({ returnId: r.id, orderId: r.order_id, createdAt: r.created_at }));
+}
+
 export async function getRiderByPhone(sessionToken: string, phone: string) {
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || !session.session || session.session.phone !== phone) {
@@ -283,6 +317,11 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
 
   if (rider?.is_online === false) {
     return { success: false, error: 'Rider is offline' };
+  }
+
+  // Part C: block new accepts while a food-return handback is pending.
+  if (await hasPendingReturn(riderId)) {
+    return { success: false, error: 'Returning an order - finish the handback first' };
   }
 
   // Solo-only FCFS: enforce the 2-active-order cap. No batch creation here —
@@ -979,6 +1018,7 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
   success: boolean;
   stats?: Awaited<ReturnType<typeof computeRiderStats>>;
   activeOrders?: Record<string, unknown>[];
+  pendingReturns?: { returnId: string; orderId: string; createdAt: string | null }[];
   authExpired?: boolean;
   error?: string;
 }> {
@@ -989,11 +1029,12 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
   if (!session.success || session.session?.id !== riderId) {
     return { success: false, authExpired: true };
   }
-  const [stats, activeOrders] = await Promise.all([
+  const [stats, activeOrders, pendingReturns] = await Promise.all([
     computeRiderStats(riderId),
     fetchActiveOrders(riderId),
+    getRiderPendingReturns(sessionToken),
   ]);
-  return { success: true, authExpired: false, stats, activeOrders };
+  return { success: true, authExpired: false, stats, activeOrders, pendingReturns };
 }
 
 export async function getRiderActiveOrder(riderId: string, sessionToken?: string) {
@@ -1043,6 +1084,11 @@ export async function getOffersForRider(
     }
 
     if (riderRow && (riderRow as { is_online?: boolean | null }).is_online === false) {
+      return { success: true, data: [] };
+    }
+
+    // Part C: no new offers while a food-return handback is pending.
+    if (await hasPendingReturn(riderId)) {
       return { success: true, data: [] };
     }
 

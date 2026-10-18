@@ -29,6 +29,7 @@ import { getRestoCoordinates, isValidUUID } from '@/lib/validation';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
 import { logger } from '@/lib/logger';
 import { round2 } from '@/lib/billMath';
+import { RETURN_FORCE_CLOSE_MINUTES } from '@/lib/cancellation';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { Database } from '@/types/database.types';
@@ -1797,5 +1798,75 @@ export async function getOrderPickupOtp(orderId: string) {
   } catch (err) {
     logger.error('[getOrderPickupOtp] failed:', err);
     return { success: false, error: 'Failed to load pickup code' };
+  }
+}
+
+/**
+ * Part C: owner confirms the rider handed the cancelled food back. Closes the
+ * pending return so the rider can take new work again.
+ */
+export async function confirmFoodReturn(orderId: string) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+  if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('order_returns')
+      .select('id, status')
+      .eq('order_id', orderId)
+      .single();
+    if (error || !data) return { success: false, error: 'No return found for this order' };
+    if (data.status !== 'pending') return { success: true };
+
+    const { error: updateError } = await supabaseAdmin
+      .from('order_returns')
+      .update({ status: 'returned', confirmed_by: 'owner', confirmed_at: new Date().toISOString() })
+      .eq('order_id', orderId)
+      .eq('status', 'pending');
+    if (updateError) return { success: false, error: updateError.message };
+
+    revalidatePath('/admin/orders');
+    return { success: true };
+  } catch (err) {
+    logger.error('[confirmFoodReturn] failed:', err);
+    return { success: false, error: 'Failed to confirm food return' };
+  }
+}
+
+/**
+ * Part C: owner force-closes a return the rider never completed, but only once
+ * RETURN_FORCE_CLOSE_MINUTES have elapsed since the return was created.
+ */
+export async function forceCloseReturn(orderId: string) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+  if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('order_returns')
+      .select('id, status, created_at')
+      .eq('order_id', orderId)
+      .single();
+    if (error || !data) return { success: false, error: 'No return found for this order' };
+    if (data.status !== 'pending') return { success: true };
+
+    const ageMin = (Date.now() - new Date(data.created_at).getTime()) / 60_000;
+    if (!Number.isFinite(ageMin) || ageMin < RETURN_FORCE_CLOSE_MINUTES) {
+      return { success: false, error: `You can force-close after ${RETURN_FORCE_CLOSE_MINUTES} minutes` };
+    }
+
+    const nowIso = new Date().toISOString();
+    const { error: updateError } = await supabaseAdmin
+      .from('order_returns')
+      .update({ status: 'force_closed', confirmed_by: 'owner_force', confirmed_at: nowIso, force_closed_at: nowIso })
+      .eq('order_id', orderId)
+      .eq('status', 'pending');
+    if (updateError) return { success: false, error: updateError.message };
+
+    revalidatePath('/admin/orders');
+    return { success: true };
+  } catch (err) {
+    logger.error('[forceCloseReturn] failed:', err);
+    return { success: false, error: 'Failed to force-close return' };
   }
 }
