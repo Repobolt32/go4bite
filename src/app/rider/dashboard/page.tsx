@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import {
   getRiderDashboardData,
   startRiding,
+  markArrivedAtRestaurant,
+  verifyPickupOtp,
   markOrderAsDeliveredRider,
   setRiderOnline,
   getRider24HHistory,
@@ -13,6 +15,7 @@ import {
   getRiderSession,
 } from '@/app/actions/riderActions';
 import TerminalView from '@/components/rider/TerminalView';
+import { getRestoCoordinates } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import EarningsView from '@/components/rider/EarningsView';
 import HistoryView from '@/components/rider/HistoryView';
@@ -75,9 +78,19 @@ interface HistoryOrder {
 // loginRider). No session helper writes to localStorage anymore — the token is
 // held in React state only and rehydrated server-side via getRiderSession().
 
+/** Restaurant coords for the return-leg navigation (env-driven; null if unset). */
+function safeRestoCoords(): { lat: number | null; lng: number | null } {
+  try {
+    return getRestoCoordinates();
+  } catch {
+    return { lat: null, lng: null };
+  }
+}
+
 export default function RiderDashboardPage() {
   const [rider, setRider] = useState<RiderSession | null>(null);
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([]);
+  const [pendingReturns, setPendingReturns] = useState<{ returnId: string; orderId: string; createdAt: string | null }[]>([]);
   const [stats, setStats] = useState<RiderStats | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'terminal' | 'earnings' | 'history'>('terminal');
@@ -109,6 +122,7 @@ export default function RiderDashboardPage() {
   }, [setIsOnline]);
 
   const trackingActive = isOnline && activeOrders.length > 0;
+  const restoCoords = safeRestoCoords();
 
   const {
     geoError,
@@ -208,6 +222,7 @@ export default function RiderDashboardPage() {
 
       if (res.stats) setStats(res.stats as RiderStats);
       setActiveOrders((res.activeOrders as unknown as ActiveOrder[]) || []);
+      setPendingReturns(res.pendingReturns ?? []);
 
       if (!isLoggingOutRef.current) {
         writeDashCache({
@@ -352,6 +367,48 @@ export default function RiderDashboardPage() {
     }
   };
 
+  const handleArrived = async (orderId: string) => {
+    if (!rider) return;
+    setActionLoading(true);
+    try {
+      const result = await markArrivedAtRestaurant(rider.token, orderId, rider.id);
+      if (result.success) {
+        try { await refreshData(); } catch (e) {
+          logger.error('[RiderDashboard] refreshData after markArrived failed:', e);
+        }
+      } else {
+        push(result.error || 'Failed to mark arrival', 'error');
+      }
+    } catch (err) {
+      logger.error('[RiderDashboard] handleArrived error:', err);
+      push('A network error occurred. Please try again.', 'error');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (
+    orderId: string,
+    code: string,
+  ): Promise<{ success: boolean; error?: string; remainingAttempts?: number }> => {
+    if (!rider) return { success: false, error: 'No active session' };
+    setActionLoading(true);
+    try {
+      const result = await verifyPickupOtp(rider.token, orderId, rider.id, code);
+      if (result.success) {
+        try { await refreshData(); } catch (e) {
+          logger.error('[RiderDashboard] refreshData after verifyPickupOtp failed:', e);
+        }
+      }
+      return result;
+    } catch (err) {
+      logger.error('[RiderDashboard] handleVerifyOtp error:', err);
+      return { success: false, error: 'A network error occurred. Please try again.' };
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const handleDelivered = async (orderId: string): Promise<{ success: boolean; error?: string }> => {
     if (!rider) return { success: false, error: 'No active session' };
     setActionLoading(true);
@@ -452,8 +509,13 @@ export default function RiderDashboardPage() {
           actionLoading={actionLoading}
           onToggleOnline={toggleOnline}
           onStartRiding={handleStartRiding}
+          onArrived={handleArrived}
+          onVerifyOtp={handleVerifyOtp}
           onDelivered={handleDelivered}
           onAcceptBroadcast={handleAcceptBroadcast}
+          pendingReturns={pendingReturns}
+          restoLat={restoCoords.lat}
+          restoLng={restoCoords.lng}
         />
       ) : activeTab === 'earnings' ? (
         <EarningsView

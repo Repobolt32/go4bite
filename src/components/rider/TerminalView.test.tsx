@@ -72,6 +72,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -91,6 +93,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -111,6 +115,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={onToggle}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -132,6 +138,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -152,6 +160,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -172,6 +182,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -194,6 +206,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -216,6 +230,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -235,6 +251,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -255,6 +273,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -276,6 +296,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -295,6 +317,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -318,6 +342,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -337,6 +363,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -356,6 +384,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -364,7 +394,7 @@ describe('TerminalView', () => {
     expect(screen.getByText('Premium Guest')).toBeInTheDocument();
   });
 
-  it('should show "Start Riding" button for preparing status', () => {
+  it('should show the handover-waiting chip while preparing', () => {
     render(
       <TerminalView
         riderId="rider-1"
@@ -375,15 +405,18 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
     );
 
-    expect(screen.getByText('Start Riding')).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for Restaurant Handover/)).toBeInTheDocument();
+    expect(screen.queryByText('Arrived at restaurant')).not.toBeInTheDocument();
   });
 
-  it('should show "Start Riding" button for ready status', () => {
+  it('should show "Arrived at restaurant" button for ready status', () => {
     render(
       <TerminalView
         riderId="rider-1"
@@ -394,66 +427,96 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
     );
 
-    expect(screen.getByText('Start Riding')).toBeInTheDocument();
+    expect(screen.getByText('Arrived at restaurant')).toBeInTheDocument();
   });
 
-  it('should show Waiting for Restaurant Handover when manual_dispatch is false', () => {
+  it('should show Waiting for Restaurant Handover when preparing', () => {
     render(
       <TerminalView
         riderId="rider-1"
         isOnline={true}
         geoError={null}
         stats={defaultStats}
-        activeOrder={{ ...mockActiveOrder, manual_dispatch: false }}
+        activeOrder={{ ...mockActiveOrder, order_status: 'preparing' }}
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
     );
 
     expect(screen.getByText(/Waiting for Restaurant Handover/)).toBeInTheDocument();
-    expect(screen.queryByText('Start Riding')).not.toBeInTheDocument();
+    expect(screen.queryByText('Arrived at restaurant')).not.toBeInTheDocument();
   });
 
-  it('should call onStartRiding when Start Riding is clicked', () => {
-    const onStartRiding = vi.fn();
+  it('should call onArrived when the Arrived button is clicked', () => {
+    const onArrived = vi.fn();
     render(
       <TerminalView
         riderId="rider-1"
         isOnline={true}
         geoError={null}
         stats={defaultStats}
-        activeOrder={mockActiveOrder}
+        activeOrder={{ ...mockActiveOrder, order_status: 'ready' }}
         actionLoading={false}
         onToggleOnline={vi.fn()}
-        onStartRiding={onStartRiding}
+        onStartRiding={vi.fn()}
+        onArrived={onArrived}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
     );
 
-    fireEvent.click(screen.getByText('Start Riding'));
-    expect(onStartRiding).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText('Arrived at restaurant'));
+    expect(onArrived).toHaveBeenCalledWith('order-001');
   });
 
-  it('should show loading spinner instead of Start Riding when actionLoading is true', () => {
+  it('should show OTP entry for awaiting_pickup_otp status', () => {
     render(
       <TerminalView
         riderId="rider-1"
         isOnline={true}
         geoError={null}
         stats={defaultStats}
-        activeOrder={mockActiveOrder}
+        activeOrder={{ ...mockActiveOrder, order_status: 'awaiting_pickup_otp' }}
+        actionLoading={false}
+        onToggleOnline={vi.fn()}
+        onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
+        onDelivered={vi.fn()}
+        onAcceptBroadcast={vi.fn()}
+      />
+    );
+
+    expect(screen.getByLabelText('Pickup code')).toBeInTheDocument();
+    expect(screen.getByText('Confirm pickup')).toBeInTheDocument();
+  });
+
+  it('should show loading spinner instead of Arrived when actionLoading is true', () => {
+    render(
+      <TerminalView
+        riderId="rider-1"
+        isOnline={true}
+        geoError={null}
+        stats={defaultStats}
+        activeOrder={{ ...mockActiveOrder, order_status: 'ready' }}
         actionLoading={true}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -462,7 +525,7 @@ describe('TerminalView', () => {
     const buttons = screen.getAllByRole('button');
     const actionBtn = buttons.find(b => b.hasAttribute('disabled'));
     expect(actionBtn).toBeTruthy();
-    expect(screen.queryByText('Start Riding')).not.toBeInTheDocument();
+    expect(screen.queryByText('Arrived at restaurant')).not.toBeInTheDocument();
   });
 
   it('should show Navigate and Delivered buttons for out_for_delivery', () => {
@@ -476,6 +539,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -497,6 +562,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={onDelivered}
         onAcceptBroadcast={vi.fn()}
       />
@@ -523,6 +590,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={onDelivered}
         onAcceptBroadcast={vi.fn()}
       />
@@ -549,6 +618,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -569,6 +640,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -588,6 +661,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -607,6 +682,8 @@ describe('TerminalView', () => {
         actionLoading={true}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -628,6 +705,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -649,6 +728,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -669,6 +750,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -690,6 +773,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -734,6 +819,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -775,6 +862,8 @@ describe('TerminalView', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={onDelivered}
         onAcceptBroadcast={vi.fn()}
       />

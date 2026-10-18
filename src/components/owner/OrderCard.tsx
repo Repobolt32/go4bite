@@ -7,6 +7,8 @@ import type { OrderRecord } from '@/types/orders';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import PrepTimer from './PrepTimer';
 import RiderPanel from './RiderPanel';
+import PickupOtpPanel from './PickupOtpPanel';
+import ReturnControl from './ReturnControl';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import RapidoDispatch from './RapidoDispatch';
 
@@ -29,6 +31,8 @@ interface OrderCardProps {
   dispatchError?: string | null;
   onPrintBill?: (id: string) => void;
   onPrintKot?: (id: string) => void;
+  hasPendingReturn?: boolean;
+  onReturnResolved?: () => void;
 }
 
 const statusBadge = (status: string | null) => {
@@ -36,6 +40,7 @@ const statusBadge = (status: string | null) => {
     confirmed: 'bg-red-50 text-red-600 border-red-200',
     preparing: 'bg-yellow-50 text-yellow-600 border-yellow-100',
     ready: 'bg-amber-50 text-amber-600 border-amber-100',
+    awaiting_pickup_otp: 'bg-blue-50 text-blue-600 border-blue-200',
     out_for_delivery: 'bg-orange-50 text-orange-600 border-orange-100',
     delivered: 'bg-green-50 text-green-600 border-green-100',
     cancelled: 'bg-gray-50 text-gray-500 border-gray-200',
@@ -103,6 +108,8 @@ function OrderCardInner({
   dispatchError,
   onPrintBill,
   onPrintKot,
+  hasPendingReturn,
+  onReturnResolved,
 }: OrderCardProps) {
   const [recDismissed, setRecDismissed] = useState(false);
   const [mergeDismissed, setMergeDismissed] = useState(false);
@@ -397,20 +404,19 @@ function OrderCardInner({
                   <Printer size={14} /> Bill
                 </button>
               )}
-              <button
-                onClick={() => onDispatch(order.id)}
-                disabled={!!order.rider_id && riderOffline && isBatchedTrip}
-                title={
-                  order.rider_id && riderOffline && isBatchedTrip
-                    ? 'Rider offline — trip won\u2019t dispatch'
-                    : order.rider_id
-                      ? undefined
-                      : 'No rider assigned — moves to Out for Delivery without a rider'
-                }
-                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500"
-              >
-                <Truck size={14} /> Out for Delivery
-              </button>
+              {order.rider_id ? (
+                <div className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-50 text-blue-600 rounded-xl border border-blue-200 text-[10px] font-semibold uppercase tracking-wide cursor-not-allowed">
+                  <Bike size={14} /> Awaiting rider arrival
+                </div>
+              ) : (
+                <button
+                  onClick={() => onDispatch(order.id)}
+                  title="No rider assigned — moves to Out for Delivery without a rider"
+                  className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press"
+                >
+                  <Truck size={14} /> Out for Delivery
+                </button>
+              )}
             </>
           )}
           {order.order_status === 'out_for_delivery' && (
@@ -440,6 +446,12 @@ function OrderCardInner({
             </>
           )}
         </div>
+
+        {order.order_status === 'awaiting_pickup_otp' && (
+          <PickupOtpPanel orderId={order.id} />
+        )}
+
+        {hasPendingReturn && <ReturnControl orderId={order.id} canForceClose onDone={onReturnResolved} />}
       </div>
     </motion.div>
   );

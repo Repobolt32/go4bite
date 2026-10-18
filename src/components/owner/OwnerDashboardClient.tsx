@@ -4,7 +4,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { listsEqualById, keyedMapsEqual } from '@/lib/listEquality';
 import { logger } from '@/lib/logger';
 import { useSearchParams } from 'next/navigation';
-import { acceptOrder, markFoodReady, dispatchOrder, markDeliveredByOwner, toggleOnlineStatus, getOrdersForOwner, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, bookForRapido, unbookRapido } from '@/app/actions/ownerActions';
+import { acceptOrder, markFoodReady, dispatchOrder, markDeliveredByOwner, toggleOnlineStatus, getOrdersForOwner, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, bookForRapido, unbookRapido, getPendingReturnOrderIds } from '@/app/actions/ownerActions';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import { AnimatePresence } from 'framer-motion';
 import type { OrderRecord } from '@/types/orders';
@@ -39,6 +39,9 @@ export default function OwnerDashboardClient({
   // Card-level dispatch failures, rendered inline (no alert()).
   const [dispatchErrors, setDispatchErrors] = useState<Map<string, string>>(new Map());
   const [printReady, setPrintReady] = useState(false);
+  // Order ids awaiting a rider food-return handback — drives the owner's
+  // ReturnControl card. Kept as a Set so OrderCard can look up in O(1).
+  const [pendingReturnIds, setPendingReturnIds] = useState<Set<string>>(new Set());
   useEffect(() => { setPrintReady(canPrint()); }, []);
 
   // Active ?q= search, read through a ref so the 5s poll effect below keeps
@@ -80,6 +83,21 @@ export default function OwnerDashboardClient({
     }
   }, []);
 
+  const refreshPendingReturns = useCallback(async () => {
+    try {
+      const res = await getPendingReturnOrderIds();
+      if (res.success && res.data) {
+        setPendingReturnIds((prev) => {
+          const next = new Set(res.data);
+          if (prev.size === next.size && [...next].every((id) => prev.has(id))) return prev;
+          return next;
+        });
+      }
+    } catch {
+      // Advisory only — a failed return fetch never blocks the dashboard.
+    }
+  }, []);
+
   useEffect(() => {
     setOrders(initialOrders);
   }, [initialOrders]);
@@ -89,6 +107,7 @@ export default function OwnerDashboardClient({
   useEffect(() => {
     refreshRecommendations();
     refreshLostBatchAlerts();
+    refreshPendingReturns();
     let cancelled = false;
     const pollInterval = setInterval(async () => {
       if (document.hidden) return; // F1: backgrounded tab must not spend Google Routes quota
@@ -126,6 +145,7 @@ export default function OwnerDashboardClient({
       }
       if (!cancelled) await refreshRecommendations();
       if (!cancelled) await refreshLostBatchAlerts();
+      if (!cancelled) await refreshPendingReturns();
     }, 15000);
 
     return () => {
@@ -425,6 +445,8 @@ export default function OwnerDashboardClient({
                   dispatchError={dispatchErrors.get(order.id) ?? null}
                   onPrintBill={printReady ? handlePrintBill : undefined}
                   onPrintKot={printReady ? handlePrintKot : undefined}
+                  hasPendingReturn={pendingReturnIds.has(order.id)}
+                  onReturnResolved={refreshPendingReturns}
                 />
               ))}
             </AnimatePresence>
@@ -497,6 +519,8 @@ export default function OwnerDashboardClient({
                   onUnbookRapido={handleUnbookRapido}
                   dispatchError={dispatchErrors.get(order.id) ?? null}
                   onPrintBill={printReady ? handlePrintBill : undefined}
+                  hasPendingReturn={pendingReturnIds.has(order.id)}
+                  onReturnResolved={refreshPendingReturns}
                 />
               ))}
             </AnimatePresence>

@@ -255,6 +255,8 @@ describe('BUG-054 TerminalView non-null assertion crash', () => {
         actionLoading={false}
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
+        onArrived={vi.fn()}
+        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn().mockResolvedValue({ success: true })}
         onAcceptBroadcast={vi.fn()}
       />
@@ -281,6 +283,8 @@ describe('BUG-054 TerminalView non-null assertion crash', () => {
           actionLoading={false}
           onToggleOnline={vi.fn()}
           onStartRiding={vi.fn()}
+          onArrived={vi.fn()}
+          onVerifyOtp={vi.fn()}
           onDelivered={vi.fn().mockResolvedValue({ success: true })}
           onAcceptBroadcast={vi.fn()}
         />

@@ -1802,6 +1802,26 @@ export async function getOrderPickupOtp(orderId: string) {
 }
 
 /**
+ * Part C: order ids with a pending food-return, so the owner dashboard can
+ * surface the return controls on the right cards.
+ */
+export async function getPendingReturnOrderIds(): Promise<{ success: boolean; data?: string[]; error?: string }> {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('order_returns')
+      .select('order_id')
+      .eq('status', 'pending');
+    if (error) return { success: false, error: error.message };
+    return { success: true, data: (data ?? []).map((r) => r.order_id) };
+  } catch (err) {
+    logger.error('[getPendingReturnOrderIds] failed:', err);
+    return { success: false, error: 'Failed to load returns' };
+  }
+}
+
+/**
  * Part C: owner confirms the rider handed the cancelled food back. Closes the
  * pending return so the rider can take new work again.
  */
