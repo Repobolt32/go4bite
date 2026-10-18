@@ -33,6 +33,12 @@ describe('getNextPayoutDate', () => {
     const d = new Date('2026-05-25T06:00:00Z');
     expect(getNextPayoutDate(4, d)).toBe(getNextPayoutDate(4, d));
   });
+  it('is timezone-correct at the IST midnight boundary', () => {
+    // Wed 27 May 2026 18:29:59 UTC = Wed 23:59:59 IST -> next Thursday is 28 May
+    expect(getNextPayoutDate(4, new Date('2026-05-27T18:29:59Z'))).toBe('2026-05-28');
+    // Wed 27 May 2026 18:30:00 UTC = Thu 00:00:00 IST -> already payout day -> roll to 4 June
+    expect(getNextPayoutDate(4, new Date('2026-05-27T18:30:00Z'))).toBe('2026-06-04');
+  });
 });
 
 describe('formatPayoutDate', () => {
