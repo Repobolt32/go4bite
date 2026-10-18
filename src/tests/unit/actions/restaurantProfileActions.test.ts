@@ -23,7 +23,11 @@ vi.mock('@/lib/logger', () => ({
   logger: { log: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() },
 }));
 
-import { getRestaurantProfile, saveRestaurantProfile } from '@/app/actions/restaurantProfileActions';
+import {
+  getRestaurantProfile,
+  saveRestaurantProfile,
+  getPublicCheckoutConfig,
+} from '@/app/actions/restaurantProfileActions';
 import { revalidatePath } from 'next/cache';
 
 const validPayload = {
@@ -398,5 +402,70 @@ describe('gst rate + bill footer', () => {
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/gstRate/i);
     expect(db.from).not.toHaveBeenCalled();
+  });
+});
+
+describe('getPublicCheckoutConfig (VC-6)', () => {
+  it('returns taxEnabled and gstRate from DB row', async () => {
+    db.from.mockReturnValueOnce({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { tax_enabled: true, gst_rate: 12 },
+            error: null,
+          }),
+        }),
+      }),
+    });
+    const res = await getPublicCheckoutConfig();
+    expect(res).toEqual({
+      success: true,
+      data: { taxEnabled: true, gstRate: 12 },
+    });
+  });
+
+  it('falls back to safe defaults when profile row is absent', async () => {
+    db.from.mockReturnValueOnce({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: null,
+            error: null,
+          }),
+        }),
+      }),
+    });
+    const res = await getPublicCheckoutConfig();
+    expect(res).toEqual({
+      success: true,
+      data: { taxEnabled: false, gstRate: 5 },
+    });
+  });
+
+  it('falls back to safe defaults when query errors', async () => {
+    db.from.mockReturnValueOnce({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: null,
+            error: { message: 'db connection failed' },
+          }),
+        }),
+      }),
+    });
+    const res = await getPublicCheckoutConfig();
+    expect(res).toEqual({
+      success: true,
+      data: { taxEnabled: false, gstRate: 5 },
+    });
+  });
+
+  it('falls back to safe defaults when tenantId resolution throws', async () => {
+    credsMocks.getDeploymentTenantId.mockRejectedValueOnce(new Error('no tenant'));
+    const res = await getPublicCheckoutConfig();
+    expect(res).toEqual({
+      success: true,
+      data: { taxEnabled: false, gstRate: 5 },
+    });
   });
 });

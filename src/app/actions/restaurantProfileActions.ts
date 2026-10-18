@@ -5,6 +5,9 @@ import { verifyAdminSession } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/logger';
 import { getDeploymentTenantId } from '@/lib/razorpayCredentials';
+import { headers } from 'next/headers';
+import { getClientIp } from '@/lib/clientIp';
+import { rateLimit } from '@/lib/rateLimit';
 
 const MISSING_TABLE_MESSAGE =
   'Restaurant profile table missing \u2014 run `npx supabase db push` on this clone, then retry.';
@@ -213,6 +216,41 @@ export async function getRestaurantProfile() {
     const message = err instanceof Error ? err.message : 'Failed to load restaurant profile';
     logger.error('getRestaurantProfile failed:', err);
     return { success: false, error: message };
+  }
+}
+
+export async function getPublicCheckoutConfig(): Promise<{
+  success: boolean;
+  data?: { taxEnabled: boolean; gstRate: number };
+  error?: string;
+}> {
+  const fallback = { taxEnabled: false, gstRate: 5 };
+  try {
+    const ip = getClientIp(await headers());
+    if (!rateLimit(`checkout_config_${ip}`, 30).allowed) {
+      return { success: false, error: 'Too many requests — slow down.' };
+    }
+    const tenantId = await getDeploymentTenantId();
+    if (!tenantId) return { success: true, data: fallback };
+    const { data, error } = await supabaseAdmin
+      .from('restaurant_profile')
+      .select('tax_enabled, gst_rate')
+      .eq('restaurant_id', tenantId)
+      .maybeSingle();
+    if (error) {
+      logger.error('getPublicCheckoutConfig read failed:', error);
+      return { success: true, data: fallback };
+    }
+    return {
+      success: true,
+      data: {
+        taxEnabled: data?.tax_enabled ?? false,
+        gstRate: Number(data?.gst_rate ?? 5),
+      },
+    };
+  } catch (err) {
+    logger.error('getPublicCheckoutConfig failed:', err);
+    return { success: true, data: fallback };
   }
 }
 
