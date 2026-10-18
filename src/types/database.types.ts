@@ -474,6 +474,104 @@ export type Database = {
         }
         Relationships: []
       }
+      order_pickup_otps: {
+        Row: {
+          attempts: number
+          created_at: string
+          expires_at: string
+          locked_until: string | null
+          order_id: string
+          otp_code: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          expires_at: string
+          locked_until?: string | null
+          order_id: string
+          otp_code: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          expires_at?: string
+          locked_until?: string | null
+          order_id?: string
+          otp_code?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_pickup_otps_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: true
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      order_returns: {
+        Row: {
+          batch_id: string | null
+          confirmed_at: string | null
+          confirmed_by: string | null
+          created_at: string
+          force_closed_at: string | null
+          id: string
+          notes: string | null
+          order_id: string
+          restaurant_id: string | null
+          return_leg_earning: number
+          rider_id: string
+          status: string
+        }
+        Insert: {
+          batch_id?: string | null
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          force_closed_at?: string | null
+          id?: string
+          notes?: string | null
+          order_id: string
+          restaurant_id?: string | null
+          return_leg_earning?: number
+          rider_id: string
+          status?: string
+        }
+        Update: {
+          batch_id?: string | null
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          force_closed_at?: string | null
+          id?: string
+          notes?: string | null
+          order_id?: string
+          restaurant_id?: string | null
+          return_leg_earning?: number
+          rider_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_returns_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: true
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_returns_rider_id_fkey"
+            columns: ["rider_id"]
+            isOneToOne: false
+            referencedRelation: "riders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       orders: {
         Row: {
           accepted_at: string | null
@@ -528,6 +626,9 @@ export type Database = {
           idempotency_key: string | null
           rapido_booked_at: string | null
           auto_completed_at: string | null
+          awaiting_pickup_otp_at: string | null
+          cancellation_stage: number | null
+          cancellation_refund_amount: number | null
         }
         Insert: {
           accepted_at?: string | null
@@ -582,6 +683,9 @@ export type Database = {
           idempotency_key?: string | null
           rapido_booked_at?: string | null
           auto_completed_at?: string | null
+          awaiting_pickup_otp_at?: string | null
+          cancellation_stage?: number | null
+          cancellation_refund_amount?: number | null
         }
         Update: {
           accepted_at?: string | null
@@ -636,6 +740,9 @@ export type Database = {
           idempotency_key?: string | null
           rapido_booked_at?: string | null
           auto_completed_at?: string | null
+          awaiting_pickup_otp_at?: string | null
+          cancellation_stage?: number | null
+          cancellation_refund_amount?: number | null
         }
         Relationships: [
           {
