@@ -10,7 +10,7 @@ import { initiateRefund } from '@/app/actions/ownerActions';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 
-const ALLOWED_ORDER_STATUSES = ['created', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled'];
+const ALLOWED_ORDER_STATUSES = ['created', 'confirmed', 'preparing', 'ready', 'awaiting_pickup_otp', 'out_for_delivery', 'delivered', 'cancelled'];
 const ALLOWED_PAYMENT_STATUSES = ['pending', 'paid', 'requires_refund', 'refund_processing', 'refunded'];
 
 // Tags are allow-listed to strings only: a non-string value inside the JSONB
@@ -29,12 +29,12 @@ const VALID_ORDER_TRANSITIONS: Record<string, string[]> = {
   created: ['confirmed', 'cancelled'],
   confirmed: ['preparing', 'cancelled'],
   preparing: ['ready', 'cancelled'],
-  ready: ['out_for_delivery', 'cancelled'],
-  // out_for_delivery cannot be cancelled: food is in flight. The rider must
-  // complete the delivery; an explicit recall flow (future) will be the only
-  // legitimate exit. This prevents refunding money for food that can still
-  // arrive (food-AND-money outcome, BUG-014).
-  out_for_delivery: ['delivered'],
+  ready: ['out_for_delivery', 'cancelled', 'awaiting_pickup_otp'],
+  awaiting_pickup_otp: ['out_for_delivery', 'cancelled'],
+  // Part B/C: out_for_delivery can now be cancelled through the stage-3 return
+  // flow (the food comes back to the restaurant). A raw flip is still only
+  // reachable when a stage-3 refund + return record are created.
+  out_for_delivery: ['delivered', 'cancelled'],
   delivered: [],
   cancelled: [],
 };
