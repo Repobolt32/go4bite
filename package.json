@@ -94,6 +94,7 @@
       "electron/package.json",
       "electron/assets/**/*",
       "electron/.next/standalone/**/*",
+      "node_modules/@thesusheer/electron-printer/**/*",
       "!**/.env*"
     ],
     "asarUnpack": [

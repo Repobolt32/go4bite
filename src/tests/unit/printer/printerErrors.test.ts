@@ -20,6 +20,12 @@ describe('friendlyError', () => {
   it('falls back to a generic message for unknown errors', () => {
     expect(friendlyError({ connectionType: 'wireless', ip: '1.2.3.4' }, new Error('weird'))).toMatch(/Print failed/);
   });
+
+  it('wired generic errors include the printer name and match /Print failed/', () => {
+    const msg = friendlyError({ connectionType: 'wired', printerName: 'EPSON TM-T82' }, new Error('Printer not found'));
+    expect(msg).toContain('EPSON TM-T82');
+    expect(msg).toMatch(/Print failed/);
+  });
 });
 
 describe('no silent failure', () => {
@@ -31,6 +37,18 @@ describe('no silent failure', () => {
 
   it('testPrint returns { ok:false, error } when nothing is configured', async () => {
     const res = await testPrint();
+    expect(res.ok).toBe(false);
+    expect(typeof res.error).toBe('string');
+  });
+
+  it('testPrint with empty wired name fails fast with validation error', async () => {
+    const res = await testPrint({ connectionType: 'wired', printerName: '   ' });
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/Choose a connection type/);
+  });
+
+  it('testPrint with wired name under vitest returns ok:false without throwing', async () => {
+    const res = await testPrint({ connectionType: 'wired', printerName: 'EPSON TM-T82' });
     expect(res.ok).toBe(false);
     expect(typeof res.error).toBe('string');
   });

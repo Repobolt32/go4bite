@@ -83,6 +83,9 @@ function friendlyError(cfg, err) {
     }
     return `Printer offline at ${cfg.ip}:9100 — check power, LAN cable/WiFi, and IP`;
   }
+  if (cfg.connectionType === 'wired') {
+    return `Print failed for "${cfg.printerName}": ${message}`;
+  }
   return `Print failed: ${message}`;
 }
 
@@ -102,7 +105,10 @@ async function printReceipt(kind, dto) {
 
 async function testPrint(configOrIp) {
   let cfg = normalizePrintConfig(configOrIp);
-  if (!cfg) cfg = loadPrintConfig();
+  if (!cfg) {
+    if (configOrIp == null) cfg = loadPrintConfig();
+    else return { ok: false, error: 'Choose a connection type and enter a printer IP or Windows printer name.' };
+  }
   if (!cfg) return { ok: false, error: 'Printer not configured — choose a connection and enter the details in Settings' };
   try {
     if (cfg.connectionType === 'wireless') cfg.ip = validateIp(cfg.ip);
