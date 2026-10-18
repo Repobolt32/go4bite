@@ -190,7 +190,7 @@ async function printReceipt(kind, dto) {
 async function testPrint(configOrIp) {
   let cfg = normalizePrintConfig(configOrIp);
   if (!cfg) cfg = loadPrintConfig();
-  if (!cfg) return { ok: false, error: 'Choose a connection and enter the printer details first' };
+  if (!cfg) return { ok: false, error: 'Printer not configured — choose a connection and enter the details in Settings' };
   try {
     if (cfg.connectionType === 'wireless') cfg.ip = validateIp(cfg.ip);
     const printer = makePrinter(cfg);

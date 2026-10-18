@@ -119,7 +119,7 @@ export function getNextPayoutDate(weekday: number, now?: Date): string {
   const indiaTime = new Date(base.getTime() + IST_OFFSET_MS);
   const current = indiaTime.getUTCDay();
   let delta = (weekday - current + 7) % 7;
-  if (delta === 0) delta = 7; // strictly future
+  if (!delta) delta = 7; // strictly future
   const target = new Date(indiaTime);
   target.setUTCDate(target.getUTCDate() + delta);
   return target.toISOString().split('T')[0];
@@ -152,13 +152,13 @@ git commit -m "feat(rider): IST next-payout weekday helpers"
 ### Task 2: Document the env var
 
 **Files:**
-- Modify: `.env.example:61`
+- Modify: `.env.example:59`
 
 **Interfaces:** none.
 
 - [ ] **Step 1: Add the entry**
 
-Insert after the `NEXT_PUBLIC_GRACE_PERIOD_MS` block (after line 61):
+Insert after the `NEXT_PUBLIC_GRACE_PERIOD_MS` block (line 59):
 
 ```dotenv
 # Rider "Next payout" weekday shown in the rider app (display-only).
@@ -196,8 +196,10 @@ vi.mock('@/lib/payout', () => ({
   formatPayoutDate: () => 'Thursday, 28 May',
 }));
 
-it('shows the next payout date line', () => {
-  render(<EarningsView riderId="r1" todayEarnings={0} todayDeliveries={0} todayDistanceKm={0} todayBonus={0} todayDeliveryFees={0} todayPickupPay={0} />);
+it('shows the next payout date line', async () => {
+  await act(async () => {
+    render(<EarningsView riderId="r1" todayEarnings={0} todayDeliveries={0} todayDistanceKm={0} todayBonus={0} todayDeliveryFees={0} todayPickupPay={0} />);
+  });
   expect(screen.getByText(/next payout/i)).toBeInTheDocument();
   expect(screen.getByTestId('next-payout-date')).toHaveTextContent('Thursday, 28 May');
 });

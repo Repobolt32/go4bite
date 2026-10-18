@@ -24,7 +24,7 @@ describe('PrinterSettingsTab', () => {
   it('renders the real panel inside Electron', async () => {
     // @ts-expect-error test injection
     window.electronAPI = {
-      getPrintConfig: vi.fn().mockResolvedValue({ ip: '192.168.1.50' }),
+      getPrintConfig: vi.fn().mockResolvedValue({ connectionType: 'wireless', ip: '192.168.1.50' }),
       setPrintConfig: vi.fn(),
       testPrint: vi.fn(),
     };
