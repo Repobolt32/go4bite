@@ -123,6 +123,17 @@ function selectOnce(row: unknown) {
   return { select, eq, single };
 }
 
+/** The stage-aware cancel path reads restaurant_profile GST settings. */
+function profileStub() {
+  return {
+    select: vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+      }),
+    }),
+  };
+}
+
 function updateCapturing(captured: Record<string, unknown>[], result: QueryResult = { error: null }) {
   const link = queryLink(result);
   const update = vi
@@ -308,7 +319,10 @@ describe('4.2 owner cancels a paid order', () => {
     });
     const updateCaptured: Record<string, unknown>[] = [];
     const upd = updateCapturing(updateCaptured, { data: { id: VALID_UUID, payment_status: 'pending' }, error: null });
-    db.from.mockReturnValueOnce({ select: lookup.select }).mockReturnValueOnce({ update: upd.update });
+    db.from
+      .mockReturnValueOnce({ select: lookup.select })
+      .mockReturnValueOnce(profileStub())
+      .mockReturnValueOnce({ update: upd.update });
 
     const updateWithReason = updateOrderStatus as unknown as (
       id: string,

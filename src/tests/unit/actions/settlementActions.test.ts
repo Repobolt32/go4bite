@@ -26,6 +26,14 @@ import { settleWeeklyPayout } from '@/app/actions/settlementActions';
 
 const VALID_RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
+const emptyChain = {
+  select: () => emptyChain,
+  eq: () => emptyChain,
+  in: () => emptyChain,
+  gte: () => emptyChain,
+  lte: () => Promise.resolve({ data: [], error: null }),
+};
+
 describe('settleWeeklyPayout', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -56,7 +64,7 @@ describe('settleWeeklyPayout', () => {
     supabaseMocks.mockFrom.mockImplementation((table: string) => {
       if (table === 'orders') return ordersChain;
       if (table === 'rider_settlements') return overlapChain;
-      return {};
+      return emptyChain;
     });
 
     const result = await settleWeeklyPayout({
@@ -79,14 +87,15 @@ describe('settleWeeklyPayout', () => {
       { rider_id: VALID_RIDER_ID, rider_earning: 41, distance_km: 2.0, delivered_at: '2026-06-15T15:00:00.000Z' },
     ];
 
-    const ordersChain = {
+    const ordersChain: Record<string, unknown> = {
       select: () => ordersChain,
       is: () => ordersChain,
       eq: () => ordersChain,
-      not: () => Promise.resolve({ data: [], error: null }),
+      not: () => ordersChain,
       gte: () => ordersChain,
       lte: () => ordersChain,
       order: () => Promise.resolve({ data: mockOrders, error: null }),
+      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
     };
 
     let upsertCalled = false;
@@ -120,7 +129,7 @@ describe('settleWeeklyPayout', () => {
       if (table === 'orders') return ordersChain;
       if (table === 'rider_settlements') return settlementChain;
       if (table === 'riders') return ridersChain;
-      return {};
+      return emptyChain;
     });
 
     supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
@@ -159,14 +168,15 @@ describe('settleWeeklyPayout', () => {
       { id: 'order-b2', rider_id: VALID_RIDER_ID, rider_earning: null, distance_km: 5.0, delivered_at: '2026-06-15T11:00:00.000Z' },
     ];
 
-    const ordersChain = {
+    const ordersChain: Record<string, unknown> = {
       select: () => ordersChain,
       is: () => ordersChain,
       eq: () => ordersChain,
-      not: () => Promise.resolve({ data: [], error: null }),
+      not: () => ordersChain,
       gte: () => ordersChain,
       lte: () => ordersChain,
       order: () => Promise.resolve({ data: mockOrders, error: null }),
+      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
     };
 
     const settlementChain = {
@@ -183,7 +193,7 @@ describe('settleWeeklyPayout', () => {
     supabaseMocks.mockFrom.mockImplementation((table: string) => {
       if (table === 'orders') return ordersChain;
       if (table === 'rider_settlements') return settlementChain;
-      return {};
+      return emptyChain;
     });
 
     supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
@@ -217,14 +227,15 @@ describe('settleWeeklyPayout', () => {
       { id: 'order-broken', rider_id: VALID_RIDER_ID, rider_earning: null, distance_km: null, delivered_at: '2026-06-15T11:00:00.000Z' },
     ];
 
-    const ordersChain = {
+    const ordersChain: Record<string, unknown> = {
       select: () => ordersChain,
       is: () => ordersChain,
       eq: () => ordersChain,
-      not: () => Promise.resolve({ data: [], error: null }),
+      not: () => ordersChain,
       gte: () => ordersChain,
       lte: () => ordersChain,
       order: () => Promise.resolve({ data: mockOrders, error: null }),
+      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
     };
 
     const settlementChain = {
@@ -240,7 +251,7 @@ describe('settleWeeklyPayout', () => {
     supabaseMocks.mockFrom.mockImplementation((table: string) => {
       if (table === 'orders') return ordersChain;
       if (table === 'rider_settlements') return settlementChain;
-      return {};
+      return emptyChain;
     });
 
     const result = await settleWeeklyPayout({
@@ -261,14 +272,15 @@ describe('settleWeeklyPayout', () => {
       { rider_id: VALID_RIDER_ID, rider_earning: 41, distance_km: 2.0, delivered_at: '2026-06-15T10:00:00.000Z' },
     ];
 
-    const ordersChain = {
+    const ordersChain: Record<string, unknown> = {
       select: () => ordersChain,
       is: () => ordersChain,
       eq: () => ordersChain,
-      not: () => Promise.resolve({ data: [], error: null }),
+      not: () => ordersChain,
       gte: () => ordersChain,
       lte: () => ordersChain,
       order: () => Promise.resolve({ data: mockOrders, error: null }),
+      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
     };
 
     const settlementChain = {
@@ -298,7 +310,7 @@ describe('settleWeeklyPayout', () => {
       if (table === 'orders') return ordersChain;
       if (table === 'rider_settlements') return settlementChain;
       if (table === 'riders') return ridersChain;
-      return {};
+      return emptyChain;
     });
 
     supabaseMocks.mockRpc.mockResolvedValueOnce({ error: { message: 'RPC failed' } });
@@ -359,7 +371,7 @@ describe('settleWeeklyPayout', () => {
     supabaseMocks.mockFrom.mockImplementation((table: string) => {
       if (table === 'orders') return activeOrdersChain;
       if (table === 'rider_settlements') return overlapChain;
-      return {};
+      return emptyChain;
     });
 
     const result = await settleWeeklyPayout({
@@ -421,14 +433,15 @@ describe('settleWeeklyPayout window validation (F5)', () => {
       { rider_id: VALID_RIDER_ID, rider_earning: 41, distance_km: 2.0, delivered_at: '2026-09-28T10:00:00.000Z' },
     ];
 
-    const ordersChain = {
+    const ordersChain: Record<string, unknown> = {
       select: () => ordersChain,
       is: () => ordersChain,
       eq: () => ordersChain,
-      not: () => Promise.resolve({ data: [], error: null }),
+      not: () => ordersChain,
       gte: () => ordersChain,
       lte: () => ordersChain,
       order: () => Promise.resolve({ data: mockOrders, error: null }),
+      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
     };
 
     // rider_settlements chain that returns [] for overlap (limit) and proper data for other calls
@@ -446,7 +459,7 @@ describe('settleWeeklyPayout window validation (F5)', () => {
     supabaseMocks.mockFrom.mockImplementation((table: string) => {
       if (table === 'orders') return ordersChain;
       if (table === 'rider_settlements') return settlementChain;
-      return {};
+      return emptyChain;
     });
 
     supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });

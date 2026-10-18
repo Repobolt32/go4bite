@@ -25,6 +25,7 @@ import {
 import { logger } from '@/lib/logger';
 import { applyOffers } from '@/lib/offers';
 import { getLicenseState } from '@/lib/license';
+import { resolveCancelStage } from '@/lib/cancellation';
 import {
   getDeploymentTenantId,
   resolveRazorpayCredentials,
@@ -805,7 +806,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
 
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status, customer_phone, payment_status, payment_method, created_at')
+      .select('id, order_status, customer_phone, payment_status, payment_method, created_at, rider_id, total_amount')
       .eq('id', orderId)
       .single();
 
@@ -827,29 +828,21 @@ export async function cancelOrder(orderId: string, reason?: string) {
       logger.warn(`[cancelOrder] FAILURE: Order ${orderId} has no status — cannot guard cancel.`);
       return { success: false, error: 'Order status unavailable — please refresh and try again.' };
     }
-    // Cancellation only allowed before preparing, out_for_delivery or delivered
-    const forbiddenStatuses = ['preparing', 'ready', 'out_for_delivery', 'delivered'];
-    if (order.order_status && forbiddenStatuses.includes(order.order_status)) {
-      logger.warn(`[cancelOrder] FAILURE: Cannot cancel order ${orderId} because status is ${order.order_status}`);
+    // Stage-aware cancel gate: the customer may only self-cancel stage 0
+    // (within the free window) or an abandoned 'created' order awaiting
+    // payment. Anything later must go through the restaurant, which applies
+    // the correct refund matrix.
+    const stage = resolveCancelStage({
+      orderStatus: order.order_status,
+      riderId: (order as { rider_id?: string | null }).rider_id ?? null,
+      createdAt: order.created_at,
+    });
+    if (stage !== 0 && order.order_status !== 'created') {
+      logger.warn(`[cancelOrder] FAILURE: Cancel window closed for order ${orderId} (stage ${stage})`);
       return {
         success: false,
-        error: `Cannot cancel order once it is ${order.order_status.replace(/_/g, ' ')}.`
+        error: 'Cancellation window closed. Please contact the restaurant for help.'
       };
-    }
-
-    // COD cancellation window: once the order is confirmed, the customer has
-    // 30 seconds to cancel (matches the UI countdown in OrderTracker).
-    // Without a created_at timestamp we cannot evaluate the window, so we
-    // allow cancellation (fail open) rather than blocking legitimate cancels.
-    if (order.order_status === 'confirmed' && order.created_at) {
-      const placedAt = new Date(order.created_at).getTime();
-      if (!Number.isNaN(placedAt) && Date.now() - placedAt > 30_000) {
-        logger.warn(`[cancelOrder] FAILURE: Cancel window expired for order ${orderId}`);
-        return {
-          success: false,
-          error: 'Cancellation window expired. Please contact the restaurant for help.'
-        };
-      }
     }
 
     if (!reason || reason.trim() === '') {
@@ -865,6 +858,8 @@ export async function cancelOrder(orderId: string, reason?: string) {
       cancel_reason: finalReason,
       // HUNT-001: a cancelled order must never retain a delivery timestamp.
       delivered_at: null,
+      cancellation_stage: stage,
+      cancellation_refund_amount: order.payment_status === 'paid' ? Number(order.total_amount ?? 0) : 0,
     };
     if (order.payment_status === 'paid') {
       updatePayload.payment_status = 'requires_refund';

@@ -194,7 +194,7 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('should allow cancel from confirmed', async () => {
       mocks.mockSingle
-        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'confirmed', customer_phone: CUSTOMER_PHONE }, error: null })
+        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'confirmed', customer_phone: CUSTOMER_PHONE, created_at: new Date().toISOString() }, error: null })
         .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'cancelled', cancelled_by: 'customer' }, error: null });
 
       const result = await cancelOrder(VALID_ORDER_ID, 'Change of mind');
@@ -244,7 +244,7 @@ describe('Order Lifecycle State Machine Tests', () => {
 
       const result = await cancelOrder(VALID_ORDER_ID, 'Taking too long');
       expect(result.success).toBe(false);
-      expect(result.error).toContain('preparing');
+      expect(result.error).toMatch(/contact the restaurant/i);
     });
 
     it('should reject cancel from out_for_delivery', async () => {
@@ -255,7 +255,7 @@ describe('Order Lifecycle State Machine Tests', () => {
 
       const result = await cancelOrder(VALID_ORDER_ID, 'Too late');
       expect(result.success).toBe(false);
-      expect(result.error).toContain('out for delivery'); // Space assertion fix
+      expect(result.error).toMatch(/contact the restaurant/i);
     });
 
     it('should reject cancel from delivered', async () => {
@@ -266,7 +266,7 @@ describe('Order Lifecycle State Machine Tests', () => {
 
       const result = await cancelOrder(VALID_ORDER_ID, 'Too late');
       expect(result.success).toBe(false);
-      expect(result.error).toContain('delivered');
+      expect(result.error).toMatch(/contact the restaurant/i);
     });
 
     it('should reject cancel from cancelled (idempotent)', async () => {

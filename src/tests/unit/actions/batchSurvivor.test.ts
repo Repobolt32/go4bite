@@ -34,6 +34,14 @@ const VALID_ORDER = 'a1b2c3d4-e5f6-7890-1234-567890abcdef';
 const SURVIVOR_ID = 'b2c3d4e5-f6a7-8901-2345-67890abcdef1';
 const BATCH_ID = 'c3d4e5f6-a7b8-9012-3456-7890abcdef12';
 
+// The stage-aware cancel path reads restaurant_profile (GST settings) between
+// the order fetch and the guarded update.
+const profileStub = {
+  select: () => ({
+    eq: () => ({ maybeSingle: () => Promise.resolve({ data: { tax_enabled: false, gst_rate: 0 }, error: null }) }),
+  }),
+};
+
 describe('HUNT-006 — batch survivor cleanup leaves no stale index', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -57,6 +65,7 @@ describe('HUNT-006 — batch survivor cleanup leaves no stale index', () => {
           }),
         }),
       })
+      .mockReturnValueOnce(profileStub)
       .mockReturnValueOnce({
         update: () => ({
           eq: () => ({
@@ -158,6 +167,7 @@ describe('HUNT-006 — batch survivor cleanup leaves no stale index', () => {
           }),
         }),
       })
+      .mockReturnValueOnce(profileStub)
       .mockReturnValueOnce({
         update: () => ({
           eq: () => ({
@@ -210,6 +220,7 @@ describe('HUNT-006 — batch survivor cleanup leaves no stale index', () => {
           }),
         }),
       })
+      .mockReturnValueOnce(profileStub)
       .mockReturnValueOnce({
         update: () => ({
           eq: () => ({
@@ -258,6 +269,7 @@ describe('HUNT-006 — batch survivor cleanup leaves no stale index', () => {
           }),
         }),
       })
+      .mockReturnValueOnce(profileStub)
       .mockReturnValueOnce({
         update: () => ({
           eq: () => ({

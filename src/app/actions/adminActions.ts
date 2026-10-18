@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger';
 import { calculateRiderEarning } from '@/lib/pricing';
 import { initiateRefund } from '@/app/actions/ownerActions';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
+import { resolveCancelStage, computeCancellationRefund, type CancelStage } from '@/lib/cancellation';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 
 const ALLOWED_ORDER_STATUSES = ['created', 'confirmed', 'preparing', 'ready', 'awaiting_pickup_otp', 'out_for_delivery', 'delivered', 'cancelled'];
@@ -108,7 +109,7 @@ export async function updateOrderStatus(
 
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('order_status, payment_status, payment_method, batch_id')
+    .select('order_status, payment_status, payment_method, batch_id, rider_id, created_at, total_amount, items, delivery_fee, discount_amount, restaurant_id, distance_km')
     .eq('id', orderId)
     .single();
 
@@ -140,13 +141,48 @@ export async function updateOrderStatus(
     cancel_reason?: string;
     rider_id?: string | null;
     delivered_at?: string | null;
+    cancellation_stage?: number;
+    cancellation_refund_amount?: number;
   } = { order_status: status };
+
+  let cancelStage: CancelStage | null = null;
+  let refundAmount = 0;
 
   if (status === 'cancelled') {
     updateData.cancelled_by = 'admin';
     updateData.cancel_reason = reason || 'Cancelled by admin';
     // HUNT-001: a cancelled order must never retain a delivery timestamp.
     updateData.delivered_at = null;
+
+    // Stage-aware refund matrix: classify how far the order got, then compute
+    // what the customer is owed (food already cooked/dispatched is kept).
+    cancelStage = resolveCancelStage({
+      orderStatus: currentStatus,
+      riderId: (order as { rider_id?: string | null }).rider_id ?? null,
+      createdAt: (order as { created_at?: string | null }).created_at ?? null,
+    });
+    const items = ((order as { items?: Array<{ price?: number; quantity?: number }> }).items) ?? [];
+    const itemsSubtotal = items.reduce(
+      (sum, it) => sum + Number(it?.price ?? 0) * Number(it?.quantity ?? 0),
+      0,
+    );
+    const { data: profile } = await supabaseAdmin
+      .from('restaurant_profile')
+      .select('tax_enabled, gst_rate')
+      .eq('restaurant_id', (order as { restaurant_id?: string | null }).restaurant_id ?? '')
+      .maybeSingle();
+    const refund = computeCancellationRefund({
+      stage: cancelStage,
+      itemsSubtotal,
+      discountAmount: Number((order as { discount_amount?: number | null }).discount_amount ?? 0),
+      deliveryFee: Number((order as { delivery_fee?: number | null }).delivery_fee ?? 0),
+      totalAmount: Number((order as { total_amount?: number | null }).total_amount ?? 0),
+      taxEnabled: Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled),
+      gstRate: Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0),
+    });
+    refundAmount = refund.refundAmount;
+    updateData.cancellation_stage = cancelStage;
+    updateData.cancellation_refund_amount = refundAmount;
   }
 
   // BUG-014 race: guard the write with the status we validated against so a
@@ -176,16 +212,50 @@ export async function updateOrderStatus(
     }
   }
 
-  if (status === 'cancelled' && updated.payment_status === 'paid') {
-    const refundRes = await initiateRefund(orderId);
-    if (!refundRes.success) {
-      logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
-      revalidatePath('/admin/orders');
-      revalidatePath('/admin/reports');
-      return {
-        success: true,
-        warning: `Order cancelled, but automatic refund failed: ${refundRes.error}. Please process refund manually.`,
-      };
+  if (status === 'cancelled' && cancelStage !== null) {
+    const paymentMethod = (order as { payment_method?: string | null }).payment_method;
+    const isOnlinePaid = paymentMethod !== 'cod' && updated.payment_status === 'paid';
+    if (isOnlinePaid && refundAmount > 0) {
+      const refundRes = await initiateRefund(orderId, refundAmount);
+      if (!refundRes.success) {
+        logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
+        revalidatePath('/admin/orders');
+        revalidatePath('/admin/reports');
+        return {
+          success: true,
+          warning: `Order cancelled, but automatic refund failed: ${refundRes.error}. Please process refund manually.`,
+        };
+      }
+    } else {
+      logger.log(
+        `[updateOrderStatus] no-money cancel order=${orderId} stage=${cancelStage} method=${paymentMethod} amount=${refundAmount}`,
+      );
+    }
+
+    // Part C: a stage-3 cancellation (order already dispatched) requires the
+    // rider to bring the food back. Create the return record so the rider is
+    // blocked from new offers until the owner confirms the handback.
+    if (cancelStage === 3 && (order as { rider_id?: string | null }).rider_id) {
+      const distanceKm = Number((order as { distance_km?: number | null }).distance_km ?? 0);
+      let returnLegEarning = 0;
+      try {
+        returnLegEarning = calculateRiderEarning(distanceKm);
+      } catch {
+        returnLegEarning = 0;
+      }
+      const { error: returnError } = await supabaseAdmin.from('order_returns').insert({
+        order_id: orderId,
+        rider_id: (order as { rider_id: string }).rider_id,
+        batch_id: (order as { batch_id?: string | null }).batch_id ?? null,
+        status: 'pending',
+        return_leg_earning: returnLegEarning,
+        restaurant_id: (order as { restaurant_id?: string | null }).restaurant_id ?? null,
+      });
+      if (returnError && returnError.code !== '23505') {
+        logger.error('Return record creation failed during stage-3 cancellation:', returnError);
+        revalidatePath('/admin/orders');
+        return { success: true, warning: `Order cancelled, but return record failed: ${returnError.message}` };
+      }
     }
   }
 

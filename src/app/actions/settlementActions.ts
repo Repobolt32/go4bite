@@ -52,6 +52,23 @@ export async function settleWeeklyPayout(payload: SettlePayload) {
   return execPromise;
 }
 
+// Part C: rider pay for a settlement week = delivered earnings + earnings from
+// orders cancelled after the rider was already on the hook + completed return
+// legs. Kept pure/exported so the matrix is unit-testable.
+export async function computeSettlementEarnings(
+  delivered: Array<{ rider_earning?: number | null; distance_km?: number | null }>,
+  cancelledAfterPickup: Array<{ rider_earning?: number | null }> = [],
+  returns: Array<{ return_leg_earning?: number | null }> = [],
+): Promise<number> {
+  let total = 0;
+  for (const o of delivered) {
+    total += o.rider_earning ?? (o.distance_km != null ? calculateRiderEarning(o.distance_km) : 0);
+  }
+  for (const o of cancelledAfterPickup) total += Number(o.rider_earning ?? 0);
+  for (const r of returns) total += Number(r.return_leg_earning ?? 0);
+  return total;
+}
+
 async function executeSettlement(payload: SettlePayload) {
   const { riderId, weekStart, weekEnd, notes } = payload;
   const weekStartIso = new Date(`${weekStart}T00:00:00+05:30`).toISOString();
@@ -128,18 +145,32 @@ async function executeSettlement(payload: SettlePayload) {
     };
   }
 
+  // Part C: a cancelled-after-assignment order and any completed return legs
+  // also pay the rider for this week.
+  const { data: cancelledRows } = await supabaseAdmin
+    .from('orders')
+    .select('id, rider_earning')
+    .eq('order_status', 'cancelled')
+    .eq('rider_id', riderId)
+    .not('cancellation_stage', 'is', null)
+    .gte('updated_at', weekStartIso)
+    .lte('updated_at', weekEndIso);
+
+  const { data: returnRows } = await supabaseAdmin
+    .from('order_returns')
+    .select('id, return_leg_earning')
+    .eq('rider_id', riderId)
+    .in('status', ['returned', 'force_closed'])
+    .gte('confirmed_at', weekStartIso)
+    .lte('confirmed_at', weekEndIso);
+
   let totalDeliveries = 0;
-  let totalEarnings = 0;
+  const totalEarnings = await computeSettlementEarnings(orders, cancelledRows ?? [], returnRows ?? []);
   const dailyCounts = new Map<string, number>();
   const seenBatches = new Set<string>();
 
   for (const order of orders) {
-    const o = order as SettlementOrder;
     totalDeliveries += 1;
-    // Missing earning with a known distance is recoverable — recompute it
-    // (batch leg-1 approximation errs toward the solo formula, still far
-    // better than a silent ₹0).
-    totalEarnings += o.rider_earning ?? calculateRiderEarning(o.distance_km as number);
 
     let isBatchedDuplicate = false;
     if (order.batch_id) {

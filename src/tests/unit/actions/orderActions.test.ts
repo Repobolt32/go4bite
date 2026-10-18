@@ -1200,7 +1200,46 @@ authMocks.verifyCustomerSession.mockReset();
 
       const result = await cancelOrder('order-1', 'Too late');
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Cannot cancel');
+      expect(result.error).toMatch(/contact the restaurant/i);
+    });
+
+    it('blocks customer self-cancel after the free window', async () => {
+      const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: {
+          id: 'order-1',
+          order_status: 'confirmed',
+          customer_phone: '1234567890',
+          payment_status: 'paid',
+          total_amount: 240,
+          rider_id: null,
+          created_at: tenMinutesAgo,
+        },
+        error: null,
+      });
+
+      const result = await cancelOrder('order-1', 'Changed my mind');
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/contact the restaurant/i);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('allows customer self-cancel of an abandoned created order', async () => {
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: {
+          id: 'order-1',
+          order_status: 'created',
+          customer_phone: '1234567890',
+          payment_status: 'pending',
+          total_amount: 240,
+          rider_id: null,
+          created_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+        },
+        error: null,
+      });
+
+      const result = await cancelOrder('order-1', 'Never paid');
+      expect(result.success).toBe(true);
     });
 
     it('cancelOrder rejects when session phone does not match order customer_phone', async () => {

@@ -78,6 +78,7 @@ async function main() {
   'supabase/migrations/20261017000000_restaurant_profile_billing_settings.sql',
   'supabase/migrations/20261018000000_lifecycle_pickup_otp.sql',
   'supabase/migrations/20261018000100_lifecycle_cancellation.sql',
+  'supabase/migrations/20261018000200_lifecycle_order_returns.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

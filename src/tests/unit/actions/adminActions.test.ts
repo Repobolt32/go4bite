@@ -119,6 +119,12 @@ describe('adminActions', () => {
   });
 
   describe('updateOrderStatus', () => {
+    // The stage-aware cancel path reads restaurant_profile (for GST settings)
+    // between the order fetch and the guarded update.
+    const profileStub = () => ({
+      select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { tax_enabled: false, gst_rate: 0 }, error: null }) }) }),
+    });
+
     it('should update order status on valid transition', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid', payment_method: 'online' }, error: null }) }) }) })
@@ -147,7 +153,8 @@ describe('adminActions', () => {
 
     it('BUG-014 race: refunds when payment landed between read and guarded cancel update', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'pending' }, error: null }) }) }) })
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'pending', payment_method: 'online', total_amount: 240 }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'paid' }, error: null }) }) }) }) }) });
 
       ownerMocks.mockInitiateRefund.mockResolvedValueOnce({ success: true });
@@ -155,7 +162,7 @@ describe('adminActions', () => {
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
 
       expect(result.success).toBe(true);
-      expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER);
+      expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 240);
     });
 
     it('should reject non-UUID orderId', async () => {
@@ -199,6 +206,7 @@ describe('adminActions', () => {
     it('should allow created -> cancelled', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'pending' }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'pending' }, error: null }) }) }) }) }) });
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
       expect(result.success).toBe(true);
@@ -208,6 +216,7 @@ describe('adminActions', () => {
       let captured: unknown;
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'pending', batch_id: null }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce({
           update: (payload: unknown) => {
             captured = payload;
@@ -221,7 +230,8 @@ describe('adminActions', () => {
 
     it('should allow created -> cancelled and trigger refund when payment status is paid', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid' }, error: null }) }) }) })
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid', payment_method: 'online', total_amount: 240 }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'paid' }, error: null }) }) }) }) }) });
       
       ownerMocks.mockInitiateRefund.mockResolvedValueOnce({ success: true });
@@ -229,12 +239,13 @@ describe('adminActions', () => {
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
       
       expect(result.success).toBe(true);
-      expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER);
+      expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 240);
     });
 
     it('should return warning when created -> cancelled but refund fails', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid' }, error: null }) }) }) })
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid', payment_method: 'online', total_amount: 240 }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'paid' }, error: null }) }) }) }) }) });
       
       ownerMocks.mockInitiateRefund.mockResolvedValueOnce({ success: false, error: 'Razorpay error' });
@@ -245,21 +256,23 @@ describe('adminActions', () => {
       expect(result.warning).toContain('Order cancelled, but automatic refund failed: Razorpay error. Please process refund manually.');
     });
 
-    it('should reject out_for_delivery -> cancelled (food in flight, recall required)', async () => {
-      mocks.mockFrom.mockReturnValueOnce({
-        select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'out_for_delivery', payment_status: 'paid' }, error: null }) }) }),
-      });
+    it('allows out_for_delivery -> cancelled (stage-3 return flow)', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'out_for_delivery', payment_status: 'paid', payment_method: 'online', total_amount: 240, items: [{ price: 200, quantity: 1 }], delivery_fee: 40, discount_amount: 0, rider_id: null }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'paid' }, error: null }) }) }) }) }) });
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('Cannot transition');
-      expect(result.error).toContain('out_for_delivery');
+      expect(result.success).toBe(true);
+      expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, expect.any(Number));
     });
 
-    it('should never refund when cancelling an out_for_delivery order (no food-AND-money)', async () => {
-      mocks.mockFrom.mockReturnValueOnce({
-        select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'out_for_delivery', payment_status: 'paid' }, error: null }) }) }),
-      });
-      await updateOrderStatus(VALID_ORDER, 'cancelled');
+    it('never refunds a COD out_for_delivery cancel (no money was collected)', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'out_for_delivery', payment_status: 'pending', payment_method: 'cod', total_amount: 240, rider_id: null }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'pending' }, error: null }) }) }) }) }) });
+      const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
+      expect(result.success).toBe(true);
       expect(ownerMocks.mockInitiateRefund).not.toHaveBeenCalled();
     });
 
@@ -285,6 +298,7 @@ describe('adminActions', () => {
       let capturedSurvivorUpdate: Record<string, unknown> | null = null;
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'ready', payment_status: 'pending', batch_id: 'batch-1' }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'pending' }, error: null }) }) }) }) }) })
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ neq: () => Promise.resolve({ data: [{ id: 'survivor-id', distance_km: 2.5, order_status: 'ready' }], error: null }) }) }) })
         .mockReturnValueOnce({
