@@ -28,6 +28,7 @@ import { priceTrip } from '@/lib/batchPricing';
 import { getRestoCoordinates, isValidUUID } from '@/lib/validation';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
 import { logger } from '@/lib/logger';
+import { round2 } from '@/lib/billMath';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { Database } from '@/types/database.types';
@@ -1255,7 +1256,7 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
   }
 }
 
-export async function initiateRefund(orderId: string) {
+export async function initiateRefund(orderId: string, amountOverride?: number) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
@@ -1306,6 +1307,16 @@ export async function initiateRefund(orderId: string) {
     return { success: false, error: 'Failed to fetch payment details from Razorpay' };
   }
 
+  // Stage-aware partial refund (Part B): when the caller passes an explicit
+  // amount (the computed cancellation refund), refund that instead of the whole
+  // captured sum. Clamped to what was actually captured. Non-positive overrides
+  // fall back to the full captured amount (legacy behaviour).
+  const requested =
+    typeof amountOverride === 'number' && Number.isFinite(amountOverride) && amountOverride > 0
+      ? Math.min(Math.round(round2(amountOverride) * 100), capturedAmount)
+      : capturedAmount;
+  const refundAmount = requested > 0 ? requested : capturedAmount;
+
   // Atomic lock: claim the refund by setting payment_status to 'refund_processing'
   const { data: claimed, error: claimError } = await supabaseAdmin
     .from('orders')
@@ -1322,7 +1333,7 @@ export async function initiateRefund(orderId: string) {
   try {
     // Context7-verified: instance.payments.refund(paymentId, { amount, speed, receipt })
     const refund = await razorpay.payments.refund(order.razorpay_payment_id, {
-      amount: capturedAmount,
+      amount: refundAmount,
       speed: 'normal',
       receipt: `refund_${order.id.slice(0, 20)}`,
     });
@@ -1761,4 +1772,30 @@ export async function getRiderInfoById(riderId: string): Promise<{ name: string;
 
   if (error || !data) return null;
   return { name: data.name || '', phone: data.phone || '', is_online: data.is_online ?? null };
+}
+
+export async function getOrderPickupOtp(orderId: string) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+  if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('order_pickup_otps')
+      .select('otp_code, expires_at, attempts, locked_until')
+      .eq('order_id', orderId)
+      .single();
+    if (error && error.code !== 'PGRST116') return { success: false, error: error.message };
+    return {
+      success: true,
+      data: {
+        otp: data?.otp_code ?? null,
+        expiresAt: data?.expires_at ?? null,
+        attempts: data?.attempts ?? 0,
+        lockedUntil: data?.locked_until ?? null,
+      },
+    };
+  } catch (err) {
+    logger.error('[getOrderPickupOtp] failed:', err);
+    return { success: false, error: 'Failed to load pickup code' };
+  }
 }
