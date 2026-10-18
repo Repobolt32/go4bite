@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/hooks/useCart';
 import { createOrder, generateRazorpayOrder, verifyPaymentSignature, quoteOrder, cancelOrder } from '@/app/actions/orderActions';
 import { getPublicPaymentConfig } from '@/app/actions/paymentSettingsActions';
+import { getPublicCheckoutConfig } from '@/app/actions/restaurantProfileActions';
 import { getActiveOffers } from '@/app/actions/offerActions';
 import { applyOffers, type ActiveOffer, type OfferResult } from '@/lib/offers';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Phone, User, MapPin, CreditCard, Loader2, Navigation, ShoppingBag, Tag, Percent, Truck, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Phone, User, MapPin, CreditCard, Loader2, Navigation, Tag, RefreshCw, AlertTriangle } from 'lucide-react';
 import Script from 'next/script';
+import BillDetails from '@/components/BillDetails';
 import { RazorpayPaymentCallback, RazorpayOptions, RazorpayErrorResponse } from '@/types/payment';
 import { calculateDeliveryFee } from '@/lib/pricing';
 import { estimateRoadRoute } from '@/lib/batch';
@@ -168,6 +170,19 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       .catch(() => {
         // keep the env-based initial config
       });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const [taxCfg, setTaxCfg] = useState({ taxEnabled: false, gstRate: 5 });
+  useEffect(() => {
+    let cancelled = false;
+    getPublicCheckoutConfig()
+      .then((res) => {
+        if (!cancelled && res.success && res.data) setTaxCfg(res.data);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -1130,69 +1145,31 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         )}
       </section>
 
-      {/* Order Summary */}
-      <section className="bg-white p-4 sm:p-6 rounded-bento border-2 border-slate-100 shadow-md space-y-3">
-        <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
-          <ShoppingBag className="text-primary" size={20} />
-          Order Summary
-        </h2>
-        <div className="flex justify-between text-sm font-bold text-slate-600">
-          <span>Items Total</span>
-          <span>₹{totalPrice}</span>
-        </div>
-        {offerResult.discountAmount > 0 && (() => {
-          const discOffer = activeOffers.find(o => o.type === 'discount_percent');
-          if (!discOffer) return null;
-          const pct = discOffer.config.percent ?? 0;
-          const cap = discOffer.config.max_amount;
-          const label = cap ? `${pct}% off (capped at ₹${cap})` : `${pct}% off`;
-          return (
-            <div className="flex justify-between text-sm font-bold text-green-600">
-              <span className="flex items-center gap-1"><Percent size={14} />{label}</span>
-              <span>-₹{offerResult.discountAmount}</span>
-            </div>
-          );
-        })()}
-        <div className="flex justify-between text-sm font-bold text-slate-600">
-          <span>
-            {offerResult.finalDeliveryFee === 0 && deliveryFee > 0 && activeOffers.some(o => o.type === 'free_delivery')
-              ? <span className="flex items-center gap-1 text-green-600"><Truck size={14} />Delivery</span>
-              : 'Delivery Fee'}
-          </span>
-          <span>
-            {offerResult.finalDeliveryFee === 0 && deliveryFee > 0 && activeOffers.some(o => o.type === 'free_delivery')
-              ? <span className="line-through text-slate-400 mr-1">₹{deliveryFee}</span>
-              : null}
-            {offerResult.finalDeliveryFee === 0 && deliveryFee > 0 && activeOffers.some(o => o.type === 'free_delivery')
-              ? <span className="text-green-600 font-black">Free</span>
-              : deliveryFee > 0
-                ? `₹${deliveryFee}`
-                : locationStatus.message.includes('confirmed at checkout')
-                  ? 'Will be calculated at checkout'
-                  : 'Free / Calculated at detection'}
-          </span>
-        </div>
-        <div className="border-t-2 border-slate-100 pt-3 flex justify-between text-lg font-black text-gray-900">
-          <span>Grand Total</span>
-          <span>₹{offerResult.finalTotal}</span>
-        </div>
-        {offerResult.appliedOffers.length > 0 && (
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1 text-[9px] font-bold text-primary bg-primary/5 px-3 py-1.5 rounded-xl">
-              <Tag size={12} /> {offerResult.appliedOffers.length} offer{offerResult.appliedOffers.length > 1 ? 's' : ''} applied
-            </div>
-            <button
-              type="button"
-              onClick={fetchOffers}
-              disabled={offersLoading}
-              className="flex items-center gap-1 text-[9px] font-bold text-gray-400 hover:text-primary transition-colors"
-            >
-              <RefreshCw size={12} className={offersLoading ? 'animate-spin' : ''} />
-              Refresh
-            </button>
+      {/* Bill Details */}
+      <BillDetails
+        itemsSubtotal={totalPrice}
+        discountAmount={offerResult.discountAmount}
+        deliveryFee={offerResult.finalDeliveryFee}
+        totalAmount={offerResult.finalTotal}
+        taxEnabled={taxCfg.taxEnabled}
+        gstRate={taxCfg.gstRate}
+      />
+      {offerResult.appliedOffers.length > 0 && (
+        <div className="flex items-center justify-between px-2">
+          <div className="flex items-center gap-1 text-[9px] font-bold text-primary bg-primary/5 px-3 py-1.5 rounded-xl">
+            <Tag size={12} /> {offerResult.appliedOffers.length} offer{offerResult.appliedOffers.length > 1 ? 's' : ''} applied
           </div>
-        )}
-      </section>
+          <button
+            type="button"
+            onClick={fetchOffers}
+            disabled={offersLoading}
+            className="flex items-center gap-1 text-[9px] font-bold text-gray-400 hover:text-primary transition-colors"
+          >
+            <RefreshCw size={12} className={offersLoading ? 'animate-spin' : ''} />
+            Refresh
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="bg-red-50 text-red-500 p-4 rounded-xl text-sm font-bold border border-red-100">
