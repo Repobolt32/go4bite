@@ -23,6 +23,7 @@ import AddressPicker from '@/components/AddressPicker';
 
 const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
 const ONLINE_PAY_ENABLED = Boolean(RAZORPAY_KEY_ID);
+const COD_ENABLED = process.env.NEXT_PUBLIC_ENABLE_COD === 'true';
 
 type LocationStatusType = 'success' | 'warning' | 'error' | 'info' | 'loading';
 
@@ -1217,23 +1218,31 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         </motion.button>
       )}
 
-      <motion.button
-        whileTap={{ scale: 0.98 }}
-        disabled={loading || items.length === 0 || !formData.lat || !formData.lng}
-        type="button"
-        onClick={handleCOD}
-        className="w-full py-4 bg-slate-900 text-white rounded-2xl font-bold text-lg shadow-xl flex items-center justify-center gap-3 disabled:opacity-50 disabled:grayscale transition-all mt-4 border-2 border-slate-800 relative overflow-hidden group"
-      >
-        <div className="absolute inset-0 bg-gradient-to-r from-red-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-        {loading ? (
-          <Loader2 className="animate-spin" size={24} />
-        ) : (
-          <>
-            <Navigation size={20} className="text-red-400" />
-            <span>Cash on Delivery</span>
-          </>
-        )}
-      </motion.button>
+      {COD_ENABLED && (
+        <motion.button
+          whileTap={{ scale: 0.98 }}
+          disabled={loading || items.length === 0 || !formData.lat || !formData.lng}
+          type="button"
+          onClick={handleCOD}
+          className="w-full py-4 bg-slate-900 text-white rounded-2xl font-bold text-lg shadow-xl flex items-center justify-center gap-3 disabled:opacity-50 disabled:grayscale transition-all mt-4 border-2 border-slate-800 relative overflow-hidden group"
+        >
+          <div className="absolute inset-0 bg-gradient-to-r from-red-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+          {loading ? (
+            <Loader2 className="animate-spin" size={24} />
+          ) : (
+            <>
+              <Navigation size={20} className="text-red-400" />
+              <span>Cash on Delivery</span>
+            </>
+          )}
+        </motion.button>
+      )}
+
+      {!paymentCfg.enabled && !COD_ENABLED && (
+        <div className="w-full py-4 px-6 bg-slate-50 border border-slate-200 rounded-2xl text-center text-sm font-medium text-slate-500 mt-4">
+          Online ordering is currently unavailable.
+        </div>
+      )}
 
       <Script
         id="razorpay-checkout-js"

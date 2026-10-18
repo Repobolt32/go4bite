@@ -31,6 +31,7 @@ process.env.RAZORPAY_KEY_ID ||= 'rzp_test_unit';
 process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||= 'rzp_test_unit';
 process.env.RAZORPAY_KEY_SECRET ||= 'test_secret';
 process.env.RAZORPAY_WEBHOOK_SECRET ||= 'whsec_test';
+process.env.NEXT_PUBLIC_ENABLE_COD ||= 'true';
 
 // Polyfill for TextEncoder/TextDecoder (required by some tools in Node environment)
 if (typeof global.TextEncoder === 'undefined') {
