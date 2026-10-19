@@ -28,16 +28,16 @@ describe('RestaurantInfoForm GST toggle', () => {
     mocks.getRestaurantProfile.mockResolvedValue(profileRow);
     render(<RestaurantInfoForm />);
     await waitFor(() =>
-      expect(screen.getByLabelText(/show gst breakup on bills/i)).toBeInTheDocument()
+      expect(screen.getByLabelText(/show gst on bills/i)).toBeInTheDocument()
     );
-    expect(screen.getByLabelText(/show gst breakup on bills/i)).not.toBeChecked();
+    expect(screen.getByLabelText(/show gst on bills/i)).not.toBeChecked();
   });
 
   it('saves taxEnabled true when toggle is switched on', async () => {
     mocks.getRestaurantProfile.mockResolvedValue(profileRow);
     mocks.saveRestaurantProfile.mockResolvedValue({ success: true });
     render(<RestaurantInfoForm />);
-    const toggle = await screen.findByLabelText(/show gst breakup on bills/i);
+    const toggle = await screen.findByLabelText(/show gst on bills/i);
     fireEvent.click(toggle);
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await waitFor(() => expect(mocks.saveRestaurantProfile).toHaveBeenCalled());
