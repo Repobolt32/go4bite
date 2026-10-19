@@ -211,6 +211,7 @@ export default function MenuManagementClient({
         category_id: formData.category_id || undefined,
         image_url: formData.image_url || undefined,
         is_available: formData.is_available,
+        is_veg: formData.is_veg,
       };
       result = await addMenuItem(data);
       if (result?.success) {
@@ -232,6 +233,7 @@ export default function MenuManagementClient({
         category?: Category;
         category_id?: string;
         image_url?: string;
+        is_veg?: boolean;
       } = {};
       if (formData.name !== selectedItem.name) updates.name = formData.name;
       if (price !== selectedItem.price) updates.price = price;
@@ -240,6 +242,7 @@ export default function MenuManagementClient({
         updates.category = (cats.find(c => c.id === nextCategoryId)?.name || '') as Category;
       }
       if (nextImageUrl !== selectedItem.image_url) updates.image_url = nextImageUrl;
+      if (formData.is_veg !== selectedItem.is_veg) updates.is_veg = formData.is_veg;
 
       if (Object.keys(updates).length === 0) {
         setIsModalOpen(false);
@@ -500,6 +503,12 @@ export default function MenuManagementClient({
                         </div>
 
                         <div className="flex items-center gap-2 mb-4">
+                          <span
+                            data-testid="admin-veg-mark"
+                            data-veg={item.is_veg === false ? 'false' : 'true'}
+                            className={`mr-2 inline-block h-3 w-3 rounded-sm border align-middle ${item.is_veg === false ? 'border-amber-800' : 'border-green-600'}`}
+                            aria-label={item.is_veg === false ? 'Non-veg' : 'Veg'}
+                          />
                           <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md ${item.is_available ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'
                             }`}>
                             {item.is_available ? 'In Stock' : 'Hidden'}

@@ -130,5 +130,19 @@ describe('MenuManagementClient - Modal Action Buttons Visibility', () => {
     expect(cancelButton.className).toContain('py-4');
     expect(createButton.className).toContain('py-4');
   });
+
+  it('shows a non-veg mark on a non-veg dish card', async () => {
+    await act(async () => {
+      render(
+        <MenuManagementClient
+          initialItems={[
+            { id: '1', name: 'Chicken Curry', price: 300, category: 'Main Course', category_id: 'c1', tags: [], is_available: true, is_veg: false },
+          ]}
+          categories={[{ id: 'c1', name: 'Main Course', display_order: 1, is_active: true }]}
+        />
+      );
+    });
+    expect(screen.getByTestId('admin-veg-mark')).toHaveAttribute('data-veg', 'false');
+  });
 });
 
