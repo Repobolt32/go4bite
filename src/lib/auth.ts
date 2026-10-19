@@ -1,6 +1,23 @@
 import { cookies } from 'next/headers';
-import { jwtVerify, SignJWT } from 'jose';
+import { jwtVerify, SignJWT, type JWTPayload } from 'jose';
+import { hkdfSync } from 'node:crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+
+type SessionRole = 'admin' | 'rider' | 'customer';
+
+const JWT_ISSUER = 'go4bite';
+
+const ROLE_AUDIENCE: Record<SessionRole, string> = {
+  admin: 'go4bite:admin',
+  rider: 'go4bite:rider',
+  customer: 'go4bite:customer',
+};
+
+const ROLE_SECRET_ENV: Record<SessionRole, string> = {
+  admin: 'JWT_ADMIN_SECRET',
+  rider: 'JWT_RIDER_SECRET',
+  customer: 'JWT_CUSTOMER_SECRET',
+};
 
 function getJwtSecret(): Uint8Array {
   const secret = process.env.JWT_SECRET;
@@ -11,6 +28,47 @@ function getJwtSecret(): Uint8Array {
   // and Buffer polyfills in non-node runtimes (jsdom tests, edge) yield a
   // Uint8Array from a different realm that fails that check.
   return new TextEncoder().encode(secret);
+}
+
+/**
+ * VC-2.2: each role gets its own signing key. Operators can set
+ * JWT_ADMIN_SECRET / JWT_RIDER_SECRET / JWT_CUSTOMER_SECRET so a leak of one
+ * role's secret cannot mint the others; otherwise HKDF derives a distinct
+ * key per role from JWT_SECRET.
+ */
+function getRoleSecret(role: SessionRole): Uint8Array {
+  const override = process.env[ROLE_SECRET_ENV[role]];
+  if (override) return new TextEncoder().encode(override);
+  const encoder = new TextEncoder();
+  return new Uint8Array(
+    hkdfSync('sha256', getJwtSecret(), encoder.encode('go4bite-jwt-v2'), encoder.encode(`go4bite:${role}`), 32)
+  );
+}
+
+/**
+ * Verify a token against its role key + issuer/audience. Tokens minted before
+ * the scoping change (no iss/aud, raw JWT_SECRET) are honoured only outside
+ * production, so existing dev/e2e fixtures keep working while production
+ * forces a one-time re-login.
+ */
+async function verifyRoleToken(token: string, role: SessionRole): Promise<JWTPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getRoleSecret(role), {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: ROLE_AUDIENCE[role],
+    });
+    return payload.role === role ? payload : null;
+  } catch {
+    if (process.env.NODE_ENV === 'production') return null;
+    try {
+      const { payload } = await jwtVerify(token, getJwtSecret(), { algorithms: ['HS256'] });
+      if (payload.iss || payload.aud) return null;
+      return payload.role === role ? payload : null;
+    } catch {
+      return null;
+    }
+  }
 }
 
 export interface AdminSession {
@@ -25,15 +83,15 @@ export interface RiderSession {
 
 export async function verifyAdminSession(): Promise<{ success: boolean; error?: string; session?: AdminSession }> {
   const cookieStore = await cookies();
-  const session = cookieStore.get('admin_session')?.value;
+  const session = cookieStore.get('__Host-admin_session')?.value || cookieStore.get('admin_session')?.value;
 
   if (!session) {
     return { success: false, error: 'Unauthorized' };
   }
 
   try {
-    const { payload } = await jwtVerify(session, getJwtSecret());
-    if (payload.role !== 'admin') {
+    const payload = await verifyRoleToken(session, 'admin');
+    if (!payload) {
       return { success: false, error: 'Unauthorized' };
     }
     return { success: true, session: { role: 'admin' } };
@@ -66,7 +124,11 @@ export async function verifyRiderToken(token: string): Promise<{ success: boolea
   }
 
   try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
+    const payload = await verifyRoleToken(token, 'rider');
+
+    if (!payload) {
+      return { success: false, error: 'Unauthorized' };
+    }
 
     // BUG-011: session revocation — every verify checks the rider's token_version
     // epoch and is_active, so password reset / deactivation / logout invalidate
@@ -97,11 +159,13 @@ export async function verifyRiderToken(token: string): Promise<{ success: boolea
 }
 
 export async function signRiderSession(payload: RiderSession, tokenVersion = 0): Promise<string> {
-  const token = await new SignJWT({ ...payload, token_version: tokenVersion })
+  const token = await new SignJWT({ ...payload, role: 'rider', token_version: tokenVersion })
     .setProtectedHeader({ alg: 'HS256' })
+    .setIssuer(JWT_ISSUER)
+    .setAudience(ROLE_AUDIENCE.rider)
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(getJwtSecret());
+    .sign(getRoleSecret('rider'));
   return token;
 }
 
@@ -112,7 +176,8 @@ export async function signRiderSession(payload: RiderSession, tokenVersion = 0):
 export async function refreshRiderToken(token: string): Promise<string | null> {
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
+    const payload = await verifyRoleToken(token, 'rider');
+    if (!payload) return null;
     return signRiderSession(
       {
         id: payload.id as string,
@@ -129,6 +194,13 @@ export async function refreshRiderToken(token: string): Promise<string | null> {
 export interface CustomerSession {
   phone: string;
   orderIds: string[];
+  /**
+   * VC-2.5: true only when this session was issued for a phone whose
+   * ownership was actually proven (or a pre-existing proven session was
+   * carried forward). Unverified sessions are guest capabilities scoped to
+   * their orderIds; `phone` is empty because the claim was never proven.
+   */
+  phoneVerified: boolean;
 }
 
 export async function verifyCustomerSession(): Promise<{ success: boolean; error?: string; session?: CustomerSession }> {
@@ -140,19 +212,37 @@ export async function verifyCustomerSession(): Promise<{ success: boolean; error
   }
 
   try {
-    const { payload } = await jwtVerify(session, getJwtSecret());
+    const payload = await verifyRoleToken(session, 'customer');
+    if (!payload) {
+      return { success: false, error: 'Unauthorized' };
+    }
     const orderIds = Array.isArray(payload.orderIds) ? (payload.orderIds as string[]) : [];
-    return { success: true, session: { phone: payload.phone as string, orderIds } };
+    return {
+      success: true,
+      session: {
+        phone: typeof payload.phone === 'string' ? payload.phone : '',
+        orderIds,
+        // Sessions minted before VC-2.5 have no proof claim; never trust them
+        // as phone-verified.
+        phoneVerified: payload.phone_verified === true,
+      },
+    };
   } catch {
     return { success: false, error: 'Unauthorized' };
   }
 }
 
-export async function signCustomerSession(phone: string, orderIds: string[]): Promise<string> {
-  const token = await new SignJWT({ phone, orderIds })
+export async function signCustomerSession(
+  phone: string,
+  orderIds: string[],
+  phoneVerified = false
+): Promise<string> {
+  const token = await new SignJWT({ phone, orderIds, role: 'customer', phone_verified: phoneVerified })
     .setProtectedHeader({ alg: 'HS256' })
+    .setIssuer(JWT_ISSUER)
+    .setAudience(ROLE_AUDIENCE.customer)
     .setExpirationTime('7d')
-    .sign(getJwtSecret());
+    .sign(getRoleSecret('customer'));
   return token;
 }
 

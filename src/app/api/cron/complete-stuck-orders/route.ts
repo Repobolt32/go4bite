@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { logger } from '@/lib/logger';
-import { isCronAuthorized } from '@/lib/cronAuth';
+import { checkCronAuth } from '@/lib/cronAuth';
 
 /**
  * Closes riderless out_for_delivery orders that have been open for >2 hours.
@@ -13,8 +13,10 @@ import { isCronAuthorized } from '@/lib/cronAuth';
  * settlement through the rider's deliver_order path.
  */
 export async function GET(req: NextRequest) {
-  if (!isCronAuthorized(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = checkCronAuth(req);
+  if (!auth.ok) {
+    if (auth.status === 503) logger.error(`[cron/complete-stuck-orders] ${auth.error}`);
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
   try {

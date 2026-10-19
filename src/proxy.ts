@@ -39,7 +39,7 @@ export async function proxy(request: NextRequest) {
     }
 
     // 3. Check for session cookie
-    const session = request.cookies.get('admin_session')?.value;
+    const session = request.cookies.get('__Host-admin_session')?.value || request.cookies.get('admin_session')?.value;
 
     if (!session) {
       return NextResponse.redirect(new URL('/admin/login', request.url));
@@ -50,7 +50,7 @@ export async function proxy(request: NextRequest) {
       // customer tokens share JWT_SECRET; signature alone is not enough).
       // Secret read throws fail-loud so a missing JWT_SECRET is never masked
       // as an invalid session.
-      const { payload } = await jwtVerify(session, getJwtSecret());
+      const { payload } = await jwtVerify(session, getJwtSecret(), { algorithms: ['HS256'] });
       if (payload.role !== 'admin') {
         return NextResponse.redirect(new URL('/admin/login', request.url));
       }

@@ -126,11 +126,21 @@ export async function provisionRestaurant(
       return { success: false, error: `License registration failed: ${licErr.message}` };
     }
 
-    // 8. persist onboarding payload for the clone script (gitignored)
+    // 8. persist sanitized onboarding metadata for the clone script (no credentials on disk)
+    const {
+      adminPassword: _ap,
+      supabaseSecretKey: _ssk,
+      supabasePublishableKey: _spk,
+      supabaseUrl: _su,
+      razorpayKeySecret: _rks,
+      razorpayWebhookSecret: _rws,
+      ...safePayload
+    } = payload as unknown as Record<string, unknown>;
+
     await fs.mkdir(path.join(process.cwd(), 'onboarding'), { recursive: true });
     await fs.writeFile(
       path.join(process.cwd(), 'onboarding', `${input.slug}.json`),
-      JSON.stringify(payload, null, 2),
+      JSON.stringify(safePayload, null, 2),
       'utf8'
     );
 

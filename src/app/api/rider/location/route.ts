@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
   if (!writeResult.success) {
     return NextResponse.json(
       { success: false, error: writeResult.error || 'Location write failed' },
-      { status: 500 },
+      { status: writeResult.rejected ? 400 : 500 },
     );
   }
 

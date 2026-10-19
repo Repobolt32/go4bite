@@ -256,6 +256,15 @@ describe('riderActions', () => {
     })
   };
 
+  // VC-5.2: delivery now requires the rider's last known position at the drop.
+  const mockRiderLocationQuery = {
+    select: () => ({
+      eq: () => ({
+        single: () => Promise.resolve({ data: { current_location: { lat: 24.79, lng: 85.01 } }, error: null })
+      })
+    })
+  };
+
   function mockCandidateQuery(data: unknown) {
     const chain: { is: () => typeof chain; in: () => { order: () => Promise<{ data: unknown; error: null }> } } = {
       is: () => chain,
@@ -1487,12 +1496,13 @@ describe('riderActions', () => {
         select: () => ({
           eq: () => ({
             single: () => Promise.resolve({
-              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 650 },
+              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 650, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' },
               error: null,
             }),
           }),
         }),
       });
+      mocks.mockFrom.mockReturnValueOnce(mockRiderLocationQuery);
 
       mocks.mockRpc.mockResolvedValueOnce({ error: null });
 
@@ -1512,12 +1522,13 @@ describe('riderActions', () => {
         select: () => ({
           eq: () => ({
             single: () => Promise.resolve({
-              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: null },
+              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: null, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' },
               error: null,
             }),
           }),
         }),
       });
+      mocks.mockFrom.mockReturnValueOnce(mockRiderLocationQuery);
 
       mocks.mockRpc.mockResolvedValueOnce({ error: null });
 
@@ -1536,12 +1547,13 @@ describe('riderActions', () => {
         select: () => ({
           eq: () => ({
             single: () => Promise.resolve({
-              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 600 },
+              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 600, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' },
               error: null,
             }),
           }),
         }),
       });
+      mocks.mockFrom.mockReturnValueOnce(mockRiderLocationQuery);
 
       mocks.mockRpc.mockResolvedValueOnce({ error: { message: 'RPC failed' } });
 
@@ -1560,12 +1572,13 @@ describe('riderActions', () => {
         select: () => ({
           eq: () => ({
             single: () => Promise.resolve({
-              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 60, batch_id: batchId, batch_index: 2 },
+              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 60, batch_id: batchId, batch_index: 2, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' },
               error: null,
             }),
           }),
         }),
       });
+      mocks.mockFrom.mockReturnValueOnce(mockRiderLocationQuery);
       // first stop not delivered
       mocks.mockFrom.mockReturnValueOnce({
         select: () => ({
@@ -1596,12 +1609,13 @@ describe('riderActions', () => {
         select: () => ({
           eq: () => ({
             single: () => Promise.resolve({
-              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 60, batch_id: batchId, batch_index: 2 },
+              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 60, batch_id: batchId, batch_index: 2, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' },
               error: null,
             }),
           }),
         }),
       });
+      mocks.mockFrom.mockReturnValueOnce(mockRiderLocationQuery);
       mocks.mockFrom.mockReturnValueOnce({
         select: () => ({
           eq: () => ({

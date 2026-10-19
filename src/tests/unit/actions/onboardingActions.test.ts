@@ -109,14 +109,14 @@ describe('provisionRestaurant', () => {
     expect(r.data?.menuItems).toBe(1);
   });
 
-  it('generates adminPassword when absent and writes it into the JSON payload', async () => {
+  it('generates adminPassword when absent and returns it in data without writing credentials to JSON on disk', async () => {
     clientMocks.single.mockResolvedValue({ data: { id: 'cat-1' }, error: null } as never);
     const { adminPassword: _omitted, ...withoutPw } = input;
     const r = await provisionRestaurant(withoutPw, 'test-token');
     expect(r.success).toBe(true);
     expect(r.data?.adminPassword).toMatch(/^[A-Za-z0-9_-]{8,}$/);
     const json = fsMocks.writeFile.mock.calls[0]?.[1] as string;
-    expect(json).toContain('"adminPassword"');
+    expect(json).not.toContain('"adminPassword"');
   });
 
   it('keeps a caller-supplied adminPassword', async () => {

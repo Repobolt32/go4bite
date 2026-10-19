@@ -31,10 +31,12 @@ describe('cron complete-stuck-orders', () => {
     expect(mocks.mockRpc).not.toHaveBeenCalled();
   });
 
-  it('rejects when no secret is configured', async () => {
+  it('fails loudly with 503 (configuration error) when no secret is configured', async () => {
     delete process.env.CRON_SECRET;
     const res = await GET(req('anything'));
-    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(res.status).toBe(503);
+    expect(body.error).toContain('CRON_SECRET');
   });
 
   it('calls auto_complete_stuck_orders and returns count when authorized', async () => {

@@ -88,8 +88,11 @@ describe('markArrivedAtRestaurant', () => {
     const res = await markArrivedAtRestaurant('tok', ORDER, RIDER);
     expect(res.success).toBe(true);
     expect(mockOtpsUpsert).toHaveBeenCalledOnce();
-    const row = mockOtpsUpsert.mock.calls[0][0] as { otp_code: string };
-    expect(/^[0-9]+$/.test(row.otp_code)).toBe(true);
+    const row = mockOtpsUpsert.mock.calls[0][0] as { otp_code: string; otp_code_enc: string };
+    // VC-2.4a: stored value is a keyed hash; the code is only in the sealed copy.
+    expect(row.otp_code).toMatch(/^[0-9a-f]{64}$/);
+    const { decryptPickupOtp } = await import('@/lib/pickupOtp');
+    expect(decryptPickupOtp(row.otp_code_enc)).toMatch(/^[0-9]{6}$/);
     const payload = mockOrdersUpdate.mock.calls[0][0] as { order_status: string };
     expect(payload.order_status).toBe('awaiting_pickup_otp');
   });

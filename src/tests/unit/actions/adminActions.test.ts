@@ -865,7 +865,9 @@ describe('adminActions', () => {
 
     it('should accept valid image file', async () => {
       const formData = new FormData();
-      const file = new File(['test'], 'test.jpg', { type: 'image/jpeg' });
+      // VC-6.4: a real JPEG signature is required; arbitrary bytes are rejected.
+      const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+      const file = new File([jpegBytes], 'test.jpg', { type: 'image/jpeg' });
       formData.append('file', file);
       const result = await uploadDishImage(formData);
       expect(result.success).toBe(true);

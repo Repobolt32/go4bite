@@ -55,6 +55,8 @@ vi.mock('next/cache', () => ({
 vi.mock('@/lib/validation', () => ({
   getRestoCoordinates: vi.fn().mockReturnValue({ lat: 24.79, lng: 85.01 }),
   isValidUUID: (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id),
+  isValidLatLng: (lat: unknown, lng: unknown) =>
+    typeof lat === 'number' && Number.isFinite(lat) && typeof lng === 'number' && Number.isFinite(lng),
 }));
 
 import { cancelOrder } from '@/app/actions/orderActions';
@@ -72,6 +74,15 @@ describe('Order Lifecycle State Machine Tests', () => {
         eq: () => ({
           single: () => Promise.resolve({ data: { id: VALID_RIDER_ID }, error: null })
         })
+      })
+    })
+  };
+
+  // VC-5.2: delivery requires the rider's last known position at the drop.
+  const mockRiderLocationQuery = {
+    select: () => ({
+      eq: () => ({
+        single: () => Promise.resolve({ data: { current_location: { lat: 24.79, lng: 85.01 } }, error: null })
       })
     })
   };
@@ -281,7 +292,7 @@ describe('Order Lifecycle State Machine Tests', () => {
     });
 
     it('should reject cancel if customer phone does not match', async () => {
-      mocks.mockVerifyCustomerSession.mockResolvedValueOnce({ success: true, session: { phone: '8888888888', orderIds: [VALID_ORDER_ID] } });
+      mocks.mockVerifyCustomerSession.mockResolvedValueOnce({ success: true, session: { phone: '8888888888', orderIds: [VALID_ORDER_ID], phoneVerified: true } });
       mocks.mockSingle.mockResolvedValueOnce({
         data: { id: VALID_ORDER_ID, order_status: 'created', customer_phone: CUSTOMER_PHONE },
         error: null,
@@ -797,7 +808,8 @@ describe('Order Lifecycle State Machine Tests', () => {
     it('should transition out_for_delivery → delivered', async () => {
       mocks.mockFrom
         .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 150 }, error: null }) }) }) }); // order select
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 150, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' }, error: null }) }) }) }) // order select
+        .mockReturnValueOnce(mockRiderLocationQuery);
 
       mocks.mockRpc.mockResolvedValueOnce({ error: null });
 
@@ -833,7 +845,8 @@ describe('Order Lifecycle State Machine Tests', () => {
     it('should preserve rider_earning on transition', async () => {
       mocks.mockFrom
         .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 450 }, error: null }) }) }) }); // order select
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 450, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' }, error: null }) }) }) }) // order select
+        .mockReturnValueOnce(mockRiderLocationQuery);
 
       mocks.mockRpc.mockResolvedValueOnce({ error: null });
 

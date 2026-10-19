@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => ({
   mockValidateWebhookSignature: vi.fn(),
   mockFrom: vi.fn(),
+  mockRpc: vi.fn(),
   mockPaymentsFetch: vi.fn(() =>
     Promise.resolve({ id: 'pay_test_123', status: 'captured', amount: 45000, amount_refunded: 0 })
   ),
@@ -43,6 +44,7 @@ vi.mock('@/lib/razorpay', () => ({
 vi.mock('@/lib/supabaseAdmin', () => ({
   supabaseAdmin: {
     from: mocks.mockFrom,
+    rpc: mocks.mockRpc,
   },
 }));
 
@@ -59,11 +61,15 @@ describe('razorpay webhook', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test';
+    mocks.mockRpc.mockResolvedValue({ data: true, error: null });
   });
 
   const createRequest = (body: object, signature?: string) => {
     const headers = new Map<string, string>();
-    if (signature) headers.set('x-razorpay-signature', signature);
+    if (signature) {
+      headers.set('x-razorpay-signature', signature);
+      headers.set('x-razorpay-event-id', `evt-${Math.random().toString(36).slice(2)}`);
+    }
     return {
       text: () => Promise.resolve(JSON.stringify(body)),
       headers,

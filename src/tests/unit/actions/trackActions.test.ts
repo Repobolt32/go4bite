@@ -77,7 +77,7 @@ describe('trackActions', () => {
     });
 
     it('BUG-041: a signed session for a different phone cannot enumerate orders', async () => {
-      authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9999999999', orderIds: ['order-1'] } });
+      authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9999999999', orderIds: ['order-1'], phoneVerified: true } });
 
       const result = await getOrdersByPhone('1234567890');
       expect(result).toEqual([]);

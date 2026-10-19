@@ -56,7 +56,9 @@ export function validateOnboardingInput(input: unknown): string[] {
   if (i.adminPassword !== undefined && i.adminPassword.length < 8) errs.push('adminPassword');
   try {
     const u = new URL(String(i.supabaseUrl));
-    if (u.protocol !== 'https:') errs.push('supabaseUrl');
+    if (u.protocol !== 'https:' || !/^[a-z0-9_-]+\.supabase\.co$/i.test(u.hostname)) {
+      errs.push('supabaseUrl');
+    }
   } catch {
     errs.push('supabaseUrl');
   }

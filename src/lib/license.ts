@@ -6,10 +6,25 @@ const GRACE_DAYS = 3;
 const DEFAULT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 /** A fail-open verdict is an outage guess, not a fact: re-check it soon. */
 const FAIL_OPEN_CACHE_TTL_MS = 60 * 1000;
+/**
+ * VC-5.7: fail-open is an outage allowance, not a free-forever licence. After
+ * this much continuous failure we refuse orders until the service answers.
+ */
+const DEFAULT_FAIL_OPEN_MAX_MS = 6 * 60 * 60 * 1000;
 
 function cacheTtlMs(): number {
   const override = Number(process.env.LICENSE_CACHE_TTL_MS);
   return Number.isFinite(override) && override > 0 ? override : DEFAULT_CACHE_TTL_MS;
+}
+
+function failOpenMaxMs(): number {
+  const override = Number(process.env.LICENSE_FAIL_OPEN_MAX_MS);
+  return Number.isFinite(override) && override > 0 ? override : DEFAULT_FAIL_OPEN_MAX_MS;
+}
+
+function allowUnconfigured(): boolean {
+  if (process.env.LICENSE_ALLOW_UNCONFIGURED === 'true') return true;
+  return process.env.NODE_ENV !== 'production';
 }
 
 interface CacheEntry {
@@ -81,8 +96,45 @@ export function alertLicenseTransition(state: LicenseState): void {
   );
 }
 
+let failOpenSince: number | null = null;
+
+/**
+ * VC-5.7: bound how long an outage can keep the restaurant free. Alerts when
+ * the budget is exhausted, then fails closed.
+ */
+function failOpenVerdict(): LicenseState {
+  const now = Date.now();
+  if (failOpenSince === null) failOpenSince = now;
+  const elapsedMs = now - failOpenSince;
+  if (elapsedMs >= failOpenMaxMs()) {
+    if (lastAlertedState !== 'locked') {
+      logger.error(
+        `[license][ALERT] Fail-open budget exhausted after ${Math.round(elapsedMs / 60_000)} min; ` +
+          'refusing orders until the central license service responds.'
+      );
+    }
+    alertLicenseTransition('locked');
+    return 'locked';
+  }
+  alertLicenseTransition('fail_open');
+  return 'fail_open';
+}
+
 async function fetchLicenseRow(): Promise<{ row: LicenseRow | null; state: LicenseState }> {
-  if (!isConfigured()) return { row: null, state: 'unconfigured' };
+  if (!isConfigured()) {
+    if (!allowUnconfigured()) {
+      if (lastAlertedState !== 'locked') {
+        logger.error(
+          '[license][ALERT] License env is unconfigured in production; refusing orders (fail-closed). ' +
+            'Set NEXT_PUBLIC_RESTO_ID, NEXT_PUBLIC_LICENSE_URL and NEXT_PUBLIC_LICENSE_ANON_KEY, ' +
+            'or LICENSE_ALLOW_UNCONFIGURED=true to opt out explicitly.'
+        );
+      }
+      alertLicenseTransition('locked');
+      return { row: null, state: 'locked' };
+    }
+    return { row: null, state: 'unconfigured' };
+  }
 
   const url =
     `${process.env.NEXT_PUBLIC_LICENSE_URL}/rest/v1/restaurants` +
@@ -98,18 +150,17 @@ async function fetchLicenseRow(): Promise<{ row: LicenseRow | null; state: Licen
     });
     if (!res.ok) {
       logger.error(`[license] Central license service returned ${res.status} — failing open`);
-      alertLicenseTransition('fail_open');
-      return { row: null, state: 'fail_open' };
+      return { row: null, state: failOpenVerdict() };
     }
     const rows = (await res.json()) as LicenseRow[];
+    failOpenSince = null;
     const row = rows[0] ?? null;
     const state = evaluateState(row);
     alertLicenseTransition(state);
     return { row, state };
   } catch (err) {
     logger.error('[license] Failed to reach central license service — failing open', err);
-    alertLicenseTransition('fail_open');
-    return { row: null, state: 'fail_open' };
+    return { row: null, state: failOpenVerdict() };
   }
 }
 
@@ -146,6 +197,7 @@ export async function getLicenseState(): Promise<LicenseState> {
 export function resetLicenseCache(): void {
   cache = null;
   lastAlertedState = null;
+  failOpenSince = null;
 }
 
 const DEFAULT_OVERAGE_RATE = 2.5;

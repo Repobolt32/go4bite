@@ -138,6 +138,69 @@ export async function getGoogleMapsRouteData(
 }
 
 /**
+ * Road distance from the restaurant to a *typed delivery address*.
+ *
+ * VC-5.1: the Routes API geocodes an address string server-side (same
+ * computeRoutes endpoint/SKU as getGoogleMapsRouteData — no new billable
+ * integration), so this both verifies the address and measures its true
+ * distance. Used to corroborate a suspiciously cheap delivery pin.
+ * Origin is always the restaurant, so this cannot be abused as an arbitrary
+ * route/geocode oracle.
+ */
+export async function getGoogleMapsRouteDataForAddress(address: string): Promise<RouteData | null> {
+  const clientHeaders = await headers();
+  const ip = getClientIp(clientHeaders);
+  if (!rateLimit(`gmaps_addr_route_${ip}`, 60).allowed) {
+    logger.warn('[getGoogleMapsRouteDataForAddress] Rate limit exceeded');
+    return null;
+  }
+  if (!rateLimit('gmaps_addr_route_global', 240).allowed) {
+    logger.warn('[getGoogleMapsRouteDataForAddress] Global rate limit exceeded');
+    return null;
+  }
+
+  const trimmed = typeof address === 'string' ? address.trim() : '';
+  if (trimmed.length < 5 || trimmed.length > 500) {
+    logger.warn('[getGoogleMapsRouteDataForAddress] Invalid address');
+    return null;
+  }
+
+  const { getRestoCoordinates } = await import('@/lib/validation');
+  let origin: { lat: number; lng: number };
+  try {
+    origin = getRestoCoordinates();
+  } catch (err) {
+    logger.error('[getGoogleMapsRouteDataForAddress] restaurant coordinates missing:', err);
+    return null;
+  }
+
+  const apiKey = getGoogleMapsApiKey();
+  if (!apiKey) {
+    logger.warn('[getGoogleMapsRouteDataForAddress] GOOGLE_MAPS_API_KEY not set');
+    return null;
+  }
+
+  const routes = await postComputeRoutes(
+    apiKey,
+    {
+      origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
+      destination: { address: trimmed },
+      travelMode: 'DRIVE',
+      requestedReferenceRoutes: ['SHORTER_DISTANCE'],
+    },
+    'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline'
+  );
+  if (!routes || routes.length === 0) return null;
+  const shortest = pickShortestRoute(routes);
+  if (!shortest) return null;
+  return {
+    distanceKm: shortest.distanceMeters / 1000,
+    durationSeconds: parseDurationSeconds(shortest.duration),
+    polyline: shortest.polyline?.encodedPolyline ?? null,
+  };
+}
+
+/**
  * Fetch the road route geometry (encoded polyline) between two points.
  *
  * Internal helper for trusted server-side callers (trip-start stamping) — there

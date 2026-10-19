@@ -16,7 +16,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * module genuinely unconfigured, which requires its own module registry.)
  */
 
-const db = vi.hoisted(() => ({ from: vi.fn() }));
+const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 const auth = vi.hoisted(() => ({
   verifyAdminSession: vi.fn(),
   verifyCustomerSession: vi.fn(),
@@ -30,7 +30,7 @@ const razorpayPkg = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
-  supabaseAdmin: { from: db.from },
+  supabaseAdmin: { from: db.from, rpc: db.rpc },
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -146,7 +146,10 @@ function updateCapturing(captured: Record<string, unknown>[], result: QueryResul
 }
 
 function webhookRequest(body: object) {
-  const headers = new Map<string, string>([['x-razorpay-signature', 'valid-sig']]);
+  const headers = new Map<string, string>([
+    ['x-razorpay-signature', 'valid-sig'],
+    ['x-razorpay-event-id', `evt-${Math.random().toString(36).slice(2)}`],
+  ]);
   return {
     text: () => Promise.resolve(JSON.stringify(body)),
     headers,
@@ -165,8 +168,10 @@ const VALID_UUID = '11111111-1111-4111-8111-111111111111';
 beforeEach(() => {
   vi.clearAllMocks();
   db.from.mockReset();
+  db.rpc.mockReset();
+  db.rpc.mockResolvedValue({ data: true, error: null });
   auth.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
-  auth.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: [] } });
+  auth.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['order-1'] } });
   sigVerify.validate.mockReturnValue(true);
   razorpayPkg.validateWebhookSignature.mockReturnValue(true);
   razorpayPkg.fetch.mockReset();
@@ -184,8 +189,8 @@ describe('3.5 refund flag must persist razorpay_payment_id', () => {
       order_status: 'cancelled',
       cancelled_by: 'auto',
       total_amount: 450,
+      customer_phone: '1234567890',
     });
-    // Revive refused (row already refunded/processed) -> must fall back to flag.
     const reviveCaptured: Record<string, unknown>[] = [];
     const revive = updateCapturing(reviveCaptured, { data: null, error: null });
     const flagCaptured: Record<string, unknown>[] = [];
@@ -213,6 +218,7 @@ describe('3.5 refund flag must persist razorpay_payment_id', () => {
       order_status: 'cancelled',
       cancelled_by: 'auto',
       total_amount: 450,
+      customer_phone: '1234567890',
     });
     const reviveCaptured: Record<string, unknown>[] = [];
     const revive = updateCapturing(reviveCaptured, { data: null, error: null });
@@ -247,6 +253,7 @@ describe('5.2 auto-cancel racing payment completion', () => {
       order_status: 'created',
       cancelled_by: null,
       total_amount: 450,
+      customer_phone: '1234567890',
     });
     const paidCaptured: Record<string, unknown>[] = [];
     const paid = updateCapturing(paidCaptured, { data: null, error: null });
@@ -286,6 +293,7 @@ describe('5.2 auto-cancel racing payment completion', () => {
       order_status: 'cancelled',
       cancelled_by: 'auto',
       total_amount: 450,
+      customer_phone: '1234567890',
     });
     const reviveCaptured: Record<string, unknown>[] = [];
     const revive = updateCapturing(reviveCaptured, { data: { id: 'order-1' }, error: null });

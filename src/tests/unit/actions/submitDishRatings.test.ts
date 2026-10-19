@@ -57,7 +57,7 @@ describe('submitDishRatings', () => {
   });
 
   it('rejects when the session does not own the order', async () => {
-    auth.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '11111', orderIds: [ORDER_ID] } });
+    auth.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '11111', orderIds: [ORDER_ID], phoneVerified: true } });
     const res = await submitDishRatings(ORDER_ID, [{ menuItemId: ITEM_ID, rating: 5 }]);
     expect(res.success).toBe(false);
   });

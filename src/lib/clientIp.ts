@@ -6,13 +6,42 @@
 
 const UNTRUSTED_BUCKET = 'untrusted';
 
-export function getClientIp(headers: { get(name: string): string | null }): string {
-  const onVercel =
-    process.env.VERCEL === '1' || typeof process.env.VERCEL_ENV === 'string';
-  const trustProxy =
-    process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+function isOnVercel(): boolean {
+  return process.env.VERCEL === '1' || typeof process.env.VERCEL_ENV === 'string';
+}
 
-  if (onVercel || trustProxy) {
+function isProxyTrusted(): boolean {
+  return process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+}
+
+export interface ClientIpConfigStatus {
+  trusted: boolean;
+  degraded: boolean;
+  reason?: string;
+}
+
+/**
+ * VC-6.2: off-platform production with TRUST_PROXY unset silently collapses
+ * every client into one bucket, which disables per-client throttling and lets
+ * one attacker exhaust the shared budget. Surface it at startup and on
+ * /api/health instead of failing quietly.
+ */
+export function getClientIpConfigStatus(): ClientIpConfigStatus {
+  if (isOnVercel() || isProxyTrusted()) return { trusted: true, degraded: false };
+  if (process.env.NODE_ENV === 'production') {
+    return {
+      trusted: false,
+      degraded: true,
+      reason:
+        'Off-Vercel deployment with TRUST_PROXY unset: all clients share one rate-limit bucket. ' +
+        'Set TRUST_PROXY=1 and have your reverse proxy overwrite x-real-ip or cf-connecting-ip.',
+    };
+  }
+  return { trusted: false, degraded: false };
+}
+
+export function getClientIp(headers: { get(name: string): string | null }): string {
+  if (isOnVercel() || isProxyTrusted()) {
     const realIp = headers.get('x-real-ip') || headers.get('cf-connecting-ip');
     if (realIp && realIp.trim()) return realIp.trim();
   }

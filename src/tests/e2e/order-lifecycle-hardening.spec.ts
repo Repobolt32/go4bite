@@ -168,19 +168,12 @@ test.describe.serial('Order lifecycle hardening', () => {
       return data?.order_status;
     }, { timeout: 20000 }).toBe('awaiting_pickup_otp');
 
-    const { data: otpRow } = await supabase
-      .from('order_pickup_otps')
-      .select('otp_code')
-      .eq('order_id', orderId)
-      .single();
-    const realCode = otpRow?.otp_code as string;
-    expect(realCode).toMatch(/^\d{4,10}$/);
-
     // The rider now sees the numeric OTP entry.
     const otpInput = page.getByLabel('Pickup code');
     await otpInput.waitFor({ timeout: 20000 });
 
-    // Owner side shows the same code on the awaiting-pickup order card.
+    // VC-2.4a: the DB only stores a hash, so read the code from the owner
+    // panel (decrypted server-side for display) instead of `otp_code`.
     const adminPage = await context.newPage();
     const adminToken = await signAdminJWT();
     await context.addCookies([
@@ -189,6 +182,8 @@ test.describe.serial('Order lifecycle hardening', () => {
     await adminPage.goto('/admin/orders');
     await adminPage.waitForSelector('text=Owner Dashboard', { timeout: 20000 });
     await expect(adminPage.locator('text=Pickup Code')).toBeVisible({ timeout: 20000 });
+    const realCode = (await adminPage.getByText(/^\d{6}$/).first().innerText()).trim();
+    expect(realCode).toMatch(/^\d{4,10}$/);
     await expect(adminPage.getByText(realCode, { exact: true })).toBeVisible({ timeout: 20000 });
     await adminPage.close();
 

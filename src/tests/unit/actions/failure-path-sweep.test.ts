@@ -291,6 +291,7 @@ describe('3.4 payment failed (bank decline)', () => {
       total_amount: 450,
       restaurant_id: null,
       razorpay_order_id: 'rzp_fail',
+      customer_phone: '1234567890',
     };
     const updateSpy = vi.fn();
     db.from.mockImplementation((table: string) => {
@@ -372,6 +373,7 @@ describe('5.1 auto-cancel timer vs slow customer', () => {
       order_status: 'cancelled',
       cancelled_by: 'auto',
       total_amount: 450,
+      customer_phone: '1234567890',
     };
     let flagPayload: Row | null = null;
     // revive refused (owner processed) -> flag path: first update returns null, flag update captures.
@@ -426,6 +428,7 @@ describe('3.2 payment succeeds but confirmation lost (idempotency)', () => {
       payment_status: 'paid',
       order_status: 'confirmed',
       cancelled_by: null,
+      customer_phone: '1234567890',
     };
     const updateSpy = vi.fn();
     db.from.mockImplementation((table: string) => {
@@ -517,7 +520,12 @@ describe('3.1 network dies specifically during online payment', () => {
       payment_status: 'pending',
       order_status: 'created',
       total_amount: 200,
+      customer_phone: '1234567890',
     };
+    auth.verifyCustomerSession.mockResolvedValue({
+      success: true,
+      session: { phone: '1234567890', orderIds: [createRes.data!.id] },
+    });
     sigVerify.validate.mockReturnValue(true);
     razorpayPkg.fetch.mockResolvedValue({ id: 'pay_netdrop31', status: 'captured', amount: 20000, amount_refunded: 0 });
 

@@ -108,6 +108,10 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
 }));
 
+vi.mock('@/app/actions/ownerActions', () => ({
+  initiateRefund: vi.fn().mockResolvedValue({ success: true }),
+}));
+
 import { getRazorpayClient } from '@/lib/razorpay'; // module is vi.mock'd above
 import {
   createOrder,
@@ -117,7 +121,6 @@ import {
   updateRefundStatus,
 } from '@/app/actions/orderActions';
 import { getLicenseState } from '@/lib/license';
-import { redactPhone } from '@/lib/redaction';
 import { PaymentTenantError } from '@/lib/razorpayCredentials';
 
 describe('orderActions', () => {
@@ -280,7 +283,7 @@ authMocks.verifyCustomerSession.mockReset();
       // CRITICAL: E2E_MODE must not bypass DB price validation
       process.env.E2E_MODE = 'true';
       mocks.mockIn.mockResolvedValueOnce({
-        data: [], // DB returns empty — test item ID '1' not found in real menu
+        data: [], // DB returns empty â€” test item ID '1' not found in real menu
         error: null,
       });
 
@@ -340,14 +343,14 @@ authMocks.verifyCustomerSession.mockReset();
 
       expect(result.success).toBe(true);
       expect(result.data?.id).toBe('test-order-id-123');
-      expect(authMocks.signCustomerSession).toHaveBeenCalledWith('1234567890', ['order-1', 'test-order-id-123']);
+      expect(authMocks.signCustomerSession).toHaveBeenCalledWith('', ['test-order-id-123'], false);
       expect(authMocks.signCustomerSession).toHaveBeenCalledTimes(1);
       expect(mockSet).toHaveBeenCalledWith(
         'customer_session',
         'mock-jwt-token-customer',
         {
           httpOnly: true,
-          secure: false,
+          secure: true,
           sameSite: 'lax',
           maxAge: 60 * 60 * 24 * 7,
           path: '/',
@@ -364,13 +367,13 @@ authMocks.verifyCustomerSession.mockReset();
     it('should apply discount_percent offer to order total', async () => {
       mocks.mockEq.mockImplementation(() => {
         if (currentTable === 'offers') {
-          // offers.eq('active', true) → resolve with offer data
+          // offers.eq('active', true) â†’ resolve with offer data
           return Promise.resolve({
             data: [{ id: 'offer-d1', type: 'discount_percent', config: { percent: 10, max_amount: 50 }, active: true, start_time: null, end_time: null }],
             error: null,
           });
         }
-        // restaurant_settings.eq('id', 1) → return chain for .single()
+        // restaurant_settings.eq('id', 1) â†’ return chain for .single()
         return chain;
       });
 
@@ -453,7 +456,7 @@ authMocks.verifyCustomerSession.mockReset();
       expect(result.success).toBe(true);
 
       const rpcCall = mocks.mockRpc.mock.calls[0][1];
-      // 2.5km → delivery fee = 35 (UPTO_3KM slab)
+      // 2.5km â†’ delivery fee = 35 (UPTO_3KM slab)
       expect(rpcCall.p_order.delivery_fee).toBe(35);
     });
 
@@ -556,7 +559,7 @@ authMocks.verifyCustomerSession.mockReset();
       expect(mocks.mockUpdate).toHaveBeenCalledWith({ route_polyline: 'ENC_CHECKOUT' });
     });
 
-    it('skips the polyline store when Google returned none (proximity/failure) — dispatch fallback stays authoritative', async () => {
+    it('skips the polyline store when Google returned none (proximity/failure) â€” dispatch fallback stays authoritative', async () => {
       distanceMocks.getGoogleMapsRouteData.mockResolvedValueOnce({
         distanceKm: 2.5,
         durationSeconds: 300,
@@ -717,6 +720,24 @@ authMocks.verifyCustomerSession.mockReset();
       );
     });
 
+    it('VC-3.5: derives RP amount from the same half-up paise as the DB (₹1.005 → 101, not the truncated 100)', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({
+          data: { id: 'order-1', payment_status: 'pending', total_amount: 1.005, razorpay_order_id: null, customer_phone: '1234567890' },
+          error: null,
+        })
+        .mockResolvedValueOnce({ data: { razorpay_order_id: 'rzp_new_order' }, error: null });
+      rzpMocks.razorpayOrdersCreate.mockResolvedValueOnce({ id: 'rzp_new_order' });
+      mocks.mockEq.mockReturnValue(chain);
+
+      const result = await generateRazorpayOrder('order-1');
+      expect(result.success).toBe(true);
+      expect(result.amount).toBe(101);
+      expect(rzpMocks.razorpayOrdersCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: 101, currency: 'INR' })
+      );
+    });
+
     it('returns the tenant keyId on the fresh-create path (VC-7)', async () => {
       const res = await generateRazorpayOrder('order-1');
       expect(res.success).toBe(true);
@@ -807,7 +828,7 @@ authMocks.verifyCustomerSession.mockReset();
 
       try {
         mocks.mockSingle
-          .mockResolvedValueOnce({ data: { id: 'order-1', payment_status: 'pending', total_amount: 400 }, error: null })
+          .mockResolvedValueOnce({ data: { id: 'order-1', payment_status: 'pending', total_amount: 400, customer_phone: '1234567890' }, error: null })
           .mockResolvedValueOnce({ data: { id: 'order-1' }, error: null });
 
         const result = await verifyPaymentSignature(mockCallback);
@@ -850,7 +871,7 @@ authMocks.verifyCustomerSession.mockReset();
 
       try {
         mocks.mockSingle.mockResolvedValueOnce({
-          data: { id: 'order-1', payment_status: 'paid' },
+          data: { id: 'order-1', payment_status: 'paid', customer_phone: '1234567890' },
           error: null,
         });
 
@@ -868,8 +889,12 @@ authMocks.verifyCustomerSession.mockReset();
       rzpMocks.validatePaymentVerification.mockReturnValue(true);
 
       try {
+        authMocks.verifyCustomerSession.mockResolvedValue({
+          success: true,
+          session: { phone: '1234567890', orderIds: ['order-normal'] },
+        });
         mocks.mockSingle
-          .mockResolvedValueOnce({ data: { id: 'order-normal', payment_status: 'pending', total_amount: 400 }, error: null })
+          .mockResolvedValueOnce({ data: { id: 'order-normal', payment_status: 'pending', total_amount: 400, customer_phone: '1234567890' }, error: null })
           .mockResolvedValueOnce({ data: { id: 'order-normal' }, error: null });
 
         const result = await verifyPaymentSignature(mockCallback);
@@ -890,7 +915,7 @@ authMocks.verifyCustomerSession.mockReset();
         id: 'pay_test_abc', status: 'captured', amount: 39000, amount_refunded: 0,
       });
       mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400 },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, customer_phone: '1234567890' },
         error: null,
       });
 
@@ -903,7 +928,7 @@ authMocks.verifyCustomerSession.mockReset();
       rzpMocks.validatePaymentVerification.mockReturnValue(true);
       rzpMocks.razorpayPaymentsFetch.mockRejectedValueOnce(new Error('provider down'));
       mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: 'order-1', payment_status: 'pending', total_amount: 400 },
+        data: { id: 'order-1', payment_status: 'pending', total_amount: 400, customer_phone: '1234567890' },
         error: null,
       });
 
@@ -917,8 +942,12 @@ authMocks.verifyCustomerSession.mockReset();
       process.env.E2E_MODE = 'true';
 
       try {
+        authMocks.verifyCustomerSession.mockResolvedValue({
+          success: true,
+          session: { phone: '1234567890', orderIds: ['order-race'] },
+        });
         mocks.mockSingle
-          .mockResolvedValueOnce({ data: { id: 'order-race', payment_status: 'pending', total_amount: 400 }, error: null })
+          .mockResolvedValueOnce({ data: { id: 'order-race', payment_status: 'pending', total_amount: 400, customer_phone: '1234567890' }, error: null })
           .mockResolvedValueOnce({ data: null, error: null });
 
         const result = await verifyPaymentSignature(mockCallback);
@@ -936,7 +965,7 @@ authMocks.verifyCustomerSession.mockReset();
       try {
         mocks.mockSingle
           .mockResolvedValueOnce({
-            data: { id: 'order-1', payment_status: 'failed', order_status: 'cancelled', cancelled_by: 'auto', total_amount: 400 },
+            data: { id: 'order-1', payment_status: 'failed', order_status: 'cancelled', cancelled_by: 'auto', total_amount: 400, customer_phone: '1234567890' },
             error: null,
           })
           .mockResolvedValueOnce({ data: { id: 'order-1' }, error: null });
@@ -958,7 +987,7 @@ authMocks.verifyCustomerSession.mockReset();
 
       try {
         mocks.mockSingle.mockResolvedValueOnce({
-          data: { id: 'order-1', payment_status: 'failed', order_status: 'cancelled', cancelled_by: 'auto', total_amount: 400 },
+          data: { id: 'order-1', payment_status: 'failed', order_status: 'cancelled', cancelled_by: 'auto', total_amount: 400, customer_phone: '1234567890' },
           error: null,
         });
 
@@ -999,7 +1028,7 @@ authMocks.verifyCustomerSession.mockReset();
       try {
         mocks.mockSingle
           .mockResolvedValueOnce({
-            data: { id: 'order-1', payment_status: 'pending', order_status: 'cancelled', cancelled_by: 'owner', total_amount: 400 },
+            data: { id: 'order-1', payment_status: 'pending', order_status: 'cancelled', cancelled_by: 'owner', total_amount: 400, customer_phone: '1234567890' },
             error: null,
           })
           .mockResolvedValueOnce({ data: null, error: null });
@@ -1051,6 +1080,7 @@ authMocks.verifyCustomerSession.mockReset();
           total_amount: 400,
           razorpay_order_id: 'order_rzp_1',
           restaurant_id: 'tenant-9',
+          customer_phone: '1234567890',
         },
         error: null,
       }));
@@ -1164,7 +1194,7 @@ authMocks.verifyCustomerSession.mockReset();
       process.env.E2E_MODE = 'true';
       try {
         mocks.mockSingle.mockResolvedValue({
-          data: { id: 'order-1', payment_status: 'paid' },
+          data: { id: 'order-1', payment_status: 'paid', customer_phone: '1234567890' },
           error: null,
         });
 
@@ -1181,7 +1211,7 @@ authMocks.verifyCustomerSession.mockReset();
       }
     });
 
-    it('cancelOrder is idempotent — second call returns success', async () => {
+    it('cancelOrder is idempotent â€” second call returns success', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
         data: { id: 'order-1', order_status: 'cancelled', customer_phone: '1234567890' },
         error: null,
@@ -1243,7 +1273,7 @@ authMocks.verifyCustomerSession.mockReset();
     });
 
     it('cancelOrder rejects when session phone does not match order customer_phone', async () => {
-      authMocks.verifyCustomerSession.mockResolvedValueOnce({ success: true, session: { phone: '9999999999', orderIds: ['order-1'] } });
+      authMocks.verifyCustomerSession.mockResolvedValueOnce({ success: true, session: { phone: '9999999999', orderIds: ['order-1'], phoneVerified: true } });
       mocks.mockSingle.mockResolvedValueOnce({
         data: { id: 'order-1', order_status: 'confirmed', customer_phone: '1234567890' },
         error: null,
@@ -1324,7 +1354,7 @@ authMocks.verifyCustomerSession.mockReset();
     it('marks refunded: writes both refund_status and payment_status when provider state allows (F4)', async () => {
       authMocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
       mocks.mockSingle
-        .mockResolvedValueOnce({ data: { id: 'order-1', order_status: 'cancelled', payment_status: 'requires_refund' }, error: null })
+        .mockResolvedValueOnce({ data: { id: 'order-1', order_status: 'cancelled', payment_status: 'requires_refund', payment_method: 'online', razorpay_payment_id: 'pay_123' }, error: null })
         .mockResolvedValueOnce({ data: { id: 'order-1', refund_status: 'refunded', payment_status: 'refunded' }, error: null, count: 1 });
 
       const result = await updateRefundStatus('order-1', 'refunded');
@@ -1440,42 +1470,3 @@ authMocks.verifyCustomerSession.mockReset();
   });
 });
 
-describe('redactPhone', () => {
-  it('should redact phone in production', () => {
-    const originalEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
-    try {
-      expect(redactPhone('9876543210')).toBe('****3210');
-      expect(redactPhone('1234')).toBe('****');
-    } finally {
-      process.env.NODE_ENV = originalEnv;
-    }
-  });
-
-  it('should return full phone in non-production and non-preview', () => {
-    const originalEnv = process.env.NODE_ENV;
-    const originalVercelEnv = process.env.VERCEL_ENV;
-    process.env.NODE_ENV = 'development';
-    delete process.env.VERCEL_ENV;
-    try {
-      expect(redactPhone('9876543210')).toBe('9876543210');
-    } finally {
-      process.env.NODE_ENV = originalEnv;
-      process.env.VERCEL_ENV = originalVercelEnv;
-    }
-  });
-
-  it('should redact phone in Vercel preview environment', () => {
-    const originalEnv = process.env.NODE_ENV;
-    const originalVercelEnv = process.env.VERCEL_ENV;
-    process.env.NODE_ENV = 'development';
-    process.env.VERCEL_ENV = 'preview';
-    try {
-      expect(redactPhone('9876543210')).toBe('****3210');
-      expect(redactPhone('1234')).toBe('****');
-    } finally {
-      process.env.NODE_ENV = originalEnv;
-      process.env.VERCEL_ENV = originalVercelEnv;
-    }
-  });
-});

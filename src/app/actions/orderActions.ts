@@ -1,18 +1,20 @@
 "use server";
 
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { verifyAdminSession } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { rateLimit } from '@/lib/rateLimit';
+import { getClientIp } from '@/lib/clientIp';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { validatePaymentVerification } from 'razorpay/dist/utils/razorpay-utils';
 import { CartItem } from '@/types/menu';
 import { Database } from '@/types/database.types';
 import { RazorpayPaymentCallback } from '@/types/payment';
-import { getGoogleMapsRouteData } from './distanceActions';
+import { getGoogleMapsRouteData, getGoogleMapsRouteDataForAddress } from './distanceActions';
 import { fetchLegRouteCached } from '@/lib/tripRouteCache';
 import { calculateDeliveryFee } from '@/lib/pricing';
 import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
+import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import {
   isValidUUID,
   getRestoCoordinates,
@@ -24,6 +26,7 @@ import {
 } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import { applyOffers } from '@/lib/offers';
+import { toPaise, fromPaise } from '@/lib/billMath';
 import { getLicenseState } from '@/lib/license';
 import { resolveCancelStage } from '@/lib/cancellation';
 import {
@@ -31,6 +34,14 @@ import {
   resolveRazorpayCredentials,
   PaymentTenantError,
 } from '@/lib/razorpayCredentials';
+import { initiateRefund } from './ownerActions';
+
+// VC-5.1: a pin within this many km of the restaurant is priced from the
+// proximity override (0.01 km), which is too cheap to trust on its own.
+const PROXIMITY_PIN_KM = 0.05;
+// VC-5.1: when the typed address's real route is this much longer than the
+// pin's route, the pin does not match the address — price from the address.
+const ADDRESS_MISMATCH_KM = 0.2;
 
 function sanitizeString(str: string): string {
   return str
@@ -164,6 +175,14 @@ async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPric
 
   logger.log(`[createOrder] Price validation: client total=${input.total_amount}, server total=${serverTotal}`);
 
+  // A cart made only of zero-priced lines can never be a valid order. Reject
+  // here (before offers) so it fails as a business error, not an uncaught
+  // normalizeOrderItems throw / zero-total confirmed order.
+  if (!(serverTotal > 0)) {
+    logger.warn('[createOrder] FAILURE: Order subtotal must be greater than zero');
+    return { ok: false, error: 'Order total must be greater than zero' };
+  }
+
   // Filter active offers by time window
   const { data: activeOffers } = offersRes;
 
@@ -216,9 +235,33 @@ async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPric
     logger.warn('[createOrder] FAILURE: Could not calculate delivery route. Google Maps unavailable.');
     return { ok: false, error: 'Unable to calculate delivery route. Please try again.' };
   }
-  const distanceKm = routeData.distanceKm;
-  const durationSeconds = routeData.durationSeconds;
-  const routePolyline = routeData.polyline ?? null;
+  let distanceKm = routeData.distanceKm;
+  let durationSeconds = routeData.durationSeconds;
+  let routePolyline = routeData.polyline ?? null;
+
+  // VC-5.1: the proximity override returns 0.01 km for any pin dropped on the
+  // restaurant, yielding the cheapest slab. A spoofed pin with a far typed
+  // address would therefore underpay. When the pin is suspiciously cheap the
+  // fee is recomputed from the address itself (Routes API geocodes it
+  // server-side); if the real address route is materially longer, the order is
+  // priced from the verified address, not the pin.
+  if (distanceKm <= PROXIMITY_PIN_KM) {
+    const verified = await getGoogleMapsRouteDataForAddress(input.delivery_address);
+    if (!verified) {
+      logger.warn('[createOrder] FAILURE: Could not verify delivery address for a restaurant-proximity pin');
+      return { ok: false, error: 'Unable to verify the delivery address. Please re-select your location on the map.' };
+    }
+    if (verified.distanceKm - distanceKm > ADDRESS_MISMATCH_KM) {
+      logger.warn('[createOrder] VC-5.1 pin/address mismatch: pricing from verified address', {
+        pinDistanceKm: distanceKm,
+        addressDistanceKm: verified.distanceKm,
+      });
+      distanceKm = verified.distanceKm;
+      durationSeconds = verified.durationSeconds;
+      routePolyline = verified.polyline ?? null;
+    }
+  }
+
   let deliveryFee = calculateDeliveryFee(distanceKm);
 
   // Enforce max delivery radius
@@ -231,7 +274,9 @@ async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPric
   const offerResult = applyOffers(serverTotal, deliveryFee, validOffers);
   const discountAmount = offerResult.discountAmount;
   deliveryFee = offerResult.finalDeliveryFee;
-  const finalTotal = offerResult.finalTotal;
+  // VC-3.5: normalise the payable total to integer paise once, so the stored
+  // amount (rupees) and every downstream paise derivation share one rounding.
+  const finalTotal = fromPaise(toPaise(offerResult.finalTotal));
 
   return {
     ok: true,
@@ -328,13 +373,34 @@ export async function createOrder(input: OrderInput) {
 
     const licenseStatus = await getLicenseState()
       .then((state) => (state === 'locked' ? 'locked' : 'ok'))
-      .catch(() => (process.env.LICENSE_FAIL_MODE === 'closed' ? 'closed' : 'ok'));
+      .catch(() =>
+        process.env.LICENSE_FAIL_MODE === 'closed' || process.env.NODE_ENV === 'production' ? 'closed' : 'ok'
+      );
     if (licenseStatus !== 'ok') {
       return {
         success: false as const,
         error: 'Online ordering is temporarily unavailable. Please call the restaurant to place your order.',
       };
     }
+    if (input.payment_method === 'cod' && process.env.NEXT_PUBLIC_ENABLE_COD !== 'true') {
+      return {
+        success: false,
+        error: 'Cash on delivery unavailable. Please choose another payment method.',
+      };
+    }
+    // VC-5.4: phone-only limiting lets one attacker flood orders by rotating
+    // burner numbers. Cap the source network too, before any DB/pricing work.
+    let clientIp = 'untrusted';
+    try {
+      clientIp = getClientIp(await headers());
+    } catch {
+      // No request scope (e.g. internal call) — fall back to the shared bucket.
+    }
+    const ipLimit = rateLimit(`create_order_ip_${clientIp}`, 10);
+    if (!ipLimit.allowed) {
+      return { success: false, error: 'Too many order attempts from this network. Please try again in 1 minute.' };
+    }
+
     const limitResult = rateLimit(`create_order_${input.customer_phone}`, 10);
     if (!limitResult.allowed) {
       return { success: false, error: 'Too many order attempts. Please try again in 1 minute.' };
@@ -343,6 +409,12 @@ export async function createOrder(input: OrderInput) {
     const pricing = await computeOrderPricing(input);
     if (!pricing.ok) {
       return { success: false, error: pricing.error };
+    }
+
+    // Money invariant: no order may be confirmed with a non-collectable total
+    // (100% discount + free delivery, or zero-priced items).
+    if (!(pricing.serverTotal > 0)) {
+      return { success: false, error: 'Order total must be greater than zero' };
     }
 
     // Sanitize user-supplied strings
@@ -420,21 +492,30 @@ export async function createOrder(input: OrderInput) {
       }
     }
 
-    // Set customer_session cookie so tracking pages can authenticate the customer.
-    // Read any existing session first and append this order id — overwriting would
-    // drop authorization for orders already placed in this browser this week.
     const cookieStore = await cookies();
+    // VC-2.5: a customer_session is an order capability, not proof of phone
+    // ownership. Only a session that was already proven for this exact phone
+    // may carry the phone forward; everything else stays a guest session
+    // (phone: '') scoped to the order ids this browser placed.
     const existing = await verifyCustomerSession();
-    const existingOrderIds = existing.success && existing.session?.phone === input.customer_phone
-      ? (existing.session.orderIds ?? [])
+    const existingSession = existing.success ? existing.session : undefined;
+    const sameVerifiedCustomer =
+      existingSession?.phoneVerified === true &&
+      existingSession.phone === input.customer_phone;
+    const existingOrderIds = existingSession &&
+      (sameVerifiedCustomer || existingSession.phone === '')
+      ? (existingSession.orderIds ?? [])
       : [];
     const orderIds = [...new Set([...existingOrderIds, orderId as string])].slice(-50);
 
-
-    const token = await signCustomerSession(input.customer_phone, orderIds);
+    const token = await signCustomerSession(
+      sameVerifiedCustomer ? input.customer_phone : '',
+      orderIds,
+      sameVerifiedCustomer
+    );
     cookieStore.set('customer_session', token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: true,
       sameSite: 'lax',
       maxAge: 60 * 60 * 24 * 7, // 7 days
       path: '/',
@@ -482,9 +563,11 @@ export async function generateRazorpayOrder(orderId: string) {
       return { success: false, error: 'Order already paid' };
     }
 
-    const ownsOrder =
-      customerSession.session.orderIds?.includes(orderId) === true &&
-      customerSession.session.phone === order.customer_phone;
+    const ownsOrder = customerSessionAllowsOrder(
+      customerSession.session,
+      orderId,
+      order.customer_phone
+    );
     if (!ownsOrder) {
       return { success: false, error: 'Unauthorized' };
     }
@@ -538,7 +621,7 @@ export async function generateRazorpayOrder(orderId: string) {
     }
 
     // Amount in paise (Context7: amount is in smallest currency unit)
-    const amountInPaise = Math.round(Number(order.total_amount) * 100);
+    const amountInPaise = toPaise(order.total_amount);
     logger.log(`[generateRazorpayOrder] RP: Creating new RP order for ${amountInPaise} paise...`);
 
     const rzpOrder = await rzpClient.orders.create({
@@ -624,19 +707,48 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = response;
 
+    // This is a customer-facing mutation, not an anonymous public oracle.
+    // Require a customer session and throttle repeated probes so payment/order
+    // state cannot be enumerated across other customers' orders.
+    const customerSession = await verifyCustomerSession();
+    if (!customerSession.success || !customerSession.session) {
+      return { success: false, error: 'Unauthorized' };
+    }
+
+    const limit = rateLimit(
+      `verify_payment_${customerSession.session.phone || customerSession.session.orderIds[0] || 'guest'}`,
+      10
+    );
+    if (!limit.allowed) {
+      return { success: false, error: 'Too many payment verification attempts. Please try again later.' };
+    }
+
     logger.log(`[verifyPaymentSignature] Starting verification for payment_id: ${razorpay_payment_id}, order_id: ${razorpay_order_id}`);
 
     logger.log(`[verifyPaymentSignature] Looking up order in DB by razorpay_order_id: ${razorpay_order_id}`);
 
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, payment_status, order_status, cancelled_by, total_amount, restaurant_id')
+      .select('id, payment_status, order_status, cancelled_by, total_amount, restaurant_id, customer_phone')
       .eq('razorpay_order_id', razorpay_order_id)
       .single();
 
     if (fetchError || !order) {
       logger.error(`[verifyPaymentSignature] FAILURE: Order trace failed for RP order: ${razorpay_order_id}. Error: ${fetchError?.message || 'Not found'}`);
       return { success: false, error: 'Order trace failed' };
+    }
+
+    // Session must own this order: the order id was issued to this session by
+    // createOrder. A phone comparison is only meaningful when the session's
+    // phone was actually proven (VC-2.5).
+    const ownsOrder = customerSessionAllowsOrder(
+      customerSession.session,
+      order.id,
+      order.customer_phone
+    );
+    if (!ownsOrder) {
+      logger.warn(`[verifyPaymentSignature] Unauthorized attempt for order ${order.id} by ${customerSession.session.phone}`);
+      return { success: false, error: 'Unauthorized' };
     }
 
     logger.log(`[verifyPaymentSignature] Found order: ${order.id}, current payment_status: ${order.payment_status}`);
@@ -671,7 +783,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
       const capture = await verifyProviderCapture(
         rzpClient,
         razorpay_payment_id,
-        Math.round(Number(order.total_amount) * 100),
+        toPaise(order.total_amount),
       );
       if (!capture.ok) {
         logger.warn(`[verifyPaymentSignature] Provider capture check failed for order ${order.id}: ${capture.error}`);
@@ -815,7 +927,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
       return { success: false, error: 'Order not found' };
     }
 
-    if (order.customer_phone !== auth.session.phone || !(auth.session.orderIds ?? []).includes(orderId)) {
+    if (!customerSessionAllowsOrder(auth.session, orderId, order.customer_phone)) {
       return { success: false, error: 'Not authorized to cancel this order' };
     }
 
@@ -938,7 +1050,7 @@ export async function sendHelpMessage(orderId: string, message: string) {
       return { success: false, error: 'Order not found' };
     }
 
-    if (order.customer_phone !== auth.session.phone || !auth.session.orderIds.includes(orderId)) {
+    if (!customerSessionAllowsOrder(auth.session, orderId, order.customer_phone)) {
       return { success: false, error: 'Not authorized to send help for this order' };
     }
 
@@ -993,7 +1105,7 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
   try {
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status, payment_status')
+      .select('id, order_status, payment_status, payment_method, razorpay_payment_id')
       .eq('id', orderId)
       .single();
 
@@ -1005,6 +1117,22 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
     if (order.order_status !== 'cancelled') {
       logger.warn(`[updateRefundStatus] FAILURE: Order ${orderId} is not cancelled (status: ${order.order_status})`);
       return { success: false, error: 'Only cancelled orders can have their refund status managed.' };
+    }
+
+    if (status === 'refunded') {
+      const allowedPaidStates = ['paid', 'requires_refund', 'refund_processing'];
+      const hasOnlinePayment = order.payment_method === 'online' || !!order.razorpay_payment_id;
+
+      if (hasOnlinePayment && allowedPaidStates.includes(order.payment_status ?? '')) {
+        // Must delegate to initiateRefund to ensure Razorpay provider refund is executed and verified
+        const refundRes = await initiateRefund(orderId);
+        if (!refundRes.success) {
+          logger.error(`[updateRefundStatus] FAILURE: Provider refund failed for order ${orderId}:`, refundRes.error);
+          return { success: false, error: refundRes.error || 'Failed to process refund with payment provider' };
+        }
+      } else if (order.payment_method !== 'cod' && allowedPaidStates.includes(order.payment_status ?? '') && !order.razorpay_payment_id) {
+        return { success: false, error: 'Cannot mark refunded: missing payment provider transaction id' };
+      }
     }
 
     let paymentStatusPatch: { payment_status?: string } = {};
@@ -1051,5 +1179,6 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
     return { success: false, error: 'Internal Server Error' };
   }
 }
+
 
 

@@ -14,8 +14,8 @@ interface BroadcastOrder {
   rider_id: string | null;
   distance_km: number | null;
   rider_earning: number | null;
-  customer_name: string;
-  delivery_address: string;
+  customer_name?: string;
+  delivery_address?: string;
   [key: string]: unknown;
 }
 
@@ -219,7 +219,9 @@ export default function OrderBroadcast({
             </div>
 
             <h2 className="font-heading text-2xl font-bold text-white mb-2">New Delivery!</h2>
-            <p className="text-white text-base font-bold mb-1">{broadcastOrder.customer_name}</p>
+            {broadcastOrder.customer_name ? (
+              <p className="text-white text-base font-bold mb-1">{broadcastOrder.customer_name}</p>
+            ) : null}
             <p className="text-[#9C9C9C] text-xs font-medium tracking-wide mb-2">
               Distance: {broadcastOrder.distance_km ?? '?'} km
             </p>

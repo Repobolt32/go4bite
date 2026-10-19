@@ -109,11 +109,12 @@ export async function login(password: string) {
       .setExpirationTime('24h')
       .sign(config.jwtSecret);
 
-    // Set HTTP-only cookie
-    (await cookies()).set('admin_session', token, {
+    // Set HTTP-only cookie with __Host- prefix, Secure, HttpOnly, SameSite: strict, Path: /
+    const cookieStore = await cookies();
+    cookieStore.set('__Host-admin_session', token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      secure: true,
+      sameSite: 'strict',
       maxAge: 60 * 60 * 24, // 24 hours
       path: '/',
     });
@@ -126,7 +127,9 @@ export async function login(password: string) {
 }
 
 export async function logout() {
-  (await cookies()).delete('admin_session');
+  const cookieStore = await cookies();
+  cookieStore.delete('__Host-admin_session');
+  cookieStore.delete('admin_session');
   return { success: true };
 }
 

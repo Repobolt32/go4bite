@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { classifyPaymentDivergence, type ProviderPayment } from '@/lib/paymentVerify';
 import { logger } from '@/lib/logger';
-import { isCronAuthorized } from '@/lib/cronAuth';
+import { checkCronAuth } from '@/lib/cronAuth';
+import { toPaise } from '@/lib/billMath';
 
 type RazorpayClient = Awaited<ReturnType<typeof import('@/lib/razorpay')['getRazorpayClient']>>;
 
@@ -23,8 +24,10 @@ async function loadTenantClient(tenantId: string | null): Promise<RazorpayClient
  * paid-but-not-captured → requires_refund for review; untraceable → reported.
  */
 export async function GET(req: NextRequest) {
-  if (!isCronAuthorized(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = checkCronAuth(req);
+  if (!auth.ok) {
+    if (auth.status === 503) logger.error(`[cron/reconcile-payments] ${auth.error}`);
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
   if (!process.env.RAZORPAY_KEY_ID) {
@@ -84,7 +87,7 @@ export async function GET(req: NextRequest) {
           logger.error(`[cron/reconcile-payments] provider fetch failed for ${o.id}:`, err);
         }
       }
-      const expectedPaise = Math.round(Number(o.total_amount) * 100);
+      const expectedPaise = toPaise(o.total_amount);
       const verdict = classifyPaymentDivergence(o, provider, expectedPaise);
 
       if (verdict === 'consistent') {

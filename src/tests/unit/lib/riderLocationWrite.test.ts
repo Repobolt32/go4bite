@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+﻿import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { encodePolyline } from '@/lib/polyline';
 import { haversineKm, ROAD_FACTOR_KM } from '@/lib/batch';
 
@@ -23,6 +23,21 @@ function ordersQuery(result: QueryResult): Record<string, unknown> {
   return builder;
 }
 
+function riderQuery(result: QueryResult): Record<string, unknown> {
+  const builder: Record<string, unknown> = {};
+  builder.select = vi.fn(() => builder);
+  builder.eq = vi.fn(() => builder);
+  builder.maybeSingle = vi.fn(async () => result);
+  return builder;
+}
+
+/** Existing cases start with no trusted previous ping (VC-5.3 first-ping path). */
+function routeTables(ordersBuilder: Record<string, unknown>, rider: QueryResult = { data: null, error: null }) {
+  hoisted.from.mockImplementation((table: string) =>
+    table === 'riders' ? riderQuery(rider) : ordersBuilder,
+  );
+}
+
 const ROUTE = encodePolyline([
   { lat: 24.78, lng: 85.0 },
   { lat: 24.79, lng: 85.01 },
@@ -36,7 +51,7 @@ describe('recordRiderLocation', () => {
   });
 
   it('calls the RPC with no stamps when the rider has no active order', async () => {
-    hoisted.from.mockReturnValue(ordersQuery({ data: [], error: null }));
+    routeTables(ordersQuery({ data: [], error: null }));
 
     const result = await recordRiderLocation('rider-1', 24.79, 85.01);
 
@@ -50,7 +65,7 @@ describe('recordRiderLocation', () => {
   });
 
   it('computes an eta stamp for an active order with a stored route', async () => {
-    hoisted.from.mockReturnValue(
+    routeTables(
       ordersQuery({
         data: [{ id: 'order-1', route_polyline: ROUTE, duration_seconds: 600, distance_km: 2.2 }],
         error: null,
@@ -69,7 +84,7 @@ describe('recordRiderLocation', () => {
   });
 
   it('skips orders that have no stored route and no destination coordinates', async () => {
-    hoisted.from.mockReturnValue(
+    routeTables(
       ordersQuery({
         data: [{ id: 'order-1', route_polyline: null, duration_seconds: 600, distance_km: 2.2, lat: null, lng: null }],
         error: null,
@@ -85,7 +100,7 @@ describe('recordRiderLocation', () => {
   });
 
   it('falls back to a straight-line ETA when the order has no stored route', async () => {
-    hoisted.from.mockReturnValue(
+    routeTables(
       ordersQuery({
         data: [{ id: 'order-1', route_polyline: null, duration_seconds: 600, distance_km: 2.2, lat: 24.8, lng: 85.02 }],
         error: null,
@@ -108,7 +123,7 @@ describe('recordRiderLocation', () => {
   });
 
   it('uses the assumed two-wheeler speed for the fallback when the order has no trip metrics', async () => {
-    hoisted.from.mockReturnValue(
+    routeTables(
       ordersQuery({
         data: [{ id: 'order-1', route_polyline: null, duration_seconds: null, distance_km: null, lat: 24.8, lng: 85.02 }],
         error: null,
@@ -129,7 +144,7 @@ describe('recordRiderLocation', () => {
   });
 
   it('returns an error when the active-order read fails', async () => {
-    hoisted.from.mockReturnValue(ordersQuery({ data: null, error: { message: 'read boom' } }));
+    routeTables(ordersQuery({ data: null, error: { message: 'read boom' } }));
 
     const result = await recordRiderLocation('rider-1', 24.79, 85.01);
 
@@ -138,7 +153,7 @@ describe('recordRiderLocation', () => {
   });
 
   it('returns an error when the RPC fails', async () => {
-    hoisted.from.mockReturnValue(ordersQuery({ data: [], error: null }));
+    routeTables(ordersQuery({ data: [], error: null }));
     hoisted.rpc.mockResolvedValueOnce({ error: { message: 'rpc boom' } });
 
     const result = await recordRiderLocation('rider-1', 24.79, 85.01);
@@ -146,3 +161,4 @@ describe('recordRiderLocation', () => {
     expect(result).toEqual({ success: false, error: 'rpc boom' });
   });
 });
+

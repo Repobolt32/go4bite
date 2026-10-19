@@ -5,6 +5,8 @@ import { rateLimit } from "@/lib/rateLimit";
 import { getClientIp } from "@/lib/clientIp";
 import { logger } from "@/lib/logger";
 import { getDeploymentTenantId, resolveRazorpayCredentials } from "@/lib/razorpayCredentials";
+import { claimWebhookEvent } from "@/lib/webhookEventLedger";
+import { toPaise } from "@/lib/billMath";
 
 export async function POST(req: NextRequest) {
   try {
@@ -52,6 +54,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Malformed JSON" }, { status: 400 });
     }
     logger.log(`[Webhook] Received event: ${event.event}`);
+
+    // Replay/flood guard: Razorpay sends a stable x-razorpay-event-id per
+    // delivery. Claim it atomically before touching money/orders. A duplicate
+    // is acked without reapplying; an unavailable ledger fails closed so the
+    // provider retries rather than silently double-applying.
+    const eventId = req.headers.get("x-razorpay-event-id");
+    if (!eventId) {
+      logger.warn(`[Webhook] Missing x-razorpay-event-id for ${event.event} — rejecting replayable event`);
+      return NextResponse.json({ error: "Missing x-razorpay-event-id header" }, { status: 400 });
+    }
+    const claim = await claimWebhookEvent(eventId, event.event);
+    if (claim === "duplicate") {
+      logger.log(`[Webhook] Duplicate event ${eventId} (${event.event}) — acknowledged without reprocessing.`);
+      return NextResponse.json({ received: true, duplicate: true });
+    }
+    if (claim === "unavailable") {
+      return NextResponse.json({ error: "Webhook ledger unavailable" }, { status: 500 });
+    }
 
     // 2. Route to the correct event handler
     switch (event.event) {
@@ -154,7 +174,7 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
     const capture = await verifyProviderCapture(
       rzpClient,
       razorpay_payment_id,
-      Math.round(Number((order as { total_amount: number }).total_amount) * 100),
+      toPaise((order as { total_amount: number }).total_amount),
     );
     if (!capture.ok) {
       logger.error(`[Webhook] payment.captured: provider check failed for order ${order.id}: ${capture.error}`);

@@ -53,7 +53,13 @@ async function dbServerNow(): Promise<string> {
 
 export async function getOrdersByPhone(phone: string): Promise<OrderSummary[]> {
   const auth = await verifyCustomerSession();
-  if (!auth.success || !auth.session || auth.session.phone !== phone) {
+  // VC-2.5: the signed orderIds are the capability. A session whose phone was
+  // proven is still pinned to that phone; guest sessions (phone: '') may list
+  // the orders they placed, and the DB query below also pins customer_phone.
+  if (!auth.success || !auth.session) {
+    return [];
+  }
+  if (auth.session.phoneVerified && auth.session.phone !== phone) {
     return [];
   }
 

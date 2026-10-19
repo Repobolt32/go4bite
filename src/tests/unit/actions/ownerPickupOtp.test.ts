@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/lib/auth', () => ({ verifyAdminSession: vi.fn(async () => ({ success: true })) }));
@@ -39,12 +40,28 @@ describe('getOrderPickupOtp', () => {
 
   it('returns the code and attempt count when present', async () => {
     single.mockResolvedValue({
-      data: { otp_code: '123456', expires_at: '2026-10-18T10:05:00.000Z', attempts: 1, locked_until: null },
+      data: { otp_code: '123456', otp_code_enc: null, expires_at: '2026-10-18T10:05:00.000Z', attempts: 1, locked_until: null },
       error: null,
     });
     const res = await getOrderPickupOtp(ORDER);
     expect(res.success).toBe(true);
     expect(res.data?.otp).toBe('123456');
     expect(res.data?.attempts).toBe(1);
+  });
+
+  it('decrypts the sealed copy while the stored hash stays unreadable (VC-2.4a)', async () => {
+    const { encryptPickupOtp, hashPickupOtp } = await import('@/lib/pickupOtp');
+    single.mockResolvedValue({
+      data: {
+        otp_code: hashPickupOtp('654321', ORDER),
+        otp_code_enc: encryptPickupOtp('654321'),
+        expires_at: '2026-10-18T10:05:00.000Z',
+        attempts: 0,
+        locked_until: null,
+      },
+      error: null,
+    });
+    const res = await getOrderPickupOtp(ORDER);
+    expect(res.data?.otp).toBe('654321');
   });
 });

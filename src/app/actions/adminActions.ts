@@ -10,6 +10,7 @@ import { initiateRefund } from '@/app/actions/ownerActions';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { resolveCancelStage, computeCancellationRefund, type CancelStage } from '@/lib/cancellation';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
+import { detectImageType, extensionForImageType } from '@/lib/imageSignature';
 
 const ALLOWED_ORDER_STATUSES = ['created', 'confirmed', 'preparing', 'ready', 'awaiting_pickup_otp', 'out_for_delivery', 'delivered', 'cancelled'];
 const ALLOWED_PAYMENT_STATUSES = ['pending', 'paid', 'requires_refund', 'refund_processing', 'refunded'];
@@ -834,17 +835,31 @@ export async function uploadDishImage(formData: FormData) {
     }
 
     const fileNameVal = file.name || 'dish.jpg';
-    const fileExt = fileNameVal.split('.').pop() || 'jpg';
-    const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`;
-    const filePath = `dishes/${fileName}`;
+    const fileExt = (fileNameVal.split('.').pop() || '').toLowerCase();
+    const allowedExtensions = ['jpg', 'jpeg', 'png', 'webp', 'avif'];
+    if (!allowedExtensions.includes(fileExt)) {
+      return { success: false, error: 'Invalid file extension. Please upload a JPG, PNG, WebP or AVIF image.' };
+    }
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
+    // VC-6.4: trust the bytes, not the client's MIME type or filename. This
+    // rejects PDFs, SVG/HTML polyglots and other non-raster payloads before
+    // they can be stored and served from the public bucket.
+    const detectedType = detectImageType(buffer);
+    if (!detectedType) {
+      return { success: false, error: 'Invalid image content. Please upload a real JPG, PNG, WebP or AVIF image.' };
+    }
+    const detectedExt = extensionForImageType(detectedType);
+
+    const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${detectedExt}`;
+    const filePath = `dishes/${fileName}`;
+
     const { error: uploadError } = await supabaseAdmin.storage
       .from('dish-images')
       .upload(filePath, buffer, {
-        contentType: file.type,
+        contentType: detectedType,
         cacheControl: '3600',
         upsert: false
       });

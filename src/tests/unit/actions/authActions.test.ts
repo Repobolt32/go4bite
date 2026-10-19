@@ -113,11 +113,12 @@ describe('authActions', () => {
     mockHeadersGet.mockReturnValue('127.0.0.1');
     await login(ACTUAL_PASSWORD);
     expect(mockSet).toHaveBeenCalledWith(
-      'admin_session',
+      '__Host-admin_session',
       expect.any(String),
       expect.objectContaining({
         httpOnly: true,
-        sameSite: 'lax',
+        secure: true,
+        sameSite: 'strict',
         maxAge: 60 * 60 * 24,
         path: '/',
       })

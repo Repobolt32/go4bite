@@ -7,7 +7,14 @@ import type { Json } from '@/types/database.types';
 export interface RiderLocationWriteResult {
   success: boolean;
   error?: string;
+  /** True when the ping was refused without writing anything (VC-5.3). */
+  rejected?: boolean;
 }
+
+/** Fastest plausible two-wheeler speed; anything above is a spoofed jump. */
+const MAX_RIDER_SPEED_KMH = 120;
+/** Ignore distance below this when clocks show no elapsed time (GPS jitter). */
+const ZERO_ELAPSED_TOLERANCE_KM = 0.05;
 
 interface ActiveTripRow {
   id: string;
@@ -32,6 +39,43 @@ export async function recordRiderLocation(
   lng: number,
 ): Promise<RiderLocationWriteResult> {
   try {
+    const { data: rider, error: riderError } = await supabaseAdmin
+      .from('riders')
+      .select('current_location, location_updated_at')
+      .eq('id', riderId)
+      .maybeSingle();
+
+    if (riderError) {
+      logger.error('recordRiderLocation: failed to read trusted location:', riderError.message);
+      return { success: false, error: riderError.message };
+    }
+
+    const previous = rider?.current_location as { lat?: unknown; lng?: unknown } | null;
+    const prevLat = previous?.lat;
+    const prevLng = previous?.lng;
+    const prevStamp = rider?.location_updated_at;
+    if (typeof prevLat === 'number' && typeof prevLng === 'number' && Number.isFinite(prevLat) && Number.isFinite(prevLng)) {
+      const prevMs = typeof prevStamp === 'string' ? Date.parse(prevStamp) : NaN;
+      if (Number.isFinite(prevMs)) {
+        const elapsedHours = (Date.now() - prevMs) / 3_600_000;
+        const km = haversineKm({ lat: prevLat, lng: prevLng }, { lat, lng });
+        const impossible =
+          elapsedHours > 0
+            ? km / elapsedHours > MAX_RIDER_SPEED_KMH
+            : km > ZERO_ELAPSED_TOLERANCE_KM;
+        if (impossible) {
+          logger.warn(
+            `recordRiderLocation: rejected ping for rider ${riderId} — ${km.toFixed(2)} km in ${(elapsedHours * 3600).toFixed(0)} s`,
+          );
+          return {
+            success: false,
+            rejected: true,
+            error: 'Location update rejected: impossible travel speed',
+          };
+        }
+      }
+    }
+
     const { data: activeOrders, error: readError } = await supabaseAdmin
       .from('orders')
       .select('id, route_polyline, duration_seconds, distance_km, lat, lng')

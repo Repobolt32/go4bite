@@ -191,7 +191,7 @@ describe('BUG-045 — refund flag must be guarded by order_status = cancelled', 
   rzp.payments.fetch.mockResolvedValue({ id: 'pay_1', status: 'captured', amount: 45000, amount_refunded: 0 });
     db.queue.push(
       {
-        data: { id: ORDER_ID, payment_status: 'pending', order_status: 'cancelled', cancelled_by: 'auto', total_amount: 450 },
+        data: { id: ORDER_ID, payment_status: 'pending', order_status: 'cancelled', cancelled_by: 'auto', total_amount: 450, customer_phone: '9800000001' },
         error: null,
       },
       // Revive refused (already refunded/processed): 0 rows.

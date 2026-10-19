@@ -527,6 +527,7 @@ export type Database = {
           locked_until: string | null
           order_id: string
           otp_code: string
+          otp_code_enc: string | null
           updated_at: string
         }
         Insert: {
@@ -536,6 +537,7 @@ export type Database = {
           locked_until?: string | null
           order_id: string
           otp_code: string
+          otp_code_enc?: string | null
           updated_at?: string
         }
         Update: {
@@ -545,6 +547,7 @@ export type Database = {
           locked_until?: string | null
           order_id?: string
           otp_code?: string
+          otp_code_enc?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -672,6 +675,7 @@ export type Database = {
           rapido_booked_at: string | null
           auto_completed_at: string | null
           awaiting_pickup_otp_at: string | null
+          pickup_otp_verified_at: string | null
           cancellation_stage: number | null
           cancellation_refund_amount: number | null
         }
@@ -729,6 +733,7 @@ export type Database = {
           rapido_booked_at?: string | null
           auto_completed_at?: string | null
           awaiting_pickup_otp_at?: string | null
+          pickup_otp_verified_at?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
         }
@@ -786,6 +791,7 @@ export type Database = {
           rapido_booked_at?: string | null
           auto_completed_at?: string | null
           awaiting_pickup_otp_at?: string | null
+          pickup_otp_verified_at?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
         }
@@ -1306,6 +1312,13 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_webhook_event: {
+        Args: {
+          p_event_id: string
+          p_event_type: string
+        }
+        Returns: boolean
+      }
       auto_complete_stuck_orders: {
         Args: Record<PropertyKey, never>
         Returns: number

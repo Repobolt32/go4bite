@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { isCronAuthorized } from '@/lib/cronAuth';
+import { checkCronAuth } from '@/lib/cronAuth';
 
 /**
  * HUNT-015a: production caller for the stuck-refund sweep. The server action
@@ -8,8 +8,10 @@ import { isCronAuthorized } from '@/lib/cronAuth';
  * route invokes the session-free core instead.
  */
 export async function GET(req: NextRequest) {
-  if (!isCronAuthorized(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = checkCronAuth(req);
+  if (!auth.ok) {
+    if (auth.status === 503) logger.error(`[cron/recover-refunds] ${auth.error}`);
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   if (!process.env.RAZORPAY_KEY_ID) {
     // Env not set — fall back to owner-saved dashboard credentials.

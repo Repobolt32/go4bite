@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+﻿import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockJwtVerify = vi.hoisted(() => vi.fn());
 const mockSign = vi.hoisted(() => vi.fn().mockResolvedValue('mock-jwt-token'));
@@ -9,6 +9,8 @@ vi.mock('jose', () => ({
         constructor(public payload: Record<string, unknown>) { }
         setProtectedHeader() { return this; }
         setExpirationTime() { return this; }
+        setIssuer() { return this; }
+        setAudience() { return this; }
         sign = mockSign;
     },
 }));
@@ -20,7 +22,7 @@ vi.mock('next/headers', () => ({
 import { cookies } from 'next/headers';
 import { signCustomerSession, verifyCustomerSession } from '@/lib/auth';
 
-describe('Task 3 — Customer Session Order ID Binding', () => {
+describe('Task 3 â€” Customer Session Order ID Binding', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
@@ -36,7 +38,7 @@ describe('Task 3 — Customer Session Order ID Binding', () => {
 
     it('should verify customer session and extract orderIds array', async () => {
         mockJwtVerify.mockResolvedValue({
-            payload: { phone: '9876543210', orderIds: ['order-1', 'order-2'] },
+            payload: { phone: '9876543210', orderIds: ['order-1', 'order-2'], role: 'customer' },
         });
 
         vi.mocked(cookies).mockResolvedValue({
@@ -51,7 +53,7 @@ describe('Task 3 — Customer Session Order ID Binding', () => {
 
     it('should return empty orderIds array when payload.orderIds is not an array', async () => {
         mockJwtVerify.mockResolvedValue({
-            payload: { phone: '9876543210', orderIds: null },
+            payload: { phone: '9876543210', orderIds: null, role: 'customer' },
         });
 
         vi.mocked(cookies).mockResolvedValue({
@@ -63,3 +65,4 @@ describe('Task 3 — Customer Session Order ID Binding', () => {
         expect(result.session?.orderIds).toEqual([]);
     });
 });
+

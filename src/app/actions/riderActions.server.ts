@@ -11,17 +11,23 @@ import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderTok
 import { calculateRiderEarning, calculateNightlyBonus, calculateEarningBreakdown, calculateBonusProgress, calculateDeliveryFee } from '@/lib/pricing';
 import { getRestoCoordinates, isValidUUID, isValidLatLng } from '@/lib/validation';
 import { logger } from '@/lib/logger';
-import { estimateRoadRoute, estimateTripRoute, isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops } from '@/lib/batch';
+import { estimateRoadRoute, estimateTripRoute, isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops, haversineKm } from '@/lib/batch';
 import { isOrderStale } from '@/lib/orderStaleness';
 import { recordRiderLocation } from '@/lib/riderLocationWrite';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import {
   generateOtpCode, otpExpiresAt, isLockedOut, isOtpExpired, lockoutUntil,
-  otpMatches, PICKUP_OTP_MAX_ATTEMPTS,
+  otpMatches, isHashedPickupOtp, hashPickupOtp, pickupOtpMatches, encryptPickupOtp,
+  PICKUP_OTP_MAX_ATTEMPTS,
 } from '@/lib/pickupOtp';
 import type { OrderRecord } from '@/types/orders';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
+
+// VC-5.2: a delivery is only payable when the rider is physically at the
+// delivery address (self-reported GPS is corroborated by the velocity cap in
+// VC-5.3) and the pickup code was verified at handover.
+const DELIVERY_ARRIVAL_TOLERANCE_KM = 0.2;
 
 
 export async function verifyRiderExists(riderId: string, sessionToken?: string): Promise<{ success: boolean; error?: string }> {
@@ -611,9 +617,11 @@ export async function markArrivedAtRestaurant(sessionToken: string, orderId: str
       return { success: false, error: 'Order no longer eligible to arrive (state diverged)' };
     }
 
+    const otpCode = generateOtpCode();
     const { error: otpError } = await supabaseAdmin.from('order_pickup_otps').upsert({
       order_id: orderId,
-      otp_code: generateOtpCode(),
+      otp_code: hashPickupOtp(otpCode, orderId),
+      otp_code_enc: encryptPickupOtp(otpCode),
       attempts: 0,
       expires_at: otpExpiresAt(),
       locked_until: null,
@@ -646,6 +654,16 @@ export async function verifyPickupOtp(sessionToken: string, orderId: string, rid
   if (!session.session || session.session.id !== riderId) {
     return { success: false, error: 'Unauthorized: rider session does not match' };
   }
+
+  // VC-2.4b: per-order and per-rider guessing budgets, checked before any DB
+  // read so a flood cannot even reach the OTP row (alongside the per-row
+  // attempts/lockout budget below).
+  const orderLimit = rateLimit(`pickup_otp_order_${orderId}`, 10);
+  const riderLimit = rateLimit(`pickup_otp_rider_${riderId}`, 10);
+  if (!orderLimit.allowed || !riderLimit.allowed) {
+    return { success: false, error: 'Too many pickup code attempts. Try again shortly.', remainingAttempts: 0 };
+  }
+
   const riderCheck = await verifyRiderExists(riderId, sessionToken);
   if (!riderCheck.success) return riderCheck;
 
@@ -675,9 +693,11 @@ export async function verifyPickupOtp(sessionToken: string, orderId: string, rid
     }
 
     if (isOtpExpired(otp.expires_at, nowMs)) {
+      const refreshedCode = generateOtpCode();
       await supabaseAdmin.from('order_pickup_otps').upsert({
         order_id: orderId,
-        otp_code: generateOtpCode(),
+        otp_code: hashPickupOtp(refreshedCode, orderId),
+        otp_code_enc: encryptPickupOtp(refreshedCode),
         attempts: 0,
         expires_at: otpExpiresAt(nowMs),
         locked_until: null,
@@ -686,7 +706,11 @@ export async function verifyPickupOtp(sessionToken: string, orderId: string, rid
       return { success: false, error: 'Code expired and was refreshed. Ask the restaurant for the new code.' };
     }
 
-    if (!otpMatches(code, otp.otp_code)) {
+    const storedOtp = otp.otp_code as string;
+    const codeOk = isHashedPickupOtp(storedOtp)
+      ? pickupOtpMatches(code, storedOtp, orderId)
+      : otpMatches(code, storedOtp);
+    if (!codeOk) {
       const attempts = (otp.attempts ?? 0) + 1;
       const maxed = attempts >= PICKUP_OTP_MAX_ATTEMPTS;
       await supabaseAdmin.from('order_pickup_otps').update({
@@ -712,7 +736,7 @@ export async function verifyPickupOtp(sessionToken: string, orderId: string, rid
 
     const { data: started, error } = await supabaseAdmin
       .from('orders')
-      .update({ order_status: 'out_for_delivery', rider_started_at: new Date(nowMs).toISOString() })
+      .update({ order_status: 'out_for_delivery', rider_started_at: new Date(nowMs).toISOString(), pickup_otp_verified_at: new Date(nowMs).toISOString() })
       .eq('rider_id', riderId)
       .in('id', stopIds)
       .eq('order_status', 'awaiting_pickup_otp')
@@ -752,7 +776,7 @@ export async function markOrderAsDeliveredRider(sessionToken: string, orderId: s
 
   const { data: order } = await supabaseAdmin
     .from('orders')
-    .select('rider_id, order_status, rider_earning, batch_id, batch_index')
+    .select('rider_id, order_status, rider_earning, batch_id, batch_index, lat, lng, pickup_otp_verified_at')
     .eq('id', orderId)
     .single();
 
@@ -761,6 +785,43 @@ export async function markOrderAsDeliveredRider(sessionToken: string, orderId: s
   }
   if (order?.order_status !== 'out_for_delivery') {
     return { success: false, error: 'Order must be out for delivery' };
+  }
+
+  // VC-5.2: earnings require proof of delivery. Reaching out_for_delivery
+  // means the pickup code was verified — require that recorded proof so a
+  // forged status alone can't credit the rider.
+  if (!order.pickup_otp_verified_at) {
+    logger.warn('[markOrderAsDeliveredRider] refused: pickup code not verified', { orderId, riderId });
+    return { success: false, error: 'Delivery proof missing: pickup code was not verified' };
+  }
+
+  // VC-5.2: require the rider's last known position to be at the delivery
+  // address. Missing/implausible GPS is treated as no proof (fail closed).
+  const { data: rider } = await supabaseAdmin
+    .from('riders')
+    .select('current_location')
+    .eq('id', riderId)
+    .single();
+  const loc = rider?.current_location as { lat?: unknown; lng?: unknown } | null;
+  const riderLat = loc?.lat;
+  const riderLng = loc?.lng;
+  if (
+    typeof riderLat !== 'number' || typeof riderLng !== 'number' ||
+    !isValidLatLng(riderLat, riderLng) ||
+    typeof order.lat !== 'number' || typeof order.lng !== 'number'
+  ) {
+    logger.warn('[markOrderAsDeliveredRider] refused: rider location unavailable', { orderId, riderId });
+    return { success: false, error: 'Delivery proof missing: rider location unavailable' };
+  }
+  const distanceToDeliveryKm = haversineKm(
+    { lat: riderLat, lng: riderLng },
+    { lat: order.lat, lng: order.lng },
+  );
+  if (distanceToDeliveryKm > DELIVERY_ARRIVAL_TOLERANCE_KM) {
+    logger.warn('[markOrderAsDeliveredRider] refused: rider far from delivery address', {
+      orderId, riderId, distanceToDeliveryKm,
+    });
+    return { success: false, error: 'You are not at the delivery address' };
   }
 
   if (order && order.batch_id && order.batch_index === 2) {
@@ -1114,7 +1175,7 @@ export async function getOffersForRider(
 
     const { data: candidatesRaw, error: candErr } = await supabaseAdmin
       .from('orders')
-      .select('*')
+      .select('id, lat, lng, distance_km, duration_seconds, prep_deadline, order_status, created_at, rapido_booked_at')
       .is('rider_id', null)
       .is('rapido_booked_at', null)
       .in('order_status', ['preparing', 'ready'])
@@ -1124,6 +1185,22 @@ export async function getOffersForRider(
       logger.error('getOffersForRider candidate fetch failed:', candErr);
       return { success: false, error: candErr.message };
     }
+
+    const projectOfferForRider = (order: Record<string, unknown>) => {
+      const proj: Record<string, unknown> = {
+        id: order.id,
+        order_status: order.order_status,
+        rider_id: null,
+        lat: order.lat ?? null,
+        lng: order.lng ?? null,
+        created_at: order.created_at ?? '',
+        prep_deadline: order.prep_deadline ?? null,
+      };
+      if (order.distance_km !== undefined) proj.distance_km = order.distance_km;
+      if (order.duration_seconds !== undefined) proj.duration_seconds = order.duration_seconds;
+      if (order.pickup_area !== undefined) proj.pickup_area = order.pickup_area;
+      return proj;
+    };
 
     let candidates = ((candidatesRaw as unknown as OrderRecord[]) || []).filter(o => !isOrderStale(o as unknown as { prep_deadline?: string | null; created_at?: string | null }));
     candidates = candidates.filter(o => (o as unknown as { lat: number | null; lng: number | null }).lat != null && (o as unknown as { lat: number | null; lng: number | null }).lng != null);
@@ -1154,7 +1231,7 @@ export async function getOffersForRider(
     }
 
     if (active.length === 0) {
-      return { success: true, data: candidates };
+      return { success: true, data: candidates.map(c => projectOfferForRider(c as unknown as Record<string, unknown>)) as unknown as OrderRecord[] };
     }
 
     const orderA = active[0];
@@ -1207,7 +1284,7 @@ export async function getOffersForRider(
     const batchable = candidates.filter(
       (c) => verdicts.get(`${orderA.id}:${c.id}`)?.feasible === true
     );
-    return { success: true, data: batchable };
+    return { success: true, data: batchable.map(c => projectOfferForRider(c as unknown as Record<string, unknown>)) as unknown as OrderRecord[] };
   } catch (err) {
     logger.error('getOffersForRider unexpected error:', err);
     return { success: false, error: err instanceof Error ? err.message : 'Failed to fetch offers' };

@@ -36,10 +36,12 @@ describe('cron recover-refunds (HUNT-015a)', () => {
     expect(mocks.runRefundRecovery).not.toHaveBeenCalled();
   });
 
-  it('rejects when no secret is configured', async () => {
+  it('fails loudly with 503 (configuration error) when no secret is configured', async () => {
     delete process.env.CRON_SECRET;
     const res = await GET(req('anything'));
-    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(res.status).toBe(503);
+    expect(body.error).toContain('CRON_SECRET');
   });
 
   it('runs the sweep and returns counts when authorized', async () => {

@@ -2,6 +2,7 @@
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyCustomerSession, verifyAdminSession } from '@/lib/auth';
+import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/logger';
 import { isValidUUID } from '@/lib/validation';
@@ -57,16 +58,32 @@ export async function submitDishRatings(
 
     const { data: order, error: orderError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status, customer_phone, items')
+      .select('id, order_status, customer_phone, items, payment_status, refund_status')
       .eq('id', orderId)
       .single();
 
     if (orderError || !order) return { success: false, error: 'Order not found.' };
-    if (order.customer_phone !== auth.session.phone || !(auth.session.orderIds ?? []).includes(orderId)) {
+    if (!customerSessionAllowsOrder(auth.session, orderId, order.customer_phone)) {
       return { success: false, error: 'Not authorized to rate this order.' };
     }
     if (order.order_status !== 'delivered') {
       return { success: false, error: 'You can rate dishes only after delivery.' };
+    }
+
+    // VC-5.6: reputation must reflect money actually kept. A delivered order
+    // that was later refunded (or has a refund in flight) earns no score.
+    const refundState = (order.refund_status ?? 'none').toLowerCase();
+    const paymentState = (order.payment_status ?? '').toLowerCase();
+    if (
+      refundState === 'refunded' ||
+      refundState === 'pending' ||
+      paymentState === 'refunded' ||
+      paymentState === 'requires_refund'
+    ) {
+      return {
+        success: false,
+        error: 'You can rate dishes only for a completed, non-refunded order.',
+      };
     }
 
     const orderedItemIds = new Set(
@@ -120,7 +137,7 @@ export async function getOrderRatings(
 
     const { data: order } = await supabaseAdmin
       .from('orders').select('id, customer_phone').eq('id', orderId).single();
-    if (!order || order.customer_phone !== auth.session.phone || !(auth.session.orderIds ?? []).includes(orderId)) {
+    if (!order || !customerSessionAllowsOrder(auth.session, orderId, order.customer_phone)) {
       return { success: false, error: 'Unauthorized' };
     }
 
@@ -234,3 +251,4 @@ export async function getDishRatingBreakdown(): Promise<{
     return { success: false, error: 'Internal Server Error' };
   }
 }
+

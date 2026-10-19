@@ -83,8 +83,8 @@ export function validateOfferConfig(
   config: Record<string, unknown>
 ): { valid: boolean; error?: string } {
   if (type === 'discount_percent') {
-    if (typeof config.percent !== 'number' || config.percent <= 0 || config.percent > 100) {
-      return { valid: false, error: 'discount_percent requires percent between 1 and 100' };
+    if (typeof config.percent !== 'number' || config.percent <= 0 || config.percent >= 100) {
+      return { valid: false, error: 'discount_percent requires percent between 1 and 99' };
     }
     if (
       config.max_amount !== undefined &&
