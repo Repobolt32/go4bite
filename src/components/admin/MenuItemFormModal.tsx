@@ -15,6 +15,7 @@ export type MenuFormState = {
   category_id: string;
   image_url: string;
   is_available: boolean;
+  is_veg: boolean;
 };
 
 type ToastPush = (message: string, type?: 'success' | 'error') => void;
@@ -73,6 +74,7 @@ export default function MenuItemFormModal({
     category_id: '',
     image_url: '',
     is_available: true,
+    is_veg: true,
   });
   const [uploadLoading, setUploadLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -88,6 +90,7 @@ export default function MenuItemFormModal({
           category_id: initialItem.category_id || '',
           image_url: initialItem.image_url || '',
           is_available: initialItem.is_available,
+          is_veg: initialItem.is_veg ?? true,
         });
       } else if (mode === 'add') {
         setFormData({
@@ -97,6 +100,7 @@ export default function MenuItemFormModal({
           category_id: '',
           image_url: '',
           is_available: true,
+          is_veg: true,
         });
       }
     }
@@ -296,6 +300,31 @@ export default function MenuItemFormModal({
                     </button>
                   </div>
                 </div>
+
+                <fieldset className="border-0 p-0">
+                  <legend className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 px-1">
+                    Food Type
+                  </legend>
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, is_veg: true })}
+                      aria-pressed={formData.is_veg}
+                      className={`flex-1 rounded-2xl py-3 text-sm font-bold border ${formData.is_veg ? 'bg-green-50 border-green-500 text-green-700' : 'bg-slate-50 border-slate-200 text-slate-400'}`}
+                    >
+                      Veg
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, is_veg: false })}
+                      aria-pressed={!formData.is_veg}
+                      aria-label="Non-veg"
+                      className={`flex-1 rounded-2xl py-3 text-sm font-bold border ${!formData.is_veg ? 'bg-amber-50 border-amber-600 text-amber-800' : 'bg-slate-50 border-slate-200 text-slate-400'}`}
+                    >
+                      Non-Veg
+                    </button>
+                  </div>
+                </fieldset>
 
                 <div className="pt-4 flex gap-3">
                   <button
