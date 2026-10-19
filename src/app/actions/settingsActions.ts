@@ -36,6 +36,7 @@ export async function getAppSettings() {
 export async function updateAppSettings(updates: {
   max_delivery_radius?: number;
   delivery_enabled?: boolean;
+  rating_display_threshold?: number;
 }) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
@@ -43,6 +44,16 @@ export async function updateAppSettings(updates: {
   if (updates.max_delivery_radius !== undefined) {
     if (typeof updates.max_delivery_radius !== 'number' || isNaN(updates.max_delivery_radius) || updates.max_delivery_radius < 1 || updates.max_delivery_radius > 50) {
       return { success: false, error: 'Delivery radius must be between 1 and 50 km.' };
+    }
+  }
+
+  if (updates.rating_display_threshold !== undefined) {
+    if (
+      !Number.isInteger(updates.rating_display_threshold) ||
+      updates.rating_display_threshold < 1 ||
+      updates.rating_display_threshold > 50
+    ) {
+      return { success: false, error: 'Rating threshold must be a whole number between 1 and 50.' };
     }
   }
 

@@ -134,5 +134,11 @@ describe('settingsActions', () => {
       const updateData = mocks.mockUpdate.mock.calls[0][0];
       expect(updateData.updated_at).toBeDefined();
     });
+
+    it('rejects an out-of-range rating_display_threshold', async () => {
+      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
+      const res = await updateAppSettings({ rating_display_threshold: 0 });
+      expect(res.success).toBe(false);
+    });
   });
 });
