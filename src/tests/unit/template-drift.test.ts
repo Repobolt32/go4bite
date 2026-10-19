@@ -17,6 +17,8 @@ const ALLOWLIST_FILES = new Set([
   path.normalize('src/tests/unit/hooks/useBackgroundLocation.test.tsx'),
   path.normalize('src/components/OrderTracker.test.tsx'),
   path.normalize('src/tests/unit/migrations/ordersRestaurantId.test.ts'),
+  path.normalize('src/tests/unit/migrations/dishRatings.test.ts'),
+  path.normalize('src/tests/unit/migrations/ratingThreshold.test.ts'),
   path.normalize('src/tests/unit/actions/restaurantProfileActions.test.ts'),
 ]);
 
