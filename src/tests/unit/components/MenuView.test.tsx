@@ -36,4 +36,13 @@ describe('MenuView', () => {
     expect(screen.getByText('No dishes found in this category.')).toBeInTheDocument();
     expect(screen.queryByText(/most ordered/i)).not.toBeInTheDocument();
   });
+
+  it('renders a Veg only pill reflecting state and reports toggles', () => {
+    const onToggleVegOnly = vi.fn();
+    render(<MenuView {...base} vegOnly={false} onToggleVegOnly={onToggleVegOnly} onSelectCategory={() => {}} />);
+    const pill = screen.getByRole('button', { name: /veg only/i });
+    expect(pill).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(pill);
+    expect(onToggleVegOnly).toHaveBeenCalled();
+  });
 });

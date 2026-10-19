@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useMenu } from '@/hooks/useMenu';
 import { useCart } from '@/hooks/useCart';
 import { Category } from '@/types/menu';
@@ -16,6 +16,7 @@ import CartView from '@/components/CartView';
 import CustomerBottomNav, { type CustomerTab } from '@/components/CustomerBottomNav';
 import { getPublicLicenseState } from '@/app/actions/licenseActions';
 import { useDishRatings } from '@/hooks/useDishRatings';
+import { filterVegItems } from '@/lib/menuFilter';
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<CustomerTab>('home');
@@ -24,6 +25,8 @@ export default function Home() {
   const { menuItems, categories, loading, loaded, allItemIds } = useMenu(activeCategory);
   const { items, addToCart, removeFromCart, totalItems, totalPrice, reconcileCart } = useCart();
   const dishRatings = useDishRatings();
+  const [vegOnly, setVegOnly] = useState(false);
+  const visibleItems = useMemo(() => filterVegItems(menuItems, vegOnly), [menuItems, vegOnly]);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,7 +63,7 @@ export default function Home() {
             <Hero onExplore={() => setActiveTab('menu')} />
             <InstallPrompt />
             <HomeFeed
-              items={menuItems}
+              items={visibleItems}
               loading={loading}
               getQuantity={getQuantity}
               onAdd={addToCart}
@@ -76,12 +79,14 @@ export default function Home() {
               categories={categories}
               activeCategory={activeCategory}
               onSelectCategory={setActiveCategory}
-              items={menuItems}
+              items={visibleItems}
               loading={loading}
               getQuantity={getQuantity}
               onAdd={addToCart}
               onRemove={removeFromCart}
               ratings={dishRatings}
+              vegOnly={vegOnly}
+              onToggleVegOnly={() => setVegOnly((v) => !v)}
             />
           </div>
         )}
