@@ -126,6 +126,7 @@ export type Database = {
           delivery_enabled: boolean | null
           id: string
           max_delivery_radius: number | null
+          rating_display_threshold: number
           resto_lat: number | null
           resto_lng: number | null
           updated_at: string | null
@@ -134,6 +135,7 @@ export type Database = {
           delivery_enabled?: boolean | null
           id?: string
           max_delivery_radius?: number | null
+          rating_display_threshold?: number
           resto_lat?: number | null
           resto_lng?: number | null
           updated_at?: string | null
@@ -142,6 +144,7 @@ export type Database = {
           delivery_enabled?: boolean | null
           id?: string
           max_delivery_radius?: number | null
+          rating_display_threshold?: number
           resto_lat?: number | null
           resto_lng?: number | null
           updated_at?: string | null
