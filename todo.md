@@ -6,15 +6,33 @@
 
 ## 2026-10-18 plan batch — worktree / main split + merge plan
 
-### The plans
+### Plan locations (all under `docs/plans/`)
 
-| Plan file | Spec | Notes |
+SPECs (requirements; read-only reference):
+- `docs/plans/2026-10-18-menu-ratings-misc-SPEC.md` — Parts A/B/C/D
+- `docs/plans/2026-10-18-order-lifecycle-hardening-SPEC.md`
+
+Implementation plans:
+- **printer-wired** (SPEC Part D) — `docs/plans/2026-10-18-printer-wired-PLAN.md` ![✅](image.bmp)
+- **next-payout-date** (SPEC Part C) — `docs/plans/2026-10-18-next-payout-date-PLAN.md`
+- **dish-ratings** (SPEC Part A) — `docs/plans/2026-10-18-dish-ratings-PLAN.md`
+- **veg-flag** (SPEC Part B) — `docs/plans/2026-10-18-veg-flag-PLAN.md`
+- **order-lifecycle-hardening** — `docs/plans/2026-10-18-order-lifecycle-hardening-PLAN.md`
+
+Absolute paths (workspace root `E:\desktop\go4bite\go4bite-code\`):
+- `E:\desktop\go4bite\go4bite-code\docs\plans\2026-10-18-printer-wired-PLAN.md`
+- `E:\desktop\go4bite\go4bite-code\docs\plans\2026-10-18-next-payout-date-PLAN.md`
+- `E:\desktop\go4bite\go4bite-code\docs\plans\2026-10-18-dish-ratings-PLAN.md`
+- `E:\desktop\go4bite\go4bite-code\docs\plans\2026-10-18-veg-flag-PLAN.md`
+- `E:\desktop\go4bite\go4bite-code\docs\plans\2026-10-18-order-lifecycle-hardening-PLAN.md`
+
+| Plan | Spec | Notes |
 |---|---|---|
-| `docs/plans/2026-10-18-printer-wired-PLAN.md` | menu-ratings-misc SPEC Part D | isolated |
-| `docs/plans/2026-10-18-next-payout-date-PLAN.md` | menu-ratings-misc SPEC Part C | isolated |
-| `docs/plans/2026-10-18-dish-ratings-PLAN.md` | menu-ratings-misc SPEC Part A | coupled (menu UI + migrations) |
-| `docs/plans/2026-10-18-veg-flag-PLAN.md` | menu-ratings-misc SPEC Part B | coupled (menu UI + adminActions) |
-| `docs/plans/2026-10-18-order-lifecycle-hardening-PLAN.md` | order-lifecycle-hardening SPEC | coupled hub (adminActions + migrations) |
+| printer-wired | menu-ratings-misc SPEC Part D | isolated |
+| next-payout-date | menu-ratings-misc SPEC Part C | isolated |
+| dish-ratings | menu-ratings-misc SPEC Part A | coupled (menu UI + migrations) |
+| veg-flag | menu-ratings-misc SPEC Part B | coupled (menu UI + adminActions) |
+| order-lifecycle-hardening | order-lifecycle-hardening SPEC | coupled hub (adminActions + migrations) |
 
 `2026-10-18-billing-followups-PLAN.md` is already committed in HEAD on `feat/billing-followups` — OUT of this batch.
 
