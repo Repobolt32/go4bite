@@ -53,6 +53,7 @@ vi.mock('lucide-react', () => ({
   Bike: () => null,
   CreditCard: () => null,
   Settings: () => null,
+  Star: () => null,
 }));
 
 // Mock components

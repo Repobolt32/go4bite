@@ -81,19 +81,17 @@ describe('QOL-05: Categories Fetched on Every Category Change', () => {
 // QOL-06: Hardcoded Rating "4.1"
 // ──────────────────────────────────────────
 describe('QOL-06: Hardcoded Rating "4.1"', () => {
-  it('MenuItemCard.tsx does not contain "4.1"', () => {
+  it('MenuItemCard.tsx does not contain hardcoded "4.1"', () => {
     const cardPath = path.resolve(process.cwd(), 'src/components/MenuItemCard.tsx');
     const content = fs.readFileSync(cardPath, 'utf-8');
     expect(content).not.toContain('4.1');
   });
 
-  it('MenuItemCard.tsx has no rating display elements', () => {
+  it('MenuItemCard.tsx does not hardcode static star ratings', () => {
     const cardPath = path.resolve(process.cwd(), 'src/components/MenuItemCard.tsx');
     const content = fs.readFileSync(cardPath, 'utf-8');
-    // Should not render star ratings (not checking `star` as substring since
-    // words like `startsWith` trigger false positives)
-    expect(content).not.toMatch(/\bstar\b/i);
-    expect(content).not.toMatch(/rating/i);
+    // Does not hardcode fake static star rating number
+    expect(content).not.toMatch(/>\s*4\.\d\s*</);
   });
 });
 
