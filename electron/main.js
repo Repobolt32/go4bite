@@ -288,13 +288,13 @@ ipcMain.handle('print-receipt', async (_event, kind, dto) => {
   return printerService.printReceipt(kind, dto);
 });
 
-ipcMain.handle('test-print', (_event, ip) => printerService.testPrint(ip));
+ipcMain.handle('test-print', (_event, config) => printerService.testPrint(config));
 
 ipcMain.handle('get-print-config', () => printerService.loadPrintConfig());
 
-ipcMain.handle('set-print-config', (_event, ip) => {
+ipcMain.handle('set-print-config', (_event, config) => {
   try {
-    return { success: true, data: printerService.savePrintConfig(ip) };
+    return { success: true, data: printerService.savePrintConfig(config) };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }

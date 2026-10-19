@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, TrendingUp, CheckCircle, AlertCircle } from 'lucide-react';
+import { ChevronDown, TrendingUp, CheckCircle, AlertCircle, CalendarClock } from 'lucide-react';
 import { getRiderEarningHistory } from '@/app/actions/riderActions';
 import { getRiderWeekSettlementStatus } from '@/app/actions/settlementActions';
 import { getCurrentWeekRange } from '@/lib/weekRange';
+import { getPayoutWeekday, getNextPayoutDate, formatPayoutDate } from '@/lib/payout';
 import WeeklyChart from './WeeklyChart';
 
 interface DayEntry {
@@ -55,6 +56,8 @@ export default function EarningsView({
   const [loading, setLoading] = useState(true);
   const [settlement, setSettlement] = useState<{ settled_at: string; total_amount: number; notes: string | null } | null>(null);
 
+  const nextPayout = formatPayoutDate(getNextPayoutDate(getPayoutWeekday()));
+
   useEffect(() => {
     getRiderEarningHistory(riderId, sessionToken).then(async (result) => {
       setWeekly(result.weekly);
@@ -86,6 +89,17 @@ export default function EarningsView({
         <p className="text-xs text-[#9C9C9C] font-medium mt-1">
           Delivery: {formatCurrency(todayDeliveryFees)} + Pickup Pay: {formatCurrency(todayPickupPay)}
         </p>
+      </div>
+
+      {/* Next payout (display-only, Spec Part C) */}
+      <div className="bg-[#252525] border border-[#363636] rounded-2xl p-4 flex items-center justify-between">
+        <span className="flex items-center gap-2 text-xs font-medium text-[#9C9C9C]">
+          <CalendarClock size={16} className="text-[#3AB757]" />
+          Next payout
+        </span>
+        <span data-testid="next-payout-date" className="text-sm font-bold text-white">
+          {nextPayout}
+        </span>
       </div>
 
       {/* Weekly Chart */}

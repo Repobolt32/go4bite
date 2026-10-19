@@ -128,3 +128,14 @@ KOT renders order no/type/items at 48 cols; bill renders GST split correctly
 (INR 600 taxable -> CGST 14.29 + SGST 14.28) and grand total equals the stored
 `total_amount` (round-off line reconciles any delta). Unit suites green:
 `electronPrint`, `printing/client`, `printActions`, `PrinterSettingsPanel`.
+
+### Printer: wired (USB) mode — 2026-10-18
+- Wireless (TCP 9100) is unchanged; config files holding only `{ ip }` are
+  auto-migrated to `{ connectionType: "wireless", ip }`.
+- Wired mode prints through the Windows print spooler via `@thesusheer/electron-printer`
+  (`interface: "printer:<Name>"`). The printer must be installed in Windows first;
+  the name must match exactly.
+- Content is Epson-oriented ESC/POS. Non-Epson brands may need a different
+  `PrinterTypes` value in `electron/printer/printReceipt.js`.
+- Manual hardware check (cannot be automated): Test Print, a bill, and a KOT on
+  both a network and a USB printer.

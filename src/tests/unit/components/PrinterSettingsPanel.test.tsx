@@ -18,43 +18,52 @@ describe('PrinterSettingsPanel', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('loads saved IP, saves a new one, and runs test print', async () => {
+  it('loads a wireless config, saves, and test prints (config object)', async () => {
     const api = {
-      getPrintConfig: vi.fn().mockResolvedValue({ ip: '192.168.1.50' }),
-      setPrintConfig: vi.fn().mockResolvedValue({ success: true, data: { ip: '192.168.1.60' } }),
+      getPrintConfig: vi.fn().mockResolvedValue({ connectionType: 'wireless', ip: '192.168.1.50' }),
+      setPrintConfig: vi.fn().mockResolvedValue({ success: true, data: { connectionType: 'wireless', ip: '192.168.1.60' } }),
       testPrint: vi.fn().mockResolvedValue({ ok: true }),
     };
     // @ts-expect-error test injection
     window.electronAPI = api;
 
     render(<PrinterSettingsPanel />);
-    await waitFor(() =>
-      expect(screen.getByLabelText(/printer ip/i)).toHaveValue('192.168.1.50')
-    );
+    await waitFor(() => expect(screen.getByLabelText(/printer ip/i)).toHaveValue('192.168.1.50'));
 
     fireEvent.change(screen.getByLabelText(/printer ip/i), { target: { value: '192.168.1.60' } });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
-    await waitFor(() => expect(api.setPrintConfig).toHaveBeenCalledWith('192.168.1.60'));
+    await waitFor(() =>
+      expect(api.setPrintConfig).toHaveBeenCalledWith({ connectionType: 'wireless', ip: '192.168.1.60' })
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /test print/i }));
-    await waitFor(() => expect(api.testPrint).toHaveBeenCalledWith('192.168.1.60'));
+    await waitFor(() =>
+      expect(api.testPrint).toHaveBeenCalledWith({ connectionType: 'wireless', ip: '192.168.1.60' })
+    );
   });
 
-  it('tests the typed IP even before saving (no "not configured" trap)', async () => {
+  it('supports wired mode with a Windows printer name', async () => {
     const api = {
       getPrintConfig: vi.fn().mockResolvedValue(null),
-      setPrintConfig: vi.fn(),
+      setPrintConfig: vi.fn().mockResolvedValue({ success: true }),
       testPrint: vi.fn().mockResolvedValue({ ok: true }),
     };
     // @ts-expect-error test injection
     window.electronAPI = api;
 
     render(<PrinterSettingsPanel />);
-    const input = await screen.findByLabelText(/printer ip/i);
-    fireEvent.change(input, { target: { value: '192.168.1.77' } });
+    fireEvent.click(await screen.findByRole('button', { name: /wired/i }));
+    expect(screen.getByLabelText(/printer name/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/printer ip/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/printer name/i), { target: { value: 'EPSON TM-T82' } });
     fireEvent.click(screen.getByRole('button', { name: /test print/i }));
+    await waitFor(() =>
+      expect(api.testPrint).toHaveBeenCalledWith({ connectionType: 'wired', printerName: 'EPSON TM-T82' })
+    );
 
-    await waitFor(() => expect(api.testPrint).toHaveBeenCalledWith('192.168.1.77'));
-    expect(api.setPrintConfig).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() =>
+      expect(api.setPrintConfig).toHaveBeenCalledWith({ connectionType: 'wired', printerName: 'EPSON TM-T82' })
+    );
   });
 });
