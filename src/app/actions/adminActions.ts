@@ -418,6 +418,7 @@ export async function addMenuItem(item: {
   category_id?: string;
   image_url?: string;
   is_available: boolean;
+  is_veg?: boolean;
   tags?: unknown;
 }) {
   const auth = await verifyAdminSession();
@@ -448,6 +449,7 @@ export async function addMenuItem(item: {
       category_id: item.category_id || null,
       image_url: item.image_url || null,
       is_available: item.is_available !== false,
+      is_veg: item.is_veg !== false,
       tags: sanitizeTags(item.tags),
     })
     .select()
@@ -470,6 +472,7 @@ export async function updateMenuItem(id: string, updates: {
   category_id?: string;
   image_url?: string;
   is_available?: boolean;
+  is_veg?: boolean;
 }) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
@@ -485,6 +488,7 @@ export async function updateMenuItem(id: string, updates: {
     category_id?: string | null;
     image_url?: string | null;
     is_available?: boolean;
+    is_veg?: boolean;
     tags?: string[];
   } = {};
 
@@ -521,6 +525,10 @@ export async function updateMenuItem(id: string, updates: {
   if (raw.is_available !== undefined) {
     if (typeof raw.is_available !== 'boolean') return { success: false, error: 'Invalid availability value.' };
     updateData.is_available = raw.is_available;
+  }
+  if (raw.is_veg !== undefined) {
+    if (typeof raw.is_veg !== 'boolean') return { success: false, error: 'Invalid veg value.' };
+    updateData.is_veg = raw.is_veg;
   }
   if (raw.tags !== undefined) {
     updateData.tags = sanitizeTags(raw.tags);
