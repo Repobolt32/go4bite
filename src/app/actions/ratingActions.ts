@@ -8,6 +8,7 @@ import { isValidUUID } from '@/lib/validation';
 import { headers } from 'next/headers';
 import { getClientIp } from '@/lib/clientIp';
 import { rateLimit } from '@/lib/rateLimit';
+import { normalizeOrderItems } from '@/types/orders';
 import type {
   DishRatingInput,
   DishRatingsMap,
@@ -16,6 +17,12 @@ import type {
 } from '@/types/ratings';
 
 const DEFAULT_RATING_THRESHOLD = 3;
+const RATINGS_PAGE_SIZE = 1000;
+const MAX_RATING_PAGES = 100;
+
+function sanitizeComment(str: string): string {
+  return str.trim().replace(/</g, '＜').replace(/>/g, '＞').replace(/&/g, '＆');
+}
 
 export async function submitDishRatings(
   orderId: string,
@@ -23,6 +30,10 @@ export async function submitDishRatings(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order.' };
+    const ip = getClientIp(await headers());
+    if (!rateLimit(`dish_rating_submit_${ip}`, 20).allowed) {
+      return { success: false, error: 'Too many requests — slow down.' };
+    }
     if (!Array.isArray(ratings) || ratings.length === 0) {
       return { success: false, error: 'No ratings submitted.' };
     }
@@ -35,6 +46,9 @@ export async function submitDishRatings(
         return { success: false, error: 'Comment must be 500 characters or fewer.' };
       }
     }
+    if (new Set(ratings.map((r) => r.menuItemId)).size !== ratings.length) {
+      return { success: false, error: 'Each dish can be rated only once per submission.' };
+    }
 
     const auth = await verifyCustomerSession();
     if (!auth.success || !auth.session) {
@@ -43,7 +57,7 @@ export async function submitDishRatings(
 
     const { data: order, error: orderError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status, customer_phone')
+      .select('id, order_status, customer_phone, items')
       .eq('id', orderId)
       .single();
 
@@ -55,11 +69,22 @@ export async function submitDishRatings(
       return { success: false, error: 'You can rate dishes only after delivery.' };
     }
 
+    const orderedItemIds = new Set(
+      normalizeOrderItems(order.items)
+        .map((i) => i.id)
+        .filter((id): id is string => typeof id === 'string')
+    );
+    for (const r of ratings) {
+      if (!orderedItemIds.has(r.menuItemId)) {
+        return { success: false, error: 'You can only rate dishes from this order.' };
+      }
+    }
+
     const rows = ratings.map((r) => ({
       order_id: orderId,
       menu_item_id: r.menuItemId,
       rating: r.rating,
-      comment: r.comment && r.comment.trim() ? r.comment.trim() : null,
+      comment: r.comment && r.comment.trim() ? sanitizeComment(r.comment) : null,
     }));
 
     const { error } = await supabaseAdmin
@@ -72,6 +97,8 @@ export async function submitDishRatings(
     }
 
     revalidatePath(`/track/order/${orderId}`);
+    revalidatePath('/');
+    revalidatePath('/admin/ratings');
     return { success: true };
   } catch (err) {
     logger.error('[submitDishRatings] CRITICAL:', err);
@@ -84,6 +111,10 @@ export async function getOrderRatings(
 ): Promise<{ success: boolean; data?: DishRatingInput[]; error?: string }> {
   try {
     if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order.' };
+    const ip = getClientIp(await headers());
+    if (!rateLimit(`dish_rating_read_${ip}`, 60).allowed) {
+      return { success: false, error: 'Too many requests — slow down.' };
+    }
     const auth = await verifyCustomerSession();
     if (!auth.success || !auth.session) return { success: false, error: 'Unauthorized' };
 
@@ -120,11 +151,20 @@ export async function getDishRatingSummary(): Promise<{
       .from('app_settings').select('rating_display_threshold').eq('id', 'global').single();
     const threshold = Number(settings?.rating_display_threshold ?? DEFAULT_RATING_THRESHOLD);
 
-    const { data, error } = await supabaseAdmin.from('dish_ratings').select('menu_item_id, rating');
-    if (error) return { success: false, error: error.message };
+    const pageRows: { menu_item_id: string | null; rating: number }[] = [];
+    for (let page = 0; page < MAX_RATING_PAGES; page++) {
+      const offset = page * RATINGS_PAGE_SIZE;
+      const { data, error } = await supabaseAdmin
+        .from('dish_ratings').select('menu_item_id, rating')
+        .range(offset, offset + RATINGS_PAGE_SIZE - 1);
+      if (error) return { success: false, error: error.message };
+      const batch = data ?? [];
+      pageRows.push(...batch);
+      if (batch.length < RATINGS_PAGE_SIZE) break;
+    }
 
     const agg = new Map<string, { sum: number; count: number }>();
-    for (const r of data ?? []) {
+    for (const r of pageRows) {
       if (!r.menu_item_id) continue;
       const cur = agg.get(r.menu_item_id) ?? { sum: 0, count: 0 };
       cur.sum += r.rating;
@@ -151,15 +191,23 @@ export async function getDishRatingBreakdown(): Promise<{
     const auth = await verifyAdminSession();
     if (!auth.success) return { success: false, error: auth.error };
 
-    const { data, error } = await supabaseAdmin
-      .from('dish_ratings').select('menu_item_id, rating, comment, created_at');
-    if (error) return { success: false, error: error.message };
+    const pageRows: { menu_item_id: string | null; rating: number; comment: string | null; created_at: string }[] = [];
+    for (let page = 0; page < MAX_RATING_PAGES; page++) {
+      const offset = page * RATINGS_PAGE_SIZE;
+      const { data, error } = await supabaseAdmin
+        .from('dish_ratings').select('menu_item_id, rating, comment, created_at')
+        .range(offset, offset + RATINGS_PAGE_SIZE - 1);
+      if (error) return { success: false, error: error.message };
+      const batch = data ?? [];
+      pageRows.push(...batch);
+      if (batch.length < RATINGS_PAGE_SIZE) break;
+    }
 
     const { data: items } = await supabaseAdmin.from('menu_items').select('id, name');
     const nameMap = new Map((items ?? []).map((i) => [i.id, i.name]));
 
     const groups = new Map<string, { sum: number; count: number; recent: DishRatingRecent[] }>();
-    for (const r of data ?? []) {
+    for (const r of pageRows) {
       const key = r.menu_item_id ?? '';
       const g = groups.get(key) ?? { sum: 0, count: 0, recent: [] };
       g.sum += r.rating;

@@ -144,5 +144,19 @@ describe('MenuManagementClient - Modal Action Buttons Visibility', () => {
     });
     expect(screen.getByTestId('admin-veg-mark')).toHaveAttribute('data-veg', 'false');
   });
+
+  it('renders the FSSAI inner shape inside the veg mark', async () => {
+    await act(async () => {
+      render(
+        <MenuManagementClient
+          initialItems={[
+            { id: '1', name: 'Paneer Tikka', price: 250, category: 'Starters', category_id: 'c1', tags: [], is_available: true, is_veg: true },
+          ]}
+          categories={[{ id: 'c1', name: 'Starters', display_order: 1, is_active: true }]}
+        />
+      );
+    });
+    expect(screen.getByTestId('admin-veg-mark').children.length).toBeGreaterThan(0);
+  });
 });
 

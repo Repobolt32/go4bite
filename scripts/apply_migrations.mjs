@@ -81,6 +81,7 @@ async function main() {
   'supabase/migrations/20261018000200_lifecycle_order_returns.sql',
   'supabase/migrations/20261018000300_create_dish_ratings.sql',
   'supabase/migrations/20261018000400_add_rating_threshold.sql',
+  'supabase/migrations/20261019000000_harden_dish_ratings.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

@@ -506,9 +506,15 @@ export default function MenuManagementClient({
                           <span
                             data-testid="admin-veg-mark"
                             data-veg={item.is_veg === false ? 'false' : 'true'}
-                            className={`mr-2 inline-block h-3 w-3 rounded-sm border align-middle ${item.is_veg === false ? 'border-amber-800' : 'border-green-600'}`}
+                            className={`mr-2 inline-flex h-3 w-3 items-center justify-center rounded-sm border align-middle ${item.is_veg === false ? 'border-amber-800' : 'border-green-600'}`}
                             aria-label={item.is_veg === false ? 'Non-veg' : 'Veg'}
-                          />
+                          >
+                            {item.is_veg === false ? (
+                              <span className="h-0 w-0 border-l-[3px] border-r-[3px] border-b-[5px] border-l-transparent border-r-transparent border-b-amber-800" />
+                            ) : (
+                              <span className="h-1.5 w-1.5 rounded-full bg-green-600" />
+                            )}
+                          </span>
                           <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md ${item.is_available ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'
                             }`}>
                             {item.is_available ? 'In Stock' : 'Hidden'}

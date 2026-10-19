@@ -15,6 +15,8 @@ vi.mock('@/lib/auth', () => ({
   verifyAdminSession: auth.verifyAdminSession,
 }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/headers', () => ({ headers: vi.fn().mockResolvedValue({ get: () => null }) }));
+vi.mock('@/lib/rateLimit', () => ({ rateLimit: vi.fn(() => ({ allowed: true })) }));
 
 import { submitDishRatings } from '@/app/actions/ratingActions';
 
@@ -25,7 +27,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.upsert.mockResolvedValue({ error: null });
   auth.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '99999', orderIds: [ORDER_ID] } });
-  mocks.single.mockResolvedValue({ data: { id: ORDER_ID, order_status: 'delivered', customer_phone: '99999' }, error: null });
+  mocks.single.mockResolvedValue({
+    data: {
+      id: ORDER_ID,
+      order_status: 'delivered',
+      customer_phone: '99999',
+      items: [{ id: ITEM_ID, name: 'Ordered Dish', quantity: 1 }],
+    },
+    error: null,
+  });
 });
 
 it('resubmit for the same order+dish targets the same unique key (idempotent, no duplicate)', async () => {
