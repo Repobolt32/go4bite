@@ -51,8 +51,17 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove, rating }
 
         {/* Veg dot + name row */}
         <div className="flex items-start gap-2">
-          <div className={`mt-1.5 w-3 h-3 rounded-sm border-[1px] ${isVeg ? 'border-green-600' : 'border-red-600'} flex items-center justify-center shrink-0`}>
-            <div className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-green-600' : 'bg-red-600'}`} />
+          <div
+            data-testid="veg-mark"
+            data-veg={isVeg ? 'true' : 'false'}
+            className={`mt-1.5 w-3.5 h-3.5 rounded-sm border-[1.5px] ${isVeg ? 'border-green-600' : 'border-amber-800'} flex items-center justify-center shrink-0`}
+            aria-label={isVeg ? 'Vegetarian' : 'Non-vegetarian'}
+          >
+            {isVeg ? (
+              <div className="w-1.5 h-1.5 rounded-full bg-green-600" />
+            ) : (
+              <div className="w-0 h-0 border-l-[3.5px] border-r-[3.5px] border-b-[6px] border-l-transparent border-r-transparent border-b-amber-800" />
+            )}
           </div>
           <div className="flex flex-col min-w-0">
             <h3 className="font-display font-semibold text-[14px] leading-tight text-store-ink tracking-tight [text-wrap:balance]">

@@ -94,59 +94,27 @@ describe('MenuItemCard', () => {
     expect(img).not.toBeInTheDocument();
   });
 
-  it('T-036: renders red indicator for non-veg (is_veg: false)', () => {
-    const nonVegItem: MenuItem = {
-      ...mockItem,
-      name: 'Chicken Tikka',
-      is_veg: false,
-    };
+  it('T-036: renders a brown triangle mark for non-veg (is_veg: false)', () => {
     const { container } = render(
-      <MenuItemCard
-        item={nonVegItem}
-        quantity={0}
-        onAdd={() => {}}
-        onRemove={() => {}}
-      />
+      <MenuItemCard item={{ ...mockItem, name: 'Chicken Tikka', is_veg: false }} quantity={0} onAdd={() => {}} onRemove={() => {}} />
     );
-
-    const redIndicator = container.querySelector('.border-red-600');
-    const greenIndicator = container.querySelector('.border-green-600');
-    expect(redIndicator).toBeInTheDocument();
-    expect(greenIndicator).not.toBeInTheDocument();
+    const mark = container.querySelector('[data-testid="veg-mark"]');
+    expect(mark).toHaveAttribute('data-veg', 'false');
+    expect(container.querySelector('.border-amber-800')).toBeInTheDocument();
+    expect(container.querySelector('.border-green-600')).not.toBeInTheDocument();
   });
 
-  it('T-036: renders green indicator for veg (is_veg: true) and fallback for missing is_veg', () => {
-    const vegItem: MenuItem = {
-      ...mockItem,
-      name: 'Paneer Tikka',
-      is_veg: true,
-    };
-    const { container: vegContainer } = render(
-      <MenuItemCard
-        item={vegItem}
-        quantity={0}
-        onAdd={() => {}}
-        onRemove={() => {}}
-      />
+  it('T-036: renders a green circle mark for veg and for missing is_veg', () => {
+    const { container: veg } = render(
+      <MenuItemCard item={{ ...mockItem, name: 'Paneer Tikka', is_veg: true }} quantity={0} onAdd={() => {}} onRemove={() => {}} />
     );
-    expect(vegContainer.querySelector('.border-green-600')).toBeInTheDocument();
-    expect(vegContainer.querySelector('.border-red-600')).not.toBeInTheDocument();
+    expect(veg.querySelector('[data-testid="veg-mark"]')).toHaveAttribute('data-veg', 'true');
+    expect(veg.querySelector('.border-green-600')).toBeInTheDocument();
 
-    const legacyItem: MenuItem = {
-      ...mockItem,
-      name: 'Roti',
-      is_veg: undefined,
-    };
-    const { container: legacyContainer } = render(
-      <MenuItemCard
-        item={legacyItem}
-        quantity={0}
-        onAdd={() => {}}
-        onRemove={() => {}}
-      />
+    const { container: legacy } = render(
+      <MenuItemCard item={{ ...mockItem, name: 'Roti', is_veg: undefined }} quantity={0} onAdd={() => {}} onRemove={() => {}} />
     );
-    expect(legacyContainer.querySelector('.border-green-600')).toBeInTheDocument();
-    expect(legacyContainer.querySelector('.border-red-600')).not.toBeInTheDocument();
+    expect(legacy.querySelector('[data-testid="veg-mark"]')).toHaveAttribute('data-veg', 'true');
   });
 
   it('does not render fake chicken order-count hack for chicken items', () => {
