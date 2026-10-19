@@ -2,6 +2,7 @@
 
 import { MenuItem } from '@/types/menu';
 import MenuItemCard from '@/components/MenuItemCard';
+import type { DishRatingsMap } from '@/types/ratings';
 
 interface HomeFeedProps {
   items: MenuItem[];
@@ -10,9 +11,10 @@ interface HomeFeedProps {
   onAdd: (item: MenuItem) => void;
   onRemove: (id: string) => void;
   onViewMenu: () => void;
+  ratings?: DishRatingsMap;
 }
 
-export default function HomeFeed({ items, loading, getQuantity, onAdd, onRemove, onViewMenu }: HomeFeedProps) {
+export default function HomeFeed({ items, loading, getQuantity, onAdd, onRemove, onViewMenu, ratings }: HomeFeedProps) {
   const featured = items.filter(
     (item) => item.tags.includes('Most Ordered') || item.tags.includes('Recommended')
   );
@@ -46,6 +48,7 @@ export default function HomeFeed({ items, loading, getQuantity, onAdd, onRemove,
                   quantity={getQuantity(item.id)}
                   onAdd={() => onAdd(item)}
                   onRemove={() => onRemove(item.id)}
+                  rating={ratings?.[item.id]}
                 />
               ))}
             </div>

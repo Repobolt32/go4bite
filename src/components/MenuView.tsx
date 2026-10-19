@@ -3,6 +3,7 @@
 import { Category, MenuItem } from '@/types/menu';
 import CategoryTabs from '@/components/CategoryTabs';
 import MenuItemCard from '@/components/MenuItemCard';
+import type { DishRatingsMap } from '@/types/ratings';
 
 interface MenuViewProps {
   categories: string[];
@@ -13,6 +14,7 @@ interface MenuViewProps {
   getQuantity: (id: string) => number;
   onAdd: (item: MenuItem) => void;
   onRemove: (id: string) => void;
+  ratings?: DishRatingsMap;
 }
 
 export default function MenuView({
@@ -24,6 +26,7 @@ export default function MenuView({
   getQuantity,
   onAdd,
   onRemove,
+  ratings,
 }: MenuViewProps) {
   return (
     <section id="menu-section" aria-label="Menu" className="scroll-mt-6">
@@ -45,6 +48,7 @@ export default function MenuView({
                   quantity={getQuantity(item.id)}
                   onAdd={() => onAdd(item)}
                   onRemove={() => onRemove(item.id)}
+                  rating={ratings?.[item.id]}
                 />
               ))}
             </div>

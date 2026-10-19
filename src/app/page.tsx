@@ -15,6 +15,7 @@ import MenuView from '@/components/MenuView';
 import CartView from '@/components/CartView';
 import CustomerBottomNav, { type CustomerTab } from '@/components/CustomerBottomNav';
 import { getPublicLicenseState } from '@/app/actions/licenseActions';
+import { useDishRatings } from '@/hooks/useDishRatings';
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<CustomerTab>('home');
@@ -22,6 +23,7 @@ export default function Home() {
   const [locked, setLocked] = useState(false);
   const { menuItems, categories, loading, loaded, allItemIds } = useMenu(activeCategory);
   const { items, addToCart, removeFromCart, totalItems, totalPrice, reconcileCart } = useCart();
+  const dishRatings = useDishRatings();
 
   useEffect(() => {
     let cancelled = false;
@@ -64,6 +66,7 @@ export default function Home() {
               onAdd={addToCart}
               onRemove={removeFromCart}
               onViewMenu={() => setActiveTab('menu')}
+              ratings={dishRatings}
             />
           </>
         )}
@@ -78,6 +81,7 @@ export default function Home() {
               getQuantity={getQuantity}
               onAdd={addToCart}
               onRemove={removeFromCart}
+              ratings={dishRatings}
             />
           </div>
         )}

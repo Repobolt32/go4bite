@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { MenuItem } from '@/types/menu';
-import { Plus, Minus, ImageOff } from 'lucide-react';
+import { Plus, Minus, ImageOff, Star } from 'lucide-react';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
 import { canOptimizeImageSrc } from '@/lib/imageOptimization';
+import type { DishRatingSummary } from '@/types/ratings';
 
 const DEFAULT_FOOD_IMAGE = '/images/food-placeholder.svg';
 
@@ -14,9 +15,10 @@ interface MenuItemCardProps {
   quantity: number;
   onAdd: () => void;
   onRemove: () => void;
+  rating?: DishRatingSummary;
 }
 
-export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuItemCardProps) {
+export default function MenuItemCard({ item, quantity, onAdd, onRemove, rating }: MenuItemCardProps) {
   // Logic derivations based on feedback (UI only, no DB change)
   const isBestseller = item.tags.includes('Recommended') || item.tags.includes('Most Ordered');
 
@@ -74,6 +76,12 @@ export default function MenuItemCard({ item, quantity, onAdd, onRemove }: MenuIt
           <span className="font-display text-base sm:text-lg font-bold text-store-ink tracking-tight min-w-0">
             Rs {item.price}
           </span>
+          {rating && (
+            <span data-testid="dish-rating" className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600">
+              <Star size={12} className="fill-amber-500 text-amber-500" aria-hidden="true" />
+              {rating.average.toFixed(1)} ({rating.count})
+            </span>
+          )}
           {/* Fallback CTA when no thumb exists — keep action accessible */}
           {!item.image_url && (
             <div className="ml-auto min-w-0">

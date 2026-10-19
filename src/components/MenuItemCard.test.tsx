@@ -160,5 +160,17 @@ describe('MenuItemCard', () => {
     );
     expect(screen.queryByText(/120\+ orders this week/i)).not.toBeInTheDocument();
   });
+
+  it('shows the aggregate rating badge when a summary is provided', () => {
+    render(
+      <MenuItemCard item={mockItem} quantity={0} onAdd={() => {}} onRemove={() => {}} rating={{ average: 4.5, count: 12 }} />
+    );
+    expect(screen.getByTestId('dish-rating')).toHaveTextContent('4.5 (12)');
+  });
+
+  it('omits the rating badge when no summary is provided', () => {
+    render(<MenuItemCard item={mockItem} quantity={0} onAdd={() => {}} onRemove={() => {}} />);
+    expect(screen.queryByTestId('dish-rating')).not.toBeInTheDocument();
+  });
 });
 
