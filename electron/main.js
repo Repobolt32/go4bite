@@ -315,8 +315,11 @@ app.whenReady().then(async () => {
   createBellWindow();
   createTray();
 
-  // Test sequence: Automatically trigger the bell window with sound 5 seconds after launch to verify audio in dev mode
-  if (isDev) {
+  // Opt-in audio/UI check only. This fabricates a fake order with no id (so
+  // nothing can dismiss it) and rings the bell for a full 5 minutes. When it
+  // ran unconditionally in dev, owners saw the bell "randomly" ringing with no
+  // real order ~5s after launch. Set ELECTRON_BELL_TEST=1 to enable.
+  if (isDev && process.env.ELECTRON_BELL_TEST === '1') {
     setTimeout(() => {
       console.log('Dev Trigger: Simulating incoming order for audio/UI test...');
       const testOrder = {
