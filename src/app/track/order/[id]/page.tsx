@@ -11,6 +11,7 @@ import type { OrderRecord } from '@/types/orders';
 import { ReceiptText, ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { logger } from '@/lib/logger';
+import DishRatingPrompt from '@/components/DishRatingPrompt';
 
 export default function SingleOrderPage() {
   const params = useParams();
@@ -265,6 +266,15 @@ export default function SingleOrderPage() {
             <h4 className="text-sm font-black text-primary uppercase tracking-widest mb-2">Delivery To</h4>
             <p className="text-gray-900 font-bold leading-relaxed">{order.delivery_address}</p>
           </div>
+
+          {order.order_status === 'delivered' && (
+            <DishRatingPrompt
+              orderId={order.id}
+              items={order.items
+                .filter((i): i is typeof i & { id: string } => typeof i.id === 'string')
+                .map((i) => ({ id: i.id, name: i.name }))}
+            />
+          )}
         </div>
       </TrackerSheet>
     </div>
