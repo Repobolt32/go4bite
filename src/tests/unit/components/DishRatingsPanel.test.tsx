@@ -21,4 +21,14 @@ describe('DishRatingsPanel', () => {
     expect(screen.getByText(/4\.5/)).toBeInTheDocument();
     expect(screen.getByText(/Delicious/)).toBeInTheDocument();
   });
+
+  it('shows a fallback label for a deleted dish', () => {
+    render(
+      <DishRatingsPanel
+        threshold={3}
+        rows={[{ menuItemId: '', menuItemName: null, average: 4, count: 5, recent: [] }]}
+      />
+    );
+    expect(screen.getByText(/deleted dish/i)).toBeInTheDocument();
+  });
 });
