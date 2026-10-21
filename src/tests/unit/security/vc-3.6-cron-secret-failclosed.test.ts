@@ -15,12 +15,20 @@ vi.mock('@/lib/razorpayCredentials', () => ({
   isRazorpayConfigured: mocks.isRazorpayConfigured,
 }));
 
+const heartbeatMocks = vi.hoisted(() => ({ recordCronHeartbeat: vi.fn(async () => undefined) }));
+vi.mock('@/lib/cronHeartbeat', () => ({ recordCronHeartbeat: heartbeatMocks.recordCronHeartbeat }));
+
 import { GET as recoverRefunds } from '@/app/api/cron/recover-refunds/route';
 import { GET as health } from '@/app/api/health/route';
 
 function req(secret?: string) {
   const headers = new Map<string, string>();
   if (secret !== undefined) headers.set('x-cron-secret', secret);
+  return { headers } as unknown as NextRequest;
+}
+
+function bearerReq(secret: string) {
+  const headers = new Map<string, string>([['authorization', `Bearer ${secret}`]]);
   return { headers } as unknown as NextRequest;
 }
 
@@ -44,6 +52,12 @@ describe('VC-3.6: missing CRON_SECRET alarms fail-closed instead of a silent 401
     expect(checkCronAuth(req('wrong'))).toMatchObject({ ok: false, status: 401, error: 'Unauthorized' });
     expect(checkCronAuth(req())).toMatchObject({ ok: false, status: 401 });
     expect(checkCronAuth(req('right'))).toMatchObject({ ok: true, status: 200 });
+  });
+
+  it('P20: accepts the Vercel cron Authorization: Bearer header', () => {
+    process.env.CRON_SECRET = 'right';
+    expect(checkCronAuth(bearerReq('right'))).toMatchObject({ ok: true, status: 200 });
+    expect(checkCronAuth(bearerReq('wrong'))).toMatchObject({ ok: false, status: 401 });
   });
 
   it('reports health as degraded when CRON_SECRET is unset', () => {

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
+import { ensureE2EMenu, SEED_CATEGORIES, SEED_MENU_ITEMS } from './e2eMenuSeed';
 
 /**
  * Phase 2 STATE/UX Playwright repros (OpenBug.md).
@@ -24,8 +25,24 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
+const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+const RAZORPAY_SKIP_REASON =
+  'requires RAZORPAY_* test keys (online payment is disabled without them)';
+
+test.beforeAll(async () => {
+  await ensureE2EMenu(supabase);
+});
+
 const FAKE_CART = [
-  { id: 'repro-item-1', name: 'Repro Samosa', price: 50, quantity: 1, category: 'Starters', tags: [], is_available: true },
+  {
+    id: SEED_MENU_ITEMS[0].id,
+    name: SEED_MENU_ITEMS[0].name,
+    price: SEED_MENU_ITEMS[0].price,
+    quantity: 1,
+    category: SEED_CATEGORIES[0].name,
+    tags: [],
+    is_available: true,
+  },
 ];
 
 async function seedCartAndCheckout(page: Page) {
@@ -58,13 +75,15 @@ async function stubGeolocationDenied(page: Page) {
   });
 }
 
-/** Geolocation success near the restaurant (mirrors cod-cancel-window.spec.ts). */
+/** Geolocation success near (but not on) the restaurant to avoid the proximity guard. */
 async function stubGeolocationSuccess(page: Page) {
-  await page.evaluate(() => {
+  const lat = Number(process.env.NEXT_PUBLIC_RESTO_LAT ?? 24.7975) + 0.01;
+  const lng = Number(process.env.NEXT_PUBLIC_RESTO_LNG ?? 85.01) + 0.01;
+  await page.evaluate(({ lat, lng }) => {
     const mockPosition = {
       coords: {
-        latitude: 24.7975,
-        longitude: 85.01,
+        latitude: lat,
+        longitude: lng,
         accuracy: 10,
         altitude: null,
         altitudeAccuracy: null,
@@ -81,7 +100,7 @@ async function stubGeolocationSuccess(page: Page) {
       return 1;
     };
     navigator.geolocation.clearWatch = () => {};
-  });
+  }, { lat, lng });
 }
 
 /** Replace the Razorpay SDK with a fake. mode=dismiss calls ondismiss; silent never calls back. */
@@ -143,6 +162,7 @@ test.describe('Phase 2 STATE/UX repros', () => {
   });
 
   test('3.3 dismiss + retry reuses a single order row', async ({ page }) => {
+    test.skip(!RAZORPAY_KEY_ID, RAZORPAY_SKIP_REASON);
     test.setTimeout(90000);
     const phone = `91${Date.now().toString().slice(-8)}`;
     await stubRazorpaySdk(page, 'dismiss');
@@ -174,6 +194,7 @@ test.describe('Phase 2 STATE/UX repros', () => {
   });
 
   test('7.3 returning after background mid-payment leaves no stuck overlay', async ({ page }) => {
+    test.skip(!RAZORPAY_KEY_ID, RAZORPAY_SKIP_REASON);
     test.setTimeout(90000);
     const phone = `92${Date.now().toString().slice(-8)}`;
     await stubRazorpaySdk(page, 'silent');

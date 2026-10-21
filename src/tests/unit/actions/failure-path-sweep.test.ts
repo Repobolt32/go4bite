@@ -448,7 +448,7 @@ describe('3.2 payment succeeds but confirmation lost (idempotency)', () => {
 });
 
 describe('2.6 stale or expired tracking link / session access rejection', () => {
-  it('missing/expired customer session does not block the capability order lookup', async () => {
+  it('missing/expired customer session denies order PII and rider location', async () => {
     auth.verifyCustomerSession.mockResolvedValue({
       success: false,
       error: 'Session expired',
@@ -462,20 +462,20 @@ describe('2.6 stale or expired tracking link / session access rejection', () => 
     };
     currentRider = { id: VALID_RIDER_ID, current_location: { lat: 24.79, lng: 85.01 } };
 
-    // Bearer-capability: the unguessable order UUID authorizes the order page.
+    // P2: the order UUID alone is not a credential.
     const order = await getOrderById(VALID_ORDER_ID);
-    expect(order.success).toBe(true);
+    expect(order).toEqual({ success: false, reason: 'not_found' });
 
     // /track/{phone} stays session-gated: no session => no order enumeration.
     const orders = await getOrdersByPhone('1234567890');
     expect(orders).toEqual([]);
 
-    // Live location for the capability order still resolves.
+    // No session => no rider location either.
     const location = await getRiderLocationForOrder(VALID_ORDER_ID);
-    expect(location?.riderId).toBe(VALID_RIDER_ID);
+    expect(location).toBeNull();
   });
 
-  it('a session scoped to a different order does not gate the capability URL', async () => {
+  it('a session scoped to a different order cannot read this order or its rider', async () => {
     auth.verifyCustomerSession.mockResolvedValue({
       success: true,
       session: { phone: '1234567890', orderIds: ['different-order-uuid'] },
@@ -489,7 +489,7 @@ describe('2.6 stale or expired tracking link / session access rejection', () => 
     };
 
     const order = await getOrderById(VALID_ORDER_ID);
-    expect(order.success).toBe(true);
+    expect(order).toEqual({ success: false, reason: 'not_found' });
 
     // No assigned rider => no location to expose.
     const location = await getRiderLocationForOrder(VALID_ORDER_ID);

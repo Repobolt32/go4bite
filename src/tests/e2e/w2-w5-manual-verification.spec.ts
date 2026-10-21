@@ -1,7 +1,8 @@
-import { test, expect, type Page, type Browser } from '@playwright/test';
+import { test, expect, type Browser } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { SignJWT } from 'jose';
 import bcrypt from 'bcryptjs';
+import { signAdminSession } from '../../lib/auth';
+import { setCustomerSession } from './e2eSession';
 import * as dotenv from 'dotenv';
 dotenv.config();
 
@@ -22,9 +23,6 @@ dotenv.config();
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey =
   process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const JWT_SECRET =
-  process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
-
 const supabase: SupabaseClient = createClient(supabaseUrl, supabaseKey);
 
 const TAG = `E2EMV${Date.now().toString().slice(-6)}`;
@@ -66,26 +64,7 @@ function orderRow(overrides: Record<string, unknown>) {
 }
 
 async function signAdminJWT(): Promise<string> {
-  const secret = new globalThis.TextEncoder().encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
-    .sign(secret);
-}
-
-async function signCustomerSession(phone: string, orderIds: string[]): Promise<string> {
-  const secret = new globalThis.TextEncoder().encode(JWT_SECRET);
-  return new SignJWT({ phone, orderIds })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('7d')
-    .sign(secret);
-}
-
-async function setCustomerSession(page: Page, phone: string, ids: string[]): Promise<void> {
-  const token = await signCustomerSession(phone, ids);
-  await page.context().addCookies([
-    { name: 'customer_session', value: token, url: 'http://localhost:3000' },
-  ]);
+  return signAdminSession();
 }
 
 async function makeRider(key: string, phoneSuffix: string): Promise<SeedRider> {
@@ -258,7 +237,10 @@ test.describe.serial('W2-W5 manual verification', () => {
     // Header band is pointer-events-none (children opt back in), so the
     // banner Track button must be clickable at the top of the page.
     await page.locator(`a[href="/track/order/${orderIds.BANNER}"]`).click();
-    await expect(page).toHaveURL(new RegExp(`/track/order/${orderIds.BANNER}`));
+    // First hit compiles the dynamic route in dev; 5s is not enough cold.
+    await expect(page).toHaveURL(new RegExp(`/track/order/${orderIds.BANNER}`), {
+      timeout: 30000,
+    });
     await expect(page.getByTestId('order-status-heading')).toHaveText(/confirmed/i, {
       timeout: 20000,
     });

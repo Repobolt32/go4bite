@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   getLicensePlanInfo: vi.fn(),
   countSelect: vi.fn(),
   countIs: vi.fn(),
+  countEq: vi.fn(),
+  countNeq: vi.fn(),
   countGte: vi.fn(),
   loggerWarn: vi.fn(),
   loggerError: vi.fn(),
@@ -36,7 +38,9 @@ describe('getMonthlyUsage', () => {
     mocks.verifyAdminSession.mockResolvedValue({ success: true });
     mocks.getLicensePlanInfo.mockResolvedValue(starterInfo);
     mocks.countSelect.mockReturnValue({ is: mocks.countIs });
-    mocks.countIs.mockReturnValue({ gte: mocks.countGte });
+    mocks.countIs.mockReturnValue({ eq: mocks.countEq });
+    mocks.countEq.mockReturnValue({ neq: mocks.countNeq });
+    mocks.countNeq.mockReturnValue({ neq: mocks.countNeq, gte: mocks.countGte });
     mocks.countGte.mockResolvedValue({ count: 42, error: null });
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-15T10:00:00Z'));
@@ -69,6 +73,9 @@ describe('getMonthlyUsage', () => {
     expect(res.success).toBe(true);
     expect(mocks.countGte).toHaveBeenCalledWith('created_at', '2026-08-31T18:30:00.000Z');
     expect(mocks.countIs).toHaveBeenCalledWith('deleted_at', null);
+    expect(mocks.countEq).toHaveBeenCalledWith('order_status', 'delivered');
+    expect(mocks.countNeq).toHaveBeenCalledWith('payment_status', 'refunded');
+    expect(mocks.countNeq).toHaveBeenCalledWith('payment_status', 'requires_refund');
   });
 
   it('under plan → no overage', async () => {

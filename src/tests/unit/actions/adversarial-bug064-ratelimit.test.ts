@@ -4,6 +4,7 @@ import { _store } from '@/lib/rateLimit';
 const mockFrom = vi.fn();
 const mockRpc = vi.fn();
 const mockHeaders = vi.fn();
+const mockAuth = vi.hoisted(() => ({ verifyCustomerSession: vi.fn() }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
   supabaseAdmin: {
@@ -14,6 +15,11 @@ vi.mock('@/lib/supabaseAdmin', () => ({
 
 vi.mock('next/headers', () => ({
   headers: () => mockHeaders(),
+  cookies: async () => ({ get: () => undefined }),
+}));
+
+vi.mock('@/lib/auth', () => ({
+  verifyCustomerSession: mockAuth.verifyCustomerSession,
 }));
 
 import { getOrderTrackingData, getRiderLocationForOrder } from '@/app/actions/trackActions';
@@ -45,6 +51,10 @@ describe('BUG-064 — tracking reader ideal behavior', () => {
 
   beforeEach(() => {
     _store.clear();
+    mockAuth.verifyCustomerSession.mockResolvedValue({
+      success: true,
+      session: { phone: '', orderIds: [ORDER], phoneVerified: false },
+    });
     mockFrom.mockReset();
     mockRpc.mockReset();
     mockHeaders.mockReset();

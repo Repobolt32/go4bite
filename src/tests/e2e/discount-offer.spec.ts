@@ -57,25 +57,25 @@ test.describe('Discount Offer E2E', () => {
     await expect(discountLine).toBeVisible({ timeout: 5000 });
 
     // Verify the grand total is less than the items total
-    const itemsTotalText = await page.locator('text=/Items Total/i').locator('..').locator('span:last-child').textContent();
+    const itemsTotalText = await page.locator('text=/Sub Total/i').locator('..').locator('span:last-child').textContent();
     const grandTotalText = await page.locator('text=/Grand Total/i').locator('..').locator('span:last-child').textContent();
 
-    const itemsTotal = parseInt(itemsTotalText?.replace(/[^0-9]/g, '') || '0');
-    const grandTotal = parseInt(grandTotalText?.replace(/[^0-9]/g, '') || '0');
+    const itemsTotal = parseFloat(itemsTotalText?.replace(/[^0-9.]/g, '') || '0');
+    const grandTotal = parseFloat(grandTotalText?.replace(/[^0-9.]/g, '') || '0');
 
     expect(grandTotal).toBeLessThan(itemsTotal);
     expect(grandTotal).toBeGreaterThan(0);
 
     // Verify the discount amount is approximately 10% of items total
     const discountText = await page.locator('text=/-₹/i').first().textContent();
-    const discount = parseInt(discountText?.replace(/[^0-9]/g, '') || '0');
+    const discount = parseFloat(discountText?.replace(/[^0-9.]/g, '') || '0');
     const expectedDiscount = Math.floor(itemsTotal * 0.10);
     expect(discount).toBe(expectedDiscount);
 
     // Verify CheckoutSummary also shows the discounted total (not raw cart total)
     const summaryTotal = page.locator('[class*="font-black"][class*="text-primary"]').last();
     const summaryTotalText = await summaryTotal.textContent();
-    const summaryValue = parseInt(summaryTotalText?.replace(/[^0-9]/g, '') || '0');
+    const summaryValue = parseFloat(summaryTotalText?.replace(/[^0-9.]/g, '') || '0');
     expect(summaryValue).toBe(grandTotal);
   });
 });

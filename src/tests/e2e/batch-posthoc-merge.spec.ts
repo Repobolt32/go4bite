@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Browser } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { SignJWT } from 'jose';
 import bcrypt from 'bcryptjs';
+import { signAdminSession } from '../../lib/auth';
 
 // E2E business-logic verification for the owner-side post-hoc batch merge
 // (BATCH-NIGHTLY-PROMPT.md B1-B5). Real browser + real DB + real Maps route
@@ -41,8 +41,6 @@ const SOLO_TOTAL = SOLO_A + SOLO_B; // 106
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey =
   process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const JWT_SECRET =
-  process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
 const supabase: SupabaseClient = createClient(supabaseUrl, supabaseKey);
 
@@ -92,12 +90,7 @@ function seedOrderDef(
 }
 
 async function signAdminJWT(): Promise<string> {
-  const encoder = new globalThis.TextEncoder();
-  const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
-    .sign(secret);
+  return signAdminSession();
 }
 
 async function makeRider(key: string, phoneSuffix: string): Promise<SeedRider> {
@@ -244,13 +237,16 @@ test.describe.serial('Post-hoc merge E2E', () => {
 
     await ownerPage(page, `${TAG}_M1`);
 
-    // Alert fires on the 5s poll — allow generous time.
-    const banner = page.locator('text=Both stops already with');
-    await expect(banner).toBeVisible({ timeout: 40000 });
-    const bannerText = (await banner.first().innerText()) || '';
+    // Alert fires on the 5s poll — allow generous time. The banner attaches
+    // to whichever order the pair resolver chose as orderA, so scope to the
+    // pair (M1A or M1B), not a hardcoded sibling.
+    const card = page
+      .locator('.glass-card', { hasText: `${TAG}_M1` })
+      .filter({ hasText: 'Both stops already with' })
+      .first();
+    await expect(card).toBeVisible({ timeout: 40000 });
+    const bannerText = (await card.locator('text=Both stops already with').innerText()) || '';
     expect(bannerText).toContain(riders.r1.name);
-
-    const card = page.locator('.glass-card', { hasText: `${TAG}_M1A` });
     // Banner and figures share one mergeAlert, but that alert map refreshes
     // on its own cycle and can flap between the banner read and the figures
     // read — poll the card for the disclosure figures instead of one read.
@@ -392,9 +388,9 @@ test.describe.serial('Post-hoc merge E2E', () => {
         )
         .toBe(true);
 
-      // Owner dispatches the trip ONCE from M1A's card: dispatchOrder's
-      // batch branch moves the sibling stop with it, so both cards leave
-      // Kitchen together — a second click races the list refresh and flakes.
+      // Pickup-OTP handover (b09c4a1): owner cards no longer dispatch a
+      // rider-held trip. The rider marks arrival, the owner reads the code,
+      // and the rider confirms it to move the whole batch out together.
       const ownerDialogs: string[] = [];
       page.on('dialog', async (d) => {
         ownerDialogs.push(d.message());
@@ -402,15 +398,32 @@ test.describe.serial('Post-hoc merge E2E', () => {
       });
       await ownerPage(page, `${TAG}_M1`);
       const stopCard = page.locator('.glass-card', { hasText: `${TAG}_M1A` });
-      // Unified card buttons (3259238): the ready-state dispatch button is
-      // labelled "Out for Delivery" now, not "Dispatch Rider".
-      await stopCard
-        .first()
-        .locator('button:has-text("Out for Delivery")')
-        .click();
-      await page.waitForTimeout(3000);
+
+      await riderPage.reload();
+      await expect(riderPage.locator('text=Batch Trip · 2 stops')).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(riderPage.locator('text=Combined by restaurant')).toBeVisible();
+      const tripText = (await riderPage.locator('body').innerText()) || '';
+      expect(tripText).not.toContain('##');
+
+      const m1aStop = riderPage
+        .locator('div.mt-6.pt-6')
+        .filter({ hasText: `${TAG}_M1A` });
+      await m1aStop.locator('button:has-text("Arrived at restaurant")').click();
+      // The owner page polls orders every 5s and the OTP panel polls every
+      // 5s, so the code can take two poll cycles to appear.
+      const otpCodeEl = stopCard.locator('p.text-3xl');
+      await expect(otpCodeEl).toBeVisible({ timeout: 30000 });
+      const pickupCode = (await otpCodeEl.innerText()).trim();
+      expect(pickupCode).toMatch(/^\d{4,6}$/);
+
+      const otpInput = m1aStop.locator('input[placeholder="Enter pickup code"]');
+      await expect(otpInput).toBeVisible({ timeout: 20000 });
+      await otpInput.fill(pickupCode);
+      await m1aStop.locator('button:has-text("Confirm pickup")').click();
       expect(ownerDialogs).toEqual([]);
-      // Dispatch really happened (not silently blocked): both stops leave ready.
+      // Confirming the code moves every stop in the batch out together.
       await expect
         .poll(
           async () =>
@@ -425,17 +438,36 @@ test.describe.serial('Post-hoc merge E2E', () => {
         )
         .toBe(2);
 
-      await riderPage.reload();
-      await expect(riderPage.locator('text=Batch Trip · 2 stops')).toBeVisible({
-        timeout: 30000,
-      });
-      await expect(riderPage.locator('text=Combined by restaurant')).toBeVisible();
-      const tripText = (await riderPage.locator('body').innerText()) || '';
-      expect(tripText).not.toContain('##');
       // Per-stop delivery actions, not a single shared button.
       await expect(
         riderPage.getByRole('button', { name: 'Delivered', exact: true }),
-      ).toHaveCount(2);
+      ).toHaveCount(2, { timeout: 30000 });
+
+      // Delivery proof gate (VC-5.2) requires the rider within 200m of the
+      // drop. Browser GPS cannot teleport 1.7km without tripping the 120km/h
+      // location-write guard, so stop live uploads (no overwrite race) and
+      // seed the position the ride would have reached.
+      await riderPage.locator('button:has-text("Go Offline")').click();
+      const seedDropPosition = async () => {
+        const { data: pendingStops } = await supabase
+          .from('orders')
+          .select('lat, lng')
+          .in('id', [orderIds.M1A, orderIds.M1B])
+          .eq('order_status', 'out_for_delivery')
+          .order('batch_index', { ascending: true });
+        const nextStop = pendingStops?.[0];
+        if (!nextStop || typeof nextStop.lat !== 'number' || typeof nextStop.lng !== 'number') {
+          throw new Error('no pending stop with coordinates');
+        }
+        const { error } = await supabase
+          .from('riders')
+          .update({
+            current_location: { lat: nextStop.lat, lng: nextStop.lng },
+            location_updated_at: new Date().toISOString(),
+          })
+          .eq('id', riders.r1.id);
+        if (error) throw new Error(`seed rider position: ${error.message}`);
+      };
 
       // Deliver both stops through the confirmation modal, one at a time,
       // verifying each persisted before the next. A fixed sleep races the 5s
@@ -457,6 +489,7 @@ test.describe.serial('Post-hoc merge E2E', () => {
         // the card renders with a fresh, enabled control. The batch layout
         // also collapses to a single card once only one stop remains.
         if (i > 1) await riderPage.reload();
+        await seedDropPosition();
         // Click the first ENABLED Delivered button: the stop-2 control is
         // disabled until stop 1 is delivered, and distance-sort can place it
         // first in the DOM, so .first() alone is not safe.
@@ -533,11 +566,14 @@ test.describe.serial('Post-hoc merge E2E', () => {
     // a merge because its batched stop-2 ETA stays within solo+10 min
     // (fixture coords chosen for that — see seedOrderDef comment).
     await ownerPage(page, `${TAG}_M2`);
-    const card = page.locator('.glass-card', { hasText: `${TAG}_M2A` });
-    await expect(card.first()).toBeVisible();
-    await expect(card.first().locator('text=Both stops already with')).toBeVisible({
-      timeout: 40000,
-    });
+    // orderA is resolver-chosen (M2A or M2C), so the banner may sit on either
+    // card in the pair; scope by the pair prefix, then require the banner.
+    const card = page
+      .locator('.glass-card', { hasText: `${TAG}_M2` })
+      .filter({ hasText: 'Both stops already with' })
+      .first();
+    await expect(card).toBeVisible({ timeout: 40000 });
+    await expect(card.locator('text=Both stops already with')).toBeVisible();
     const figures = (await card.first().innerText()) || '';
     const soloMatch = figures.match(/Solo ₹(\d+)\+₹(\d+) → Trip ₹(\d+)/);
     const saveMatch = figures.match(/saves ₹(\d+)/);

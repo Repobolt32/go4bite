@@ -2,6 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockFrom = vi.fn();
 
+vi.mock('@/lib/auth', () => ({
+  verifyCustomerSession: async () => ({
+    success: true,
+    session: {
+      phone: '',
+      orderIds: ['ce829371-28e3-4095-be54-7cbd25aa3ce7'],
+      phoneVerified: false,
+    },
+  }),
+}));
+
 vi.mock('@/lib/supabaseAdmin', () => ({
   supabaseAdmin: {
     from: (...args: unknown[]) => mockFrom(...args),

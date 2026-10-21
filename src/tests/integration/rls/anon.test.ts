@@ -224,7 +224,7 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
       }
     });
 
-    it('should let anon read rider_locations dot history (Layer 4 realtime window)', async () => {
+    it('should deny anon rider_locations dot history (P1: no GPS surveillance)', async () => {
       const oracle = await admin
         .from('rider_locations')
         .select('id, lat, lng')
@@ -236,8 +236,10 @@ describe.skipIf(!isDBConfigured)('RLS lockdown: anon client', () => {
         .from('rider_locations')
         .select('id, lat, lng')
         .eq('rider_id', riderId);
-      expect(error).toBeNull();
-      expect(data?.length ?? 0).toBeGreaterThan(0);
+      // Grant-level denial (42501) or RLS-empty are both valid; the oracle
+      // above proves the row exists and anon still sees zero.
+      expect(error !== null || (data?.length ?? 0) === 0, `rider_locations: ${error?.message}`).toBe(true);
+      expect(data?.length ?? 0).toBe(0);
     });
 
     it('should return zero rows for order_items, customers, payments, delivery_assignments', async () => {

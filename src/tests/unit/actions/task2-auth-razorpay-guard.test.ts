@@ -11,6 +11,9 @@ const mockSign = vi.hoisted(() => vi.fn().mockResolvedValue('mock-jwt-token'));
 vi.mock('jose', () => ({
   SignJWT: class SignJWT {
     setProtectedHeader() { return this; }
+    setIssuedAt() { return this; }
+    setIssuer() { return this; }
+    setAudience() { return this; }
     setExpirationTime() { return this; }
     sign = mockSign;
   },
@@ -35,6 +38,7 @@ vi.mock('@/lib/supabaseAdmin', () => {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
     maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+    single: vi.fn().mockResolvedValue({ data: { token_version: 0 }, error: null }),
   };
   return { supabaseAdmin: { from: vi.fn(() => chain) } };
 });

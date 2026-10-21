@@ -337,6 +337,57 @@ describe('razorpay webhook', () => {
     expect(updateCall.order_status).toBe('created');
   });
 
+  it('P12: acks payment.captured when the order is already requires_refund (no retry loop)', async () => {
+    mocks.mockValidateWebhookSignature.mockReturnValue(true);
+    const mockSingle = vi.fn().mockResolvedValue({
+      data: { id: 'order-1', payment_status: 'requires_refund', order_status: 'cancelled' },
+      error: null,
+    });
+    mocks.mockFrom.mockReturnValue({
+      select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ single: mockSingle }) }),
+    });
+
+    const res = await POST(createRequest({
+      event: 'payment.captured',
+      payload: { payment: { entity: { id: 'pay_x', order_id: 'rzp_x' } } },
+    }, 'valid-sig'));
+
+    expect(res.status).toBe(200);
+    expect(mocks.mockFrom).toHaveBeenCalledTimes(1);
+    expect(mocks.mockPaymentsFetch).not.toHaveBeenCalled();
+  });
+
+  it('P12: acks payment.failed for a requires_refund order without touching it', async () => {
+    mocks.mockValidateWebhookSignature.mockReturnValue(true);
+    const mockSingle = vi.fn().mockResolvedValue({
+      data: { id: 'order-1', payment_status: 'requires_refund' },
+      error: null,
+    });
+    mocks.mockFrom.mockReturnValue({
+      select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ single: mockSingle }) }),
+    });
+
+    const res = await POST(createRequest({
+      event: 'payment.failed',
+      payload: { payment: { entity: { id: 'pay_x', order_id: 'rzp_x', error_description: 'declined' } } },
+    }, 'valid-sig'));
+
+    expect(res.status).toBe(200);
+    expect(mocks.mockFrom).toHaveBeenCalledTimes(1);
+  });
+
+  it('P12: acks payment.failed when the guarded update matches 0 rows', async () => {
+    mocks.mockValidateWebhookSignature.mockReturnValue(true);
+    setupSelectAndUpdateMocks({ id: 'order-1', payment_status: 'pending' }, { error: null, count: 0 });
+
+    const res = await POST(createRequest({
+      event: 'payment.failed',
+      payload: { payment: { entity: { id: 'pay_x', order_id: 'rzp_x', error_description: 'declined' } } },
+    }, 'valid-sig'));
+
+    expect(res.status).toBe(200);
+  });
+
   it('should ack unhandled event types', async () => {
     mocks.mockValidateWebhookSignature.mockReturnValue(true);
 
@@ -553,7 +604,7 @@ describe('razorpay webhook', () => {
     expect(res.status).toBe(500);
   });
 
-  it('should return 500 when payment.captured update matches 0 rows (guard rejected silently)', async () => {
+  it('P12: acks payment.captured when the guarded update matches 0 rows (terminal/ignored)', async () => {
     mocks.mockValidateWebhookSignature.mockReturnValue(true);
     setupSelectAndUpdateMocks({ id: 'order-1', payment_status: 'pending', total_amount: 450 }, { error: null, count: 0 });
 
@@ -567,7 +618,7 @@ describe('razorpay webhook', () => {
     };
 
     const res = await POST(createRequest(payload, 'valid-sig'));
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(200);
   });
 
   it('should return 500 when requires_refund flag write fails for owner-cancelled order with captured money', async () => {
@@ -720,7 +771,7 @@ describe('razorpay webhook', () => {
     expect(res.status).toBe(500);
   });
 
-  it('returns 500 when the mismatch flag update matches 0 rows (F20)', async () => {
+  it('P12: acks when the mismatch flag update matches 0 rows (already terminal)', async () => {
     mocks.mockValidateWebhookSignature.mockReturnValue(true);
     mocks.mockPaymentsFetch.mockResolvedValueOnce({ id: 'pay_x', status: 'captured', amount: 40000 });
     const mockSingle = vi.fn().mockResolvedValue({ data: { id: 'order-1', payment_status: 'pending', order_status: 'created', total_amount: 450 }, error: null });
@@ -739,7 +790,7 @@ describe('razorpay webhook', () => {
         'valid-sig'
       )
     );
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(200);
   });
 
   const refundLookup = (orderData: { id: string; payment_status: string } | null) => {

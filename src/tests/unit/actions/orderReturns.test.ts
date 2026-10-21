@@ -51,6 +51,14 @@ const guardedUpdate = (data: Record<string, unknown>) => ({
   }),
 });
 
+const flagUpdate = () => ({
+  update: () => ({
+    eq: () => ({
+      eq: () => Promise.resolve({ error: null }),
+    }),
+  }),
+});
+
 describe('stage-3 cancellation creates a return record (Part C)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -78,6 +86,7 @@ describe('stage-3 cancellation creates a return record (Part C)', () => {
       )
       .mockReturnValueOnce(profileRead({ tax_enabled: false, gst_rate: 0 }))
       .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }))
+      .mockReturnValueOnce(flagUpdate())
       .mockReturnValueOnce({
         insert: (payload: Record<string, unknown>) => {
           inserted = payload;
@@ -111,7 +120,8 @@ describe('stage-3 cancellation creates a return record (Part C)', () => {
         }),
       )
       .mockReturnValueOnce(profileRead({ tax_enabled: false, gst_rate: 0 }))
-      .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }));
+      .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }))
+      .mockReturnValueOnce(flagUpdate());
 
     const result = await updateOrderStatus(VALID_ORDER, 'cancelled', 'no rider');
 

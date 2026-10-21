@@ -20,6 +20,9 @@ vi.mock('@/lib/razorpayCredentials', () => ({
 }));
 
 import { getRazorpayClient } from '@/lib/razorpay';
+const heartbeatMocks = vi.hoisted(() => ({ recordCronHeartbeat: vi.fn(async () => undefined) }));
+vi.mock('@/lib/cronHeartbeat', () => ({ recordCronHeartbeat: heartbeatMocks.recordCronHeartbeat }));
+
 import { GET } from '@/app/api/cron/reconcile-payments/route';
 
 function req(secret?: string) {
@@ -99,6 +102,34 @@ describe('cron reconcile-payments (HUNT-013)', () => {
     expect(res.status).toBe(200);
     expect(body.flagged).toBe(1);
     expect(mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' }, { count: 'exact' });
+  });
+
+  it('P5: a partially refunded order is not flagged for another refund', async () => {
+    const order = {
+      id: 'o-partial',
+      payment_status: 'paid',
+      total_amount: 450,
+      razorpay_order_id: 'rzp_partial',
+      razorpay_payment_id: 'pay_partial',
+    };
+    const mockGte = vi.fn().mockResolvedValue({ data: [order], error: null });
+    mocks.mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({ not: vi.fn().mockReturnValue({ gte: mockGte }) }),
+    });
+    mocks.mockPaymentsFetch.mockResolvedValue({
+      id: 'pay_partial',
+      status: 'captured',
+      amount: 45000,
+      amount_refunded: 5000,
+    });
+
+    const res = await GET(req('cron_test_secret'));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.alreadyRefunded).toBe(1);
+    expect(body.flagged).toBe(0);
+    // No order write: an already-refunded payment must not be queued again.
+    expect(mocks.mockFrom).toHaveBeenCalledTimes(1);
   });
 
   it('does not count flagged when the flag write fails (F19)', async () => {

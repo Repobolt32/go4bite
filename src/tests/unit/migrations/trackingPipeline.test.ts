@@ -32,14 +32,17 @@ describe('20261015120000_tracking_pipeline.sql', () => {
     expect(sql).toMatch(/GRANT EXECUTE ON FUNCTION public\.record_rider_location\([^)]*\) TO service_role/i);
   });
 
-  it('opened a read-only anon window on rider_locations and added it to realtime', () => {
-    const sql = readMigration();
-    expect(sql).toMatch(/GRANT SELECT ON public\.rider_locations TO anon/i);
-    expect(sql).toContain('CREATE POLICY "Anon read rider_locations"');
-    expect(sql).toMatch(/FOR SELECT\s+TO anon\s+USING \(true\)/i);
-    expect(sql).toContain('supabase_realtime');
-    expect(sql).toContain('ADD TABLE public.rider_locations');
-    expect(sql).toMatch(/pg_publication\b/);
+  it('the final schema revokes the temporary anon rider_locations window', () => {
+    // P1: the Layer 4 window above is closed by a later, additive migration.
+    // Reading only the historical file would re-assert the vulnerable state.
+    const lockdown = readFileSync(
+      join(process.cwd(), 'supabase', 'migrations', '20261023000000_lock_rider_locations_anon.sql'),
+      'utf8',
+    );
+    expect(lockdown).toMatch(/REVOKE ALL ON TABLE public\.rider_locations FROM anon, authenticated/i);
+    expect(lockdown).toContain('DROP POLICY IF EXISTS "Anon read rider_locations"');
+    expect(lockdown).toContain('ALTER PUBLICATION supabase_realtime DROP TABLE public.rider_locations');
+    expect(lockdown).not.toMatch(/GRANT SELECT ON public\.rider_locations TO anon/i);
   });
 
   it('shortens the rider_locations purge to 48 hours', () => {

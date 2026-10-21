@@ -31,12 +31,17 @@ test.afterEach(async () => {
   await cleanupTestData();
 });
 
+const RESTO_LAT = Number(process.env.NEXT_PUBLIC_RESTO_LAT || 24.7975);
+const RESTO_LNG = Number(process.env.NEXT_PUBLIC_RESTO_LNG || 85.01);
+// In range, but outside the 50m proximity override that requires a verifiable address.
+const GEO_NEAR = { latitude: RESTO_LAT + 0.01, longitude: RESTO_LNG } as const;
+
 async function mockGeolocation(page: Page) {
-  await page.evaluate(() => {
+  await page.evaluate(([latitude, longitude]) => {
     const mockPosition = {
       coords: {
-        latitude: 24.7975,
-        longitude: 85.01,
+        latitude,
+        longitude,
         accuracy: 10,
         altitude: null,
         altitudeAccuracy: null,
@@ -53,7 +58,7 @@ async function mockGeolocation(page: Page) {
       return 1;
     };
     navigator.geolocation.clearWatch = () => {};
-  });
+  }, [GEO_NEAR.latitude, GEO_NEAR.longitude] as const);
 }
 
 async function placeCODOrder(page: Page, context: { grantPermissions: (permissions: string[]) => Promise<void> }): Promise<string> {

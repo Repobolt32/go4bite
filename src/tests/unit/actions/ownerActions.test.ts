@@ -70,7 +70,7 @@ vi.mock('@/lib/orderRoute', () => ({
   ensureOrderRoutePolyline: orderRouteMocks.ensureOrderRoutePolyline,
 }));
 
-import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
+import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
 import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
@@ -526,6 +526,8 @@ describe('ownerActions', () => {
         id: 'order-rr1',
         razorpay_payment_id: 'pay_rr1',
         total_amount: 500,
+        order_status: 'cancelled',
+        delivered_at: null,
       };
 
       // 1st from(): sweep refund_processing (empty)
@@ -577,6 +579,81 @@ describe('ownerActions', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'refunded' }, { count: 'exact' });
     });
 
+    it('P4: never auto-refunds a delivered order flagged requires_refund', async () => {
+      const deliveredOrder = {
+        id: 'order-delivered',
+        razorpay_payment_id: 'pay_delivered',
+        total_amount: 500,
+        order_status: 'delivered',
+        delivered_at: new Date().toISOString(),
+      };
+
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => Promise.resolve({ data: [], error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [deliveredOrder], error: null }) }),
+          }),
+        });
+
+      const result = await recoverStuckRefunds();
+      expect(result.success).toBe(true);
+      expect(result.autoRefunded).toBe(0);
+      expect(result.held).toBe(1);
+      expect(razorpayMocks.payments.refund).not.toHaveBeenCalled();
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('P11: a cancelled refund claim with no provider refund is re-flagged, never restored to paid', async () => {
+      const cancelledStuck = {
+        id: 'order-cancelled',
+        razorpay_payment_id: 'pay_cancelled',
+        total_amount: 500,
+        order_status: 'cancelled',
+        delivered_at: null,
+      };
+
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => Promise.resolve({ data: [cancelledStuck], error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          update: mocks.mockUpdate.mockReturnValueOnce({
+            eq: () => Promise.resolve({ error: null, count: 1 }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [], error: null }) }),
+          }),
+        });
+
+      razorpayMocks.payments.fetch.mockResolvedValueOnce({
+        id: 'pay_cancelled',
+        amount: 50000,
+        amount_refunded: 0,
+      });
+
+      const result = await recoverStuckRefunds();
+      expect(result.success).toBe(true);
+      expect(result.held).toBe(1);
+      expect(result.reverted).toBe(0);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        { payment_status: 'requires_refund' },
+        { count: 'exact' }
+      );
+      expect(mocks.mockUpdate).not.toHaveBeenCalledWith(
+        { payment_status: 'paid' },
+        { count: 'exact' }
+      );
+    });
+
     it('should skip fresh requires_refund orders (within the grace window)', async () => {
       // 1st from(): sweep refund_processing (empty)
       // 2nd from(): sweep requires_refund (fresh order — filtered out by the query)
@@ -603,6 +680,8 @@ describe('ownerActions', () => {
         id: 'order-rr2',
         razorpay_payment_id: 'pay_rr2',
         total_amount: 250,
+        order_status: 'cancelled',
+        delivered_at: null,
       };
 
       // 1st from(): sweep refund_processing (empty)
@@ -1151,6 +1230,13 @@ describe('ownerActions', () => {
   });
 
   describe('getAutoCompletedOrders', () => {
+    it('P10: returns [] without an admin session and never queries orders', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+      const result = await getAutoCompletedOrders();
+      expect(result).toEqual([]);
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
     it('getAutoCompletedOrders queries only recent marked orders', async () => {
       mocks.mockLimit.mockResolvedValueOnce({ data: [], error: null });
       await getAutoCompletedOrders();
@@ -1169,6 +1255,32 @@ describe('ownerActions', () => {
       mocks.mockLimit.mockResolvedValueOnce({ data: mockData, error: null });
       const result = await getAutoCompletedOrders();
       expect(result).toEqual(mockData);
+    });
+  });
+
+  describe('updateAutoRejectMinutes (P3)', () => {
+    it('rejects unauthorized callers without touching settings', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+      const result = await updateAutoRejectMinutes(10);
+      expect(result).toEqual({ success: false, error: 'Unauthorized' });
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-integer and out-of-range windows', async () => {
+      await expect(updateAutoRejectMinutes(1.5)).resolves.toMatchObject({ success: false });
+      await expect(updateAutoRejectMinutes(0)).resolves.toMatchObject({ success: false });
+      await expect(updateAutoRejectMinutes(121)).resolves.toMatchObject({ success: false });
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('persists a valid window so the auto-reject sweep can honour it', async () => {
+      const result = await updateAutoRejectMinutes(15);
+      expect(result).toEqual({ success: true });
+      expect(mocks.mockFrom).toHaveBeenCalledWith('restaurant_settings');
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ auto_reject_minutes: 15 })
+      );
+      expect(mocks.mockEq).toHaveBeenCalledWith('id', 1);
     });
   });
 
@@ -1798,6 +1910,40 @@ describe('ownerActions', () => {
       expect(result.error).toBe('Refund status unclear — recovery sweep will retry');
       // no third from call should have happened with paid
       expect(mocks.mockFrom).toHaveBeenCalledTimes(2);
+    });
+
+    it('P11: accepts a cancellation-flagged requires_refund order as a refund entry point', async () => {
+      const orderFetch = orderFetchChain({ ...orderRow, payment_status: 'requires_refund' }, null);
+      const claim = claimChain({ id: ORDER_ID }, null);
+
+      mocks.mockFrom
+        .mockReturnValueOnce(orderFetch as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(claim as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      razorpayMocks.payments.fetch.mockResolvedValueOnce({ amount: 24000, amount_refunded: 0 });
+      razorpayMocks.payments.refund.mockResolvedValueOnce({ id: 'rfnd_1' });
+
+      const result = await initiateRefund(ORDER_ID);
+
+      expect(result.success).toBe(true);
+      expect(razorpayMocks.payments.refund).toHaveBeenCalledTimes(1);
+    });
+
+    it('P11: losing the atomic claim refunds exactly zero times', async () => {
+      const orderFetch = orderFetchChain(orderRow, null);
+      const claim = claimChain(null, { message: 'no rows' });
+
+      mocks.mockFrom
+        .mockReturnValueOnce(orderFetch as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce(claim as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      razorpayMocks.payments.fetch.mockResolvedValueOnce({ amount: 40000, amount_refunded: 0 });
+
+      const result = await initiateRefund(ORDER_ID);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('already in progress');
+      expect(razorpayMocks.payments.refund).not.toHaveBeenCalled();
     });
 
     it('threads the order-row tenant into the refund client (VC-10)', async () => {

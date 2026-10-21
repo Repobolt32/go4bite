@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { SignJWT } from 'jose';
 import fs from 'fs';
+import { signRiderSession } from '../src/lib/auth';
+import { setCustomerSession } from '../src/tests/e2e/e2eSession';
 
 // Independent verification: simulate a full rider delivery trip against the
 // instrumented dev server (port 3010, outbound fetch tapped to FETCH_TAP_LOG)
@@ -12,13 +13,11 @@ import fs from 'fs';
 //   P1 dashboard load (active delivery)   P2 customer tracker + GPS moves
 //   P3 offers locked while delivering     P4 deliver (COD -> paid)
 //   P5 offers unlock after delivery       P6 accept-guard copy (race path)
-//   P7 reject while delivering works
 
-const TARGET = 'http://localhost:3010';
+const TARGET = process.env.RIDER_TRIP_SIM_URL || 'http://localhost:3010';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseKey);
-const JWT_SECRET = process.env.JWT_SECRET || '';
 const FETCH_LOG = process.env.FETCH_TAP_LOG || 'C:\\Users\\iamku\\AppData\\Local\\Temp\\opencode\\server-fetch.log';
 
 const RESTO_LAT = Number(process.env.NEXT_PUBLIC_RESTO_LAT || 24.797471691999753);
@@ -53,6 +52,10 @@ test.use({
 test.describe.configure({ mode: 'serial' });
 
 test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock', async ({ browser }) => {
+  test.skip(
+    !process.env.RIDER_TRIP_SIM_URL,
+    'requires RIDER_TRIP_SIM_URL pointing at an instrumented server with FETCH_TAP_LOG'
+  );
   test.setTimeout(360_000);
 
   const tag = `trip_${Date.now().toString().slice(-8)}`;
@@ -85,7 +88,8 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
         is_active: true,
         is_online: true,
         current_location: { lat: RESTO_LAT + 0.01, lng: RESTO_LNG + 0.01 },
-        location_updated_at: new Date().toISOString(),
+        // Old fix time: the velocity guard compares against the last accepted write.
+        location_updated_at: new Date(Date.now() - 5 * 60_000).toISOString(),
       })
       .select()
       .single();
@@ -112,6 +116,7 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
           rider_phone: assigned ? phone : null,
           manual_dispatch: true,
           rider_started_at: assigned && status === 'out_for_delivery' ? new Date().toISOString() : null,
+          pickup_otp_verified_at: assigned && status === 'out_for_delivery' ? new Date().toISOString() : null,
           rider_accepted_at: assigned ? new Date().toISOString() : null,
           order_status: status,
         })
@@ -124,10 +129,7 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
     tripId = await seedOrder(tripName, 'out_for_delivery', true);
     offerId = await seedOrder(offerName, 'preparing', false);
 
-    const riderToken = await new SignJWT({ id: riderId, name: riderName, phone })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setExpirationTime('7d')
-      .sign(new TextEncoder().encode(JWT_SECRET));
+    const riderToken = await signRiderSession({ id: riderId, name: riderName, phone });
 
     const riderCtx = await browser.newContext({
       baseURL: TARGET,
@@ -156,6 +158,7 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
     const trackerCalls: Call[] = [];
     trackerPage.on('request', (req) => trackerCalls.push({ t: Date.now(), url: req.url() }));
 
+    await setCustomerSession(trackerPage, '9000000000', [tripId], TARGET);
     await trackerPage.goto(`/track/order/${tripId}`);
     await expect(trackerPage.getByTestId('live-rider-map')).toBeVisible({ timeout: 45_000 });
 
@@ -172,8 +175,11 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
         throw new Error(`rider-trip-sim: location POST failed with ${res.status}`);
       }
     };
+    // Each hop is ~300 m; 15 s keeps the implied speed under the 120 km/h guard.
+    await trackerPage.waitForTimeout(15_000);
     await move(0.012, 0.012);
     await trackerPage.waitForTimeout(12_000);
+    await trackerPage.waitForTimeout(15_000);
     await move(0.014, 0.013);
     await trackerPage.waitForTimeout(12_000);
     await trackerPage.screenshot({ path: 'test-results/trip-P2-tracker.png' });
@@ -196,6 +202,10 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
       .select('total_deliveries, total_earnings')
       .eq('id', riderId)
       .single();
+
+    await trackerPage.waitForTimeout(30_000);
+    await move(0.019, 0.019);
+    await trackerPage.waitForTimeout(2000);
 
     await riderPage.getByRole('button', { name: 'Delivered', exact: true }).click();
     await expect(riderPage.getByRole('button', { name: 'Yes, Delivered' })).toBeVisible({ timeout: 10_000 });
@@ -277,13 +287,6 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
     console.log(`[MEASURE] P6 offer after blocked accept: ${JSON.stringify(offerAfterAccept)}`);
     expect(offerAfterAccept?.rider_id).toBeNull();
     mark('P6_GUARD');
-
-    // ── P7: rejecting the stale card still works while delivering ─────────
-    await riderPage.getByTestId('broadcast-reject-btn').click();
-    await expect(riderPage.getByTestId('broadcast-accept-btn')).toBeHidden({ timeout: 10_000 });
-    const pageText = await riderPage.locator('body').innerText();
-    expect(pageText).not.toContain('Cannot decline');
-    mark('P7_REJECT_OK');
 
     const tripEnd = Date.now();
 

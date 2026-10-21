@@ -70,7 +70,7 @@ test.describe('Free Delivery Offer', () => {
     await expect(deliveryLine).toBeVisible();
 
     // Grand total should equal items total (no delivery fee)
-    const itemsTotalText = await page.locator('text=/Items Total/i').locator('..').locator('span:last-child').textContent();
+    const itemsTotalText = await page.locator('text=/Sub Total/i').locator('..').locator('span:last-child').textContent();
     const grandTotalText = await page.locator('text=/Grand Total/i').locator('..').locator('span:last-child').textContent();
 
     const itemsTotal = parseInt(itemsTotalText?.replace(/[^0-9]/g, '') || '0');
@@ -103,7 +103,7 @@ test.describe('Free Delivery Offer', () => {
     await expect(freeDelivery).not.toBeVisible();
 
     // Grand total should be > items total (delivery fee applied)
-    const itemsTotalText = await page.locator('text=/Items Total/i').locator('..').locator('span:last-child').textContent();
+    const itemsTotalText = await page.locator('text=/Sub Total/i').locator('..').locator('span:last-child').textContent();
     const grandTotalText = await page.locator('text=/Grand Total/i').locator('..').locator('span:last-child').textContent();
 
     const itemsTotal = parseInt(itemsTotalText?.replace(/[^0-9]/g, '') || '0');
@@ -145,7 +145,7 @@ test.describe('Offer Expiry', () => {
     await expect(discountLine).not.toBeVisible();
 
     // Grand total should equal items total (no discount)
-    const itemsTotalText = await page.locator('text=/Items Total/i').locator('..').locator('span:last-child').textContent();
+    const itemsTotalText = await page.locator('text=/Sub Total/i').locator('..').locator('span:last-child').textContent();
     const grandTotalText = await page.locator('text=/Grand Total/i').locator('..').locator('span:last-child').textContent();
 
     const itemsTotal = parseInt(itemsTotalText?.replace(/[^0-9]/g, '') || '0');
@@ -209,12 +209,12 @@ test.describe('Offer Expiry', () => {
       return await badge.isVisible().catch(() => false);
     }, { timeout: 10000, intervals: [500] }).toBe(true);
 
-    // Discount line should show 20%
-    const discountLine = page.locator('text=/20%/i').first();
+    // Discount line should appear (Bill Details shows the amount, not the percent)
+    const discountLine = page.locator('text=/Discount/i').first();
     await expect(discountLine).toBeVisible({ timeout: 5000 });
 
     // Grand total should be less than items total
-    const itemsTotalText = await page.locator('text=/Items Total/i').locator('..').locator('span:last-child').textContent();
+    const itemsTotalText = await page.locator('text=/Sub Total/i').locator('..').locator('span:last-child').textContent();
     const grandTotalText = await page.locator('text=/Grand Total/i').locator('..').locator('span:last-child').textContent();
 
     const itemsTotal = parseInt(itemsTotalText?.replace(/[^0-9]/g, '') || '0');

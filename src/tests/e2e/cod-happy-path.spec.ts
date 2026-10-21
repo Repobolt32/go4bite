@@ -34,7 +34,7 @@ async function signAdminJWT(): Promise<string> {
 async function signRiderJWT(rider: { id: string; name: string; phone: string }): Promise<string> {
   const encoder = new globalThis.TextEncoder();
   const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ id: rider.id, name: rider.name, phone: rider.phone })
+  return new SignJWT({ id: rider.id, name: rider.name, phone: rider.phone, role: 'rider' })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('7d')
     .sign(secret);
@@ -78,12 +78,17 @@ test.afterEach(async () => {
   await cleanupTestData();
 });
 
+const RESTO_LAT = Number(process.env.NEXT_PUBLIC_RESTO_LAT || 24.7975);
+const RESTO_LNG = Number(process.env.NEXT_PUBLIC_RESTO_LNG || 85.01);
+// In range, but outside the 50m proximity override that requires a verifiable address.
+const GEO_NEAR = { latitude: RESTO_LAT + 0.01, longitude: RESTO_LNG } as const;
+
 async function mockGeolocation(page: Page) {
-  await page.evaluate(() => {
+  await page.evaluate(([latitude, longitude]) => {
     const mockPosition = {
       coords: {
-        latitude: 24.7975,
-        longitude: 85.01,
+        latitude,
+        longitude,
         accuracy: 10,
         altitude: null,
         altitudeAccuracy: null,
@@ -100,7 +105,7 @@ async function mockGeolocation(page: Page) {
       return 1;
     };
     navigator.geolocation.clearWatch = () => {};
-  });
+  }, [GEO_NEAR.latitude, GEO_NEAR.longitude] as const);
 }
 
 test.describe('COD Happy Path', () => {
@@ -212,13 +217,23 @@ test.describe('COD Happy Path', () => {
     // and steal the rider's Accept click. Concurrent tests create fresh
     // orders, so a 10-minute cutoff only targets abandoned data.
     const staleCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-    const { data: staleOrders } = await supabase
-      .from('orders')
-      .select('id')
-      .is('rider_id', null)
-      .in('order_status', ['preparing', 'ready'])
-      .lt('created_at', staleCutoff);
-    const staleIds = (staleOrders || []).map((o) => o.id).filter((id) => id !== testOrderId);
+    const [{ data: staleOrders }, { data: sameSpecOrders }] = await Promise.all([
+      supabase
+        .from('orders')
+        .select('id')
+        .is('rider_id', null)
+        .in('order_status', ['preparing', 'ready'])
+        .lt('created_at', staleCutoff),
+      supabase
+        .from('orders')
+        .select('id')
+        .is('rider_id', null)
+        .in('order_status', ['preparing', 'ready'])
+        .eq('customer_name', 'E2E Happy Path'),
+    ]);
+    const staleIds = [...(staleOrders || []), ...(sameSpecOrders || [])]
+      .map((o) => o.id)
+      .filter((id) => id !== testOrderId);
     if (staleIds.length > 0) {
       console.log(`[E2E] Removing ${staleIds.length} stale unassigned order(s) from interrupted runs`);
       await supabase.from('order_items').delete().in('order_id', staleIds);
@@ -241,8 +256,9 @@ test.describe('COD Happy Path', () => {
     await page.waitForTimeout(500);
     await supabase.from('orders').update({ order_status: 'preparing' }).eq('id', testOrderId);
 
-    // Poll for broadcast modal showing THIS test's order (the modal only
-    // renders the first unassigned order, so assert our own customer name).
+    // Poll for broadcast modal showing THIS test's order. The offers projection
+    // omits customer_name (rider privacy), so ownership is asserted via the
+    // card's data-order-id instead of a name locator.
     // OrderBroadcast only re-fetches on mount, visibility, and a 30s
     // interval (OrderBroadcast.tsx): the mount fetch races the Go Online
     // is_online commit and the 500ms confirmed-flip window, so the interval
@@ -250,9 +266,9 @@ test.describe('COD Happy Path', () => {
     // collided with that 30s interval under 4-worker load (full run B
     // 2026-10-03); 60s gives the tick a full margin before timeout.
     await expect.poll(async () => {
-      const modalVisible = await page.locator('text=New Delivery!').isVisible();
-      const isOwnOrder = await page.locator('text=E2E Happy Path').isVisible();
-      return modalVisible && isOwnOrder;
+      const offer = page.locator('[data-testid="broadcast-offer"]');
+      if (!(await offer.isVisible())) return false;
+      return (await offer.getAttribute('data-order-id')) === testOrderId;
     }, { timeout: 60000 }).toBe(true);
     
     // Second dialog handler feeds the SAME `alerts` list — an Accept error

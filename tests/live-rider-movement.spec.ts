@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 import { signRiderSession } from '../src/lib/auth';
+import { setCustomerSession } from '../src/tests/e2e/e2eSession';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -81,7 +82,8 @@ test('Customer gets rider location updates consistently as rider moves along rou
   });
   expect(res1.ok()).toBe(true);
 
-  // 2. Customer opens tracking page
+  // 2. Customer opens tracking page with the order-scoped session (P2)
+  await setCustomerSession(page, '9111133333', [testOrderId!]);
   await page.goto(`/track/order/${testOrderId}`);
   await page.waitForSelector('button[title="Recenter Map"]');
 
@@ -111,6 +113,8 @@ test('Customer gets rider location updates consistently as rider moves along rou
   });
 
   // 4. Rider posts move 1: (24.7985, 85.0115)
+  // The P5.3 guard rejects >120 km/h; leave enough time for the ~174 m hop.
+  await page.waitForTimeout(6000);
   const postRes1 = await request.post('/api/rider/location', {
     headers: { Authorization: `Bearer ${riderToken}`, 'Content-Type': 'application/json' },
     data: { lat: 24.7985, lng: 85.0115 },
@@ -134,6 +138,7 @@ test('Customer gets rider location updates consistently as rider moves along rou
   expect((dbRider1?.current_location as { lat: number; lng: number })?.lat).toBe(24.7985);
 
   // 5. Rider posts move 2: (24.7995, 85.0125)
+  await page.waitForTimeout(5000);
   const postRes2 = await request.post('/api/rider/location', {
     headers: { Authorization: `Bearer ${riderToken}`, 'Content-Type': 'application/json' },
     data: { lat: 24.7995, lng: 85.0125 },

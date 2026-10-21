@@ -89,12 +89,14 @@ const tapCOD = async () => {
 describe('business journeys (JT-1..JT-6) — goal-session verification', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.clearAllMocks();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) } as unknown as Response));
     (cancelOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true });
   });
   afterEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
     view?.unmount();
     view = null;
@@ -200,6 +202,31 @@ describe('business journeys (JT-1..JT-6) — goal-session verification', () => {
     });
     expect(createOrder).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith('/checkout/success?order_id=order-jt4');
+  });
+
+  it('P9: a failed COD attempt retried after reload reuses the same idempotency key', async () => {
+    seedCustomer(HOME.lat, HOME.lng);
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { total_amount: 495, delivery_fee: 45, distance_km: 4.35, discount_amount: 0 } });
+    (createOrder as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ success: true, data: { id: 'order-p9', total_amount: 495 } });
+
+    await mount();
+    await tapCOD();
+
+    const firstKey = (createOrder as ReturnType<typeof vi.fn>).mock.calls[0][0].idempotency_key;
+    expect(firstKey).toBeTruthy();
+    expect(mockPush).not.toHaveBeenCalled();
+
+    view!.unmount();
+    view = null;
+    await mount();
+    await tapCOD();
+
+    const secondKey = (createOrder as ReturnType<typeof vi.fn>).mock.calls[1][0].idempotency_key;
+    expect(secondKey).toBe(firstKey);
+    expect(mockPush).toHaveBeenCalledWith('/checkout/success?order_id=order-p9');
+    expect(sessionStorage.getItem('go4bite.checkout.idempotency.v1')).toBeNull();
   });
 
   it('JT-5: post-create drift — cancel removes the stranded row, no redirect', async () => {

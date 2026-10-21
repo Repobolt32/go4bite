@@ -81,6 +81,7 @@ describe('adminActions', () => {
     mocks.mockSelect.mockReturnValue(chain);
     mocks.mockInsert.mockReturnValue(chain);
     mocks.mockUpdate.mockReturnValue(chain);
+    mocks.mockEq.mockReturnValue(chain);
     mocks.mockUpsert.mockReturnValue(chain);
     mocks.mockDelete.mockReturnValue(chain);
   });
@@ -253,7 +254,25 @@ describe('adminActions', () => {
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
       
       expect(result.success).toBe(true);
-      expect(result.warning).toContain('Order cancelled, but automatic refund failed: Razorpay error. Please process refund manually.');
+      expect(result.warning).toContain('Order cancelled and refund flagged for retry: Razorpay error.');
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' });
+      expect(mocks.mockUpdate).not.toHaveBeenCalledWith({ payment_status: 'paid' });
+    });
+
+    it('P11: provider fetch failure after cancel never leaves cancelled+paid', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid', payment_method: 'online', total_amount: 240 }, error: null }) }) }) })
+        .mockReturnValueOnce(profileStub())
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, order_status: 'cancelled', payment_status: 'paid' }, error: null }) }) }) }) }) });
+
+      ownerMocks.mockInitiateRefund.mockResolvedValueOnce({ success: false, error: 'Failed to fetch payment details from Razorpay' });
+
+      const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
+
+      expect(result.success).toBe(true);
+      expect(result.warning).toContain('refund flagged for retry');
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' });
+      expect(mocks.mockUpdate).not.toHaveBeenCalledWith({ payment_status: 'paid' });
     });
 
     it('allows out_for_delivery -> cancelled (stage-3 return flow)', async () => {

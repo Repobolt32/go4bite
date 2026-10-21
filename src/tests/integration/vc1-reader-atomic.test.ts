@@ -1,7 +1,18 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
+import { signCustomerSession } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+
+const sessionCookie = vi.hoisted(() => ({ token: '' }));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === 'customer_session' && sessionCookie.token
+        ? { value: sessionCookie.token }
+        : undefined,
+  }),
+}));
 
 describe('VC1 — Reader never returns a mixed position/time pair (covers P2+P3)', () => {
   const TAG = `vc1_${Date.now()}`;
@@ -50,6 +61,7 @@ describe('VC1 — Reader never returns a mixed position/time pair (covers P2+P3)
 
     expect(orderErr).toBeNull();
     orderId = order!.id;
+    sessionCookie.token = await signCustomerSession('9000000000', [orderId]);
 
     // 3. Seed a stale rider_locations row with created_at = t1 (simulating failed insert residue)
     const { error: histErr } = await supabaseAdmin

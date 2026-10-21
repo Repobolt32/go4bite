@@ -355,6 +355,8 @@ describe('5.4 concurrent recoverStuckRefunds triggers exactly one refund', () =>
       id: 'order-stale-1',
       razorpay_payment_id: 'pay_stale_1',
       total_amount: 500,
+      order_status: 'cancelled',
+      delivered_at: null,
       updated_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
     });
     razorpayPkg.fetch.mockResolvedValue({ amount: 10000, amount_refunded: 0 });

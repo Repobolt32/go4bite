@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { SignJWT } from 'jose';
 import bcrypt from 'bcryptjs';
+import { signAdminSession } from '../../lib/auth';
 
 // E2E verification for the two owner-dashboard fixes branched off
 // batch/post-hoc-merge (fix/owner-search-offline-dispatch):
@@ -18,8 +18,6 @@ import bcrypt from 'bcryptjs';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey =
   process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const JWT_SECRET =
-  process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
 const supabase: SupabaseClient = createClient(supabaseUrl, supabaseKey);
 
@@ -50,12 +48,7 @@ function baseOrder(key: string, extra: Record<string, unknown>) {
 }
 
 async function signAdminJWT(): Promise<string> {
-  const encoder = new globalThis.TextEncoder();
-  const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
-    .sign(secret);
+  return signAdminSession();
 }
 
 async function ownerPage(page: Page, q: string): Promise<void> {
@@ -201,10 +194,15 @@ test.describe.serial('Search + offline-dispatch fixes', () => {
     await expect(card.first().locator('text=/trip won.t dispatch/')).toBeVisible({
       timeout: 20000,
     });
-    // Dispatch is disabled up-front for the offline batched trip.
+    // The pickup-OTP flow replaced owner-side dispatch for rider-held trips:
+    // the card shows "Awaiting rider arrival" and exposes no dispatch control,
+    // so an offline batched trip cannot be dispatched by a blocked click.
+    await expect(card.first().locator('text=Awaiting rider arrival')).toBeVisible({
+      timeout: 20000,
+    });
     await expect(
       card.first().locator('button:has-text("Out for Delivery")'),
-    ).toBeDisabled({ timeout: 10000 });
+    ).toHaveCount(0);
     expect(blockedAlerts).toEqual([]);
   });
 });

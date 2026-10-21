@@ -60,7 +60,9 @@ test.describe('1.4 distance service unavailable (keyless server)', () => {
       await page.locator('button[aria-label^="Add"]').first().click();
       await page.waitForSelector('a[href="/checkout"]', { timeout: 15000 });
       await page.click('a[href="/checkout"]');
-      await page.waitForURL('/checkout', { timeout: 15000 });
+      // The keyless server compiles this route on first hit; dev-cold
+      // compilation of / alone has been observed at 26-40s on this box.
+      await page.waitForURL('/checkout', { timeout: 60000 });
       await page.waitForSelector('#customer-name', { timeout: 15000 });
       await page.fill('#customer-name', 'Sweep 1.4');
       await page.fill('#customer-phone', phone);

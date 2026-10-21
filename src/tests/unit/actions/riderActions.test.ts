@@ -481,7 +481,7 @@ describe('riderActions', () => {
     });
 
     it('BUG-013: surfaces the DB cap trigger raise when the JS count raced past', async () => {
-      const mockOrder = { distance_km: 2, lat: null, lng: null };
+      const mockOrder = { distance_km: 2, duration_seconds: null, lat: null, lng: null, rider_earning: 40 };
       const mockRider = { phone: '8888888888' };
 
       mocks.mockFrom
@@ -615,6 +615,48 @@ describe('riderActions', () => {
       expect(distanceMocks.getGoogleMapsRouteData).not.toHaveBeenCalled();
     });
 
+    it('P18: refuses an accept when distance cannot be derived and no prior earning exists', async () => {
+      const mockOrder = { distance_km: null, duration_seconds: null, lat: null, lng: null, rider_earning: null };
+
+      mocks.mockFrom
+        .mockReturnValueOnce(mockRiderQuery)
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: null, rapido_booked_at: null }, error: null }) }) }) })
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: mockOrder, error: null }) }) }) });
+
+      const result = await acceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/route unavailable/i);
+      expect(mocks.mockFrom).toHaveBeenCalledTimes(3);
+    });
+
+    it('P18: preserves a stored earning when the route cannot be derived', async () => {
+      const mockOrder = { distance_km: null, duration_seconds: null, lat: null, lng: null, rider_earning: 55 };
+      let capturedUpdate: Record<string, unknown> | null = null;
+
+      mocks.mockFrom
+        .mockReturnValueOnce(mockRiderQuery)
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: null, rapido_booked_at: null }, error: null }) }) }) })
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: mockOrder, error: null }) }) }) })
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { phone: '8888888888', is_online: true }, error: null }) }) }) })
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ not: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) }) })
+        .mockReturnValueOnce({
+          update: (payload: Record<string, unknown>) => {
+            capturedUpdate = payload;
+            return {
+              eq: () => ({ is: () => ({ is: () => ({ in: () => ({ select: () => Promise.resolve({ data: [{ id: VALID_ORDER_ID }], error: null }) }) }) }) }),
+            };
+          },
+        });
+
+      const result = await acceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
+
+      expect(result.success).toBe(true);
+      expect((result as unknown as AcceptOrderSuccess).earning).toBe(55);
+      expect((capturedUpdate as unknown as { rider_earning: number }).rider_earning).toBe(55);
+      expect((capturedUpdate as Record<string, unknown>)).not.toHaveProperty('distance_km');
+    });
+
     it('BUG: estimate accept publishes INTEGER duration_seconds (DB column is integer)', async () => {
       const mockOrder = { distance_km: null, duration_seconds: null, lat: 24.795, lng: 85.015, prep_deadline: null, created_at: new Date().toISOString(), rider_earning: null };
       const mockRider = { phone: '8888888888', is_online: true };
@@ -651,7 +693,7 @@ describe('riderActions', () => {
     });
 
     it('should return error when order is already taken (zero rows updated)', async () => {
-      const mockOrder = { distance_km: 2, lat: null, lng: null };
+      const mockOrder = { distance_km: 2, duration_seconds: null, lat: null, lng: null, rider_earning: 40 };
       const mockRider = { phone: '8888888888' };
 
       mocks.mockFrom
@@ -692,7 +734,7 @@ describe('riderActions', () => {
     });
 
     it('should return error when FCFS update has DB error', async () => {
-      const mockOrder = { distance_km: 2, lat: null, lng: null };
+      const mockOrder = { distance_km: 2, duration_seconds: null, lat: null, lng: null, rider_earning: 40 };
       const mockRider = { phone: '8888888888' };
 
       mocks.mockFrom
@@ -816,7 +858,7 @@ describe('riderActions', () => {
     });
 
     it('should reject via FCFS guard when early check passes but order taken before update', async () => {
-      const mockOrder = { distance_km: 2, lat: null, lng: null };
+      const mockOrder = { distance_km: 2, duration_seconds: null, lat: null, lng: null, rider_earning: 40 };
       const mockRider = { phone: '8888888888' };
 
       mocks.mockFrom

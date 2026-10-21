@@ -51,6 +51,14 @@ const guardedUpdate = (data: Record<string, unknown>) => ({
   }),
 });
 
+const flagUpdate = () => ({
+  update: () => ({
+    eq: () => ({
+      eq: () => Promise.resolve({ error: null }),
+    }),
+  }),
+});
+
 describe('updateOrderStatus stage-aware refund', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -76,7 +84,8 @@ describe('updateOrderStatus stage-aware refund', () => {
         }),
       )
       .mockReturnValueOnce(profileRead({ tax_enabled: true, gst_rate: 5 }))
-      .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }));
+      .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }))
+      .mockReturnValueOnce(flagUpdate());
 
     const result = await updateOrderStatus(VALID_ORDER, 'cancelled', 'customer walk-off');
 
@@ -140,7 +149,8 @@ describe('updateOrderStatus stage-aware refund', () => {
             }),
           };
         },
-      });
+      })
+      .mockReturnValueOnce(flagUpdate());
 
     await updateOrderStatus(VALID_ORDER, 'cancelled', 'customer walk-off');
 

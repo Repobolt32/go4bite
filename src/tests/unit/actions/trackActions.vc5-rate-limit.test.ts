@@ -3,6 +3,17 @@ import { _store } from '@/lib/rateLimit';
 
 const mockFrom = vi.fn();
 
+vi.mock('@/lib/auth', () => ({
+  verifyCustomerSession: async () => ({
+    success: true,
+    session: {
+      phone: '',
+      orderIds: ['22222222-2222-2222-2222-222222222222'],
+      phoneVerified: false,
+    },
+  }),
+}));
+
 vi.mock('@/lib/supabaseAdmin', () => ({
   supabaseAdmin: {
     from: (...args: unknown[]) => mockFrom(...args),

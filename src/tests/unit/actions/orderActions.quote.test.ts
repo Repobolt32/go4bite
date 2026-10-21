@@ -6,8 +6,14 @@ const dist = vi.hoisted(() => ({ getGoogleMapsRouteData: vi.fn() }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({ supabaseAdmin: { from: svc.from, rpc: svc.rpc } }));
 vi.mock('@/app/actions/distanceActions', () => ({ getGoogleMapsRouteData: dist.getGoogleMapsRouteData }));
-vi.mock('@/lib/license', () => ({ getLicenseState: vi.fn().mockResolvedValue('active') }));
-vi.mock('@/lib/rateLimit', () => ({ rateLimit: vi.fn(() => ({ allowed: true, remaining: 9 })) }));
+const licenseMock = vi.hoisted(() => ({ getLicenseState: vi.fn() }));
+const rateLimitMock = vi.hoisted(() => ({ rateLimit: vi.fn() }));
+
+vi.mock('@/lib/license', () => ({ getLicenseState: licenseMock.getLicenseState }));
+vi.mock('@/lib/rateLimit', () => ({ rateLimit: rateLimitMock.rateLimit }));
+vi.mock('next/headers', () => ({
+  headers: vi.fn(async () => ({ get: (name: string) => (name === 'x-real-ip' ? '203.0.113.9' : null) })),
+}));
 vi.mock('@/lib/razorpayCredentials', () => ({
   PaymentTenantError: class PaymentTenantError extends Error {
     constructor(m: string) {
@@ -44,6 +50,10 @@ const chainFor = (table: string) => {
 
 describe('quoteOrder (price preview — no DB write)', () => {
   beforeEach(() => {
+    licenseMock.getLicenseState.mockReset();
+    licenseMock.getLicenseState.mockResolvedValue('active');
+    rateLimitMock.rateLimit.mockReset();
+    rateLimitMock.rateLimit.mockReturnValue({ allowed: true, remaining: 9 });
     svc.from.mockReset();
     svc.rpc.mockReset();
     svc.rpc.mockImplementation(() => {
@@ -72,6 +82,72 @@ describe('quoteOrder (price preview — no DB write)', () => {
       expect(result.data.discount_amount).toBe(0);
     }
     expect(svc.rpc).not.toHaveBeenCalled();
+  });
+
+  it('P6: a locked license blocks the quote before any DB or Google call', async () => {
+    licenseMock.getLicenseState.mockResolvedValue('locked');
+    const result = await quoteOrder(validInput);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error).toContain('temporarily unavailable');
+    expect(svc.from).not.toHaveBeenCalled();
+    expect(dist.getGoogleMapsRouteData).not.toHaveBeenCalled();
+  });
+
+  it('P6: quotes are budgeted per client network', async () => {
+    rateLimitMock.rateLimit.mockReturnValue({ allowed: false, remaining: 0 });
+    const previous = process.env.VERCEL;
+    process.env.VERCEL = '1';
+    try {
+      const result = await quoteOrder(validInput);
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error).toContain('Too many price checks');
+      expect(rateLimitMock.rateLimit).toHaveBeenCalledWith('quote_order_ip_203.0.113.9', 10);
+      expect(svc.from).not.toHaveBeenCalled();
+      expect(dist.getGoogleMapsRouteData).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = previous;
+    }
+  });
+
+  it('P6: 100 quote attempts from one network reach Google at most 10 times', async () => {
+    let attempts = 0;
+    rateLimitMock.rateLimit.mockImplementation(() => {
+      attempts++;
+      return { allowed: attempts <= 10, remaining: Math.max(0, 10 - attempts) };
+    });
+    let googleCalls = 0;
+    dist.getGoogleMapsRouteData.mockImplementation(async () => {
+      googleCalls++;
+      return { distanceKm: 2.5, durationSeconds: 300 };
+    });
+    const previous = process.env.VERCEL;
+    process.env.VERCEL = '1';
+    try {
+      for (let i = 0; i < 100; i++) {
+        await quoteOrder({ ...validInput, lat: 25 + i * 0.001 });
+      }
+      expect(attempts).toBe(100);
+      expect(googleCalls).toBe(10);
+    } finally {
+      if (previous === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = previous;
+    }
+  });
+
+  it('P6: the license gate fails closed in production when the license lookup throws', async () => {
+    licenseMock.getLicenseState.mockRejectedValue(new Error('license service down'));
+    const previous = process.env.NODE_ENV;
+    // @ts-expect-error NODE_ENV is writable in tests
+    process.env.NODE_ENV = 'production';
+    try {
+      const result = await quoteOrder(validInput);
+      expect(result.success).toBe(false);
+      expect(svc.from).not.toHaveBeenCalled();
+    } finally {
+      // @ts-expect-error NODE_ENV is writable in tests
+      process.env.NODE_ENV = previous;
+    }
   });
 
   it('fails with the same menu-unavailable error as createOrder', async () => {

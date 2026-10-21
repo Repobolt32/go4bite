@@ -14,6 +14,9 @@ vi.mock('@/lib/razorpayCredentials', () => ({
   isRazorpayConfigured: mocks.mockIsConfigured,
 }));
 
+const heartbeatMocks = vi.hoisted(() => ({ recordCronHeartbeat: vi.fn(async () => undefined) }));
+vi.mock('@/lib/cronHeartbeat', () => ({ recordCronHeartbeat: heartbeatMocks.recordCronHeartbeat }));
+
 import { GET } from '@/app/api/cron/recover-refunds/route';
 
 function req(secret?: string) {

@@ -31,10 +31,12 @@ vi.mock('next/headers', () => ({
 
 import { getOrdersByPhone, getOrderById } from '@/app/actions/trackActions';
 
+const VALID_UUID = '11111111-1111-1111-1111-111111111111';
+
 describe('trackActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['1', '2', 'order-1'] } });
+    authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['1', '2', 'order-1', VALID_UUID] } });
     const chain = {
       select: mocks.mockSelect,
       eq: mocks.mockEq,
@@ -95,10 +97,7 @@ describe('trackActions', () => {
   });
 
   describe('getOrderById', () => {
-    const VALID_UUID = '11111111-1111-1111-1111-111111111111';
-
-    it('returns the order for a valid UUID without any customer session (bearer-capability)', async () => {
-      authMocks.verifyCustomerSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+    it('returns the order when the signed customer session includes this order id', async () => {
       const mockData = { id: VALID_UUID, friendly_id: 'F001', order_status: 'created', total_amount: 200, customer_phone: '1234567890', items: '[{"name":"Pizza","quantity":1}]' };
       mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
 
@@ -107,8 +106,37 @@ describe('trackActions', () => {
       if (result.success) {
         expect(result.order.id).toBe(VALID_UUID);
       }
-      // The per-order URL is authorized by the unguessable UUID alone.
-      expect(authMocks.verifyCustomerSession).not.toHaveBeenCalled();
+    });
+
+    it('P2: the order UUID alone is not a credential — no session returns not_found with zero DB access', async () => {
+      authMocks.verifyCustomerSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+
+      const result = await getOrderById(VALID_UUID);
+      expect(result).toEqual({ success: false, reason: 'not_found' });
+      expect(mocks.mockSelect).not.toHaveBeenCalled();
+    });
+
+    it('P2: a session scoped to another order cannot read this order', async () => {
+      authMocks.verifyCustomerSession.mockResolvedValue({
+        success: true,
+        session: { phone: '1234567890', orderIds: ['different-order'], phoneVerified: false },
+      });
+
+      const result = await getOrderById(VALID_UUID);
+      expect(result).toEqual({ success: false, reason: 'not_found' });
+      expect(mocks.mockSelect).not.toHaveBeenCalled();
+    });
+
+    it('P2: a phone-verified session for another phone cannot read this order', async () => {
+      authMocks.verifyCustomerSession.mockResolvedValue({
+        success: true,
+        session: { phone: '9999999999', orderIds: [VALID_UUID], phoneVerified: true },
+      });
+      const mockData = { id: VALID_UUID, order_status: 'created', customer_phone: '1234567890', items: '[]' };
+      mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: mockData, error: null }) }) });
+
+      const result = await getOrderById(VALID_UUID);
+      expect(result).toEqual({ success: false, reason: 'not_found' });
     });
 
     it('rejects a non-UUID id as not_found without querying the DB', async () => {

@@ -51,6 +51,40 @@ describe('HUNT-021 — fresh-DB bootstrap', () => {
       const { applied, total } = await replay({ dir: MIGRATIONS_DIR, client });
       expect(total).toBeGreaterThan(50);
       expect(applied).toBe(total);
+
+      // P14: a table created after all migrations must be deny-by-default for
+      // the public client roles. The old default ACL granted anon SELECT to
+      // every future table, so this canary was world-readable without RLS.
+      await client.query('CREATE TABLE public.vc_canary (id integer primary key, secret text)');
+      await client.query("INSERT INTO public.vc_canary (id, secret) VALUES (1, 'pii')");
+      await client.query('CREATE SEQUENCE public.vc_canary_seq');
+
+      await client.query('SET ROLE anon');
+      try {
+        await expect(
+          client.query('SELECT secret FROM public.vc_canary'),
+        ).rejects.toThrow(/permission denied/i);
+        await expect(
+          client.query("SELECT nextval('public.vc_canary_seq')"),
+        ).rejects.toThrow(/permission denied/i);
+      } finally {
+        await client.query('RESET ROLE');
+      }
+
+      const defaultAcl = await client.query<{ count: string }>(`
+        SELECT count(*)::text AS count
+          FROM pg_default_acl d
+          JOIN pg_namespace n ON n.oid = d.defaclnamespace
+         WHERE n.nspname = 'public'
+           AND d.defaclobjtype IN ('r', 'S')
+           AND EXISTS (
+             SELECT 1
+               FROM aclexplode(d.defaclacl) e
+               JOIN pg_roles r ON r.oid = e.grantee
+              WHERE r.rolname IN ('anon', 'authenticated')
+           )
+      `);
+      expect(defaultAcl.rows[0]?.count).toBe('0');
     } finally {
       await client.end().catch(() => {});
       await pg.stop().catch(() => {});

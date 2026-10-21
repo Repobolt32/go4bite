@@ -42,7 +42,9 @@ async function stubGeolocation(page: Page, latitude: number, longitude: number) 
   );
 }
 
-const GEO_NEAR = { latitude: 24.7975, longitude: 85.01 } as const;
+// Far enough from the restaurant that quoteOrder does not invoke the
+// proximity-pin address-verification path (which needs a geocodable address).
+const GEO_NEAR = { latitude: 24.8075, longitude: 85.01 } as const;
 
 test('repro: rapid double-click on COD creates exactly one order (recounted after settle)', async ({
   page,
@@ -90,6 +92,81 @@ test('repro: rapid double-click on COD creates exactly one order (recounted afte
       .eq('customer_phone', phone)
       .order('created_at', { ascending: true });
     console.log(`REPRO phone=${phone} rows=${JSON.stringify(data)}`);
+    expect(data ?? []).toHaveLength(1);
+  } finally {
+    const { data } = await supabase.from('orders').select('id').eq('customer_phone', phone);
+    for (const row of data ?? []) {
+      await supabase.from('order_items').delete().eq('order_id', (row as { id: string }).id);
+      await supabase.from('orders').delete().eq('id', (row as { id: string }).id);
+    }
+  }
+});
+
+test('P9: a retry after a lost createOrder response reuses the same idempotency key', async ({
+  page,
+  context,
+}: {
+  page: Page;
+  context: BrowserContext;
+}) => {
+  test.setTimeout(180000);
+  const phone = uniqPhone('97');
+  let intercepted = false;
+
+  try {
+    await context.grantPermissions(['geolocation']);
+    await page.goto('/');
+    await page.waitForSelector('button[aria-label^="Add"]', { timeout: 30000 });
+    await page.locator('button[aria-label^="Add"]').first().click();
+    await page.waitForSelector('a[href="/checkout"]', { timeout: 15000 });
+    await page.click('a[href="/checkout"]');
+    await page.waitForURL('/checkout', { timeout: 15000 });
+    await page.waitForSelector('#customer-name', { timeout: 15000 });
+    await page.fill('#customer-name', 'P9 Retry');
+    await page.fill('#customer-phone', phone);
+    await page.fill('#delivery-address', '456 Retry Road, Test City');
+    await stubGeolocation(page, GEO_NEAR.latitude, GEO_NEAR.longitude);
+    await page.click('button:has-text("Detect Location")');
+    await expect
+      .poll(
+        async () => {
+          const text = ((await page.locator('p.text-xs.font-bold.mt-2').textContent().catch(() => '')) || '').toLowerCase();
+          return text.includes('verified') || text.includes('in range') ? 'verified' : text.slice(0, 80);
+        },
+        { timeout: 30000, intervals: [500] }
+      )
+      .toBe('verified');
+
+    // The server commits the order, but the client never receives the response.
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      if (!intercepted && request.method() === 'POST') {
+        const body = request.postData() ?? '';
+        if (body.includes('idempotency_key')) {
+          intercepted = true;
+          await route.fetch();
+          await route.abort('failed');
+          return;
+        }
+      }
+      await route.continue();
+    });
+
+    const cod = page.locator('button:has-text("Cash on Delivery")');
+    await expect(cod).toBeEnabled({ timeout: 30000 });
+    await cod.click();
+    await expect(cod).toBeEnabled({ timeout: 30000 });
+
+    // Second attempt must reuse the persisted key and resolve to the existing order.
+    await cod.click();
+    await page.waitForURL(/\/checkout\/success/, { timeout: 60000 });
+    await page.waitForTimeout(6000);
+
+    const { data } = await supabase
+      .from('orders')
+      .select('id, idempotency_key')
+      .eq('customer_phone', phone);
+    console.log(`P9 phone=${phone} rows=${JSON.stringify(data)}`);
     expect(data ?? []).toHaveLength(1);
   } finally {
     const { data } = await supabase.from('orders').select('id').eq('customer_phone', phone);

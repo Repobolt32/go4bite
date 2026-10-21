@@ -86,22 +86,23 @@ export function createE2EClient(): SupabaseClient {
 }
 
 /**
- * Makes the target database hermetic for menu-dependent specs: when no
- * available menu item exists at all, upserts a small fixed E2E menu.
- * Idempotent — no-op once any available item exists (seeded or real).
+ * Makes the target database hermetic for menu-dependent specs: when fewer than
+ * three available menu items exist, upserts a small fixed E2E menu.
+ * Idempotent — no-op once the menu has at least three available items.
+ * Three is the minimum asserted by tests/capacitor-cart.spec.ts.
  */
 export async function ensureE2EMenu(supabase: SupabaseClient): Promise<boolean> {
   const { data: existing, error: existingError } = await supabase
     .from('menu_items')
     .select('id')
     .eq('is_available', true)
-    .limit(1);
+    .limit(3);
 
   if (existingError) {
     throw new Error(`[e2e-seed] menu lookup failed: ${existingError.message}`);
   }
 
-  if (existing && existing.length > 0) {
+  if (existing && existing.length >= 3) {
     return false;
   }
 

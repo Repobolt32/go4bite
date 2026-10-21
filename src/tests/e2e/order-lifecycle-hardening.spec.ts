@@ -25,7 +25,7 @@ async function signAdminJWT(): Promise<string> {
 
 async function signRiderJWT(rider: { id: string; name: string; phone: string }): Promise<string> {
   const secret = new globalThis.TextEncoder().encode(JWT_SECRET);
-  return new SignJWT({ id: rider.id, name: rider.name, phone: rider.phone })
+  return new SignJWT({ id: rider.id, name: rider.name, phone: rider.phone, role: 'rider' })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('7d')
     .sign(secret);

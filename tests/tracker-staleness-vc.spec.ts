@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 import { signRiderSession } from '../src/lib/auth';
+import { setCustomerSession } from '../src/tests/e2e/e2eSession';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -24,7 +25,8 @@ test.beforeAll(async () => {
       is_active: true,
       is_online: true,
       current_location: { lat: 24.7975, lng: 85.01 },
-      location_updated_at: new Date().toISOString(),
+      // VC2 posts a ~77 m move; a 5 s-old stamp keeps it under 120 km/h.
+      location_updated_at: new Date(Date.now() - 5000).toISOString(),
     })
     .select()
     .single();
@@ -72,6 +74,12 @@ test.afterAll(async () => {
 });
 
 test.describe('BUG-064 Follow-up Verification Criteria', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  test.beforeEach(async ({ page }) => {
+    await setCustomerSession(page, '9111122222', [testOrderId!]);
+  });
+
   test('VC2 — Client clock drift cannot move the badge (RED · covers P1)', async ({ page, request }) => {
     // 1. Rider posts one real fix via real writer HTTP endpoint
     const postRes = await request.post('/api/rider/location', {

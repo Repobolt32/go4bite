@@ -40,16 +40,24 @@ const supabaseMocks = vi.hoisted(() => ({
   mockEq: vi.fn(),
   mockMaybeSingle: vi.fn(),
   mockUpsert: vi.fn(),
+  mockRpc: vi.fn(),
 }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
-  supabaseAdmin: { from: (...args: unknown[]) => supabaseMocks.mockFrom(...args) },
+  supabaseAdmin: {
+    from: (...args: unknown[]) => supabaseMocks.mockFrom(...args),
+    rpc: (...args: unknown[]) => supabaseMocks.mockRpc(...args),
+  },
 }));
 
-const authMocks = vi.hoisted(() => ({ mockVerifyAdminSession: vi.fn() }));
+const authMocks = vi.hoisted(() => ({
+  mockVerifyAdminSession: vi.fn(),
+  mockSignAdminSession: vi.fn(),
+}));
 
 vi.mock('@/lib/auth', () => ({
   verifyAdminSession: authMocks.mockVerifyAdminSession,
+  signAdminSession: authMocks.mockSignAdminSession,
 }));
 
 import { login, logout, changePassword } from '@/app/actions/authActions';
@@ -69,7 +77,9 @@ describe('authActions', () => {
     supabaseMocks.mockEq.mockReturnValue({ maybeSingle: supabaseMocks.mockMaybeSingle });
     supabaseMocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     supabaseMocks.mockUpsert.mockResolvedValue({ error: null });
+    supabaseMocks.mockRpc.mockResolvedValue({ data: 1, error: null });
     authMocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+    authMocks.mockSignAdminSession.mockResolvedValue('mock-jwt-token');
   });
 
   it('should login with correct password', async () => {
@@ -193,7 +203,9 @@ describe('login with owner password override', () => {
     supabaseMocks.mockEq.mockReturnValue({ maybeSingle: supabaseMocks.mockMaybeSingle });
     supabaseMocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     supabaseMocks.mockUpsert.mockResolvedValue({ error: null });
+    supabaseMocks.mockRpc.mockResolvedValue({ data: 1, error: null });
     authMocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+    authMocks.mockSignAdminSession.mockResolvedValue('mock-jwt-token');
   });
   it('rejects the env password once an override hash exists', async () => {
     mockHeadersGet.mockReturnValue('127.0.0.1');
@@ -227,7 +239,9 @@ describe('changePassword', () => {
     supabaseMocks.mockEq.mockReturnValue({ maybeSingle: supabaseMocks.mockMaybeSingle });
     supabaseMocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     supabaseMocks.mockUpsert.mockResolvedValue({ error: null });
+    supabaseMocks.mockRpc.mockResolvedValue({ data: 1, error: null });
     authMocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+    authMocks.mockSignAdminSession.mockResolvedValue('mock-jwt-token');
     vi.mocked(checkLicense).mockResolvedValue({ state: 'unconfigured' } as Awaited<ReturnType<typeof checkLicense>>);
   });
 

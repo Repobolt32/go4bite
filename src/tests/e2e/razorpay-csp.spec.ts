@@ -13,6 +13,9 @@ const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERV
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const TEST_PHONE = `9555${Date.now().toString().slice(-7)}`;
+const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+const RAZORPAY_SKIP_REASON =
+  'requires RAZORPAY_* test keys (NEXT_PUBLIC_RAZORPAY_KEY_ID, RAZORPAY_KEY_ID/SECRET)';
 const RESTO_LAT = 24.79;
 const RESTO_LNG = 85.01;
 
@@ -91,11 +94,12 @@ test.describe('Razorpay checkout CSP fix', () => {
   }
 
   test('checkout SDK loads and Pay button unlocks once ready', async ({ page }) => {
+    test.skip(!RAZORPAY_KEY_ID, RAZORPAY_SKIP_REASON);
     const violations = await collectCspViolations(page);
 
     const sdkResponse = page.waitForResponse(
       (res) => res.url().includes('checkout.razorpay.com/v1/checkout.js'),
-      { timeout: 20000 }
+      { timeout: 45000 }
     );
 
     await seedCartAndLocation(page);
@@ -116,12 +120,13 @@ test.describe('Razorpay checkout CSP fix', () => {
   });
 
   test('payment modal opens without CSP violations', async ({ page }) => {
+    test.skip(!RAZORPAY_KEY_ID, RAZORPAY_SKIP_REASON);
     test.setTimeout(150000);
     const violations = await collectCspViolations(page);
 
     const sdkResponse = page.waitForResponse(
       (res) => res.url().includes('checkout.razorpay.com/v1/checkout.js'),
-      { timeout: 20000 }
+      { timeout: 45000 }
     );
 
     await seedCartAndLocation(page);

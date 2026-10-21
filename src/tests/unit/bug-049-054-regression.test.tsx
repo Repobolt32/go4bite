@@ -37,7 +37,6 @@ vi.mock('lucide-react', async (importOriginal) => {
   };
 });
 
-let channelSubscribeCallback: ((status: string) => void) | null = null;
 const mockUnsubscribe = vi.fn();
 const mockRemoveChannel = vi.fn();
 
@@ -52,15 +51,9 @@ vi.mock('@/lib/supabase', () => ({
     })),
     channel: vi.fn(() => ({
       on: vi.fn(() => ({
-        subscribe: vi.fn((cb?: (status: string) => void) => {
-          if (cb) channelSubscribeCallback = cb;
-          return { unsubscribe: mockUnsubscribe };
-        }),
+        subscribe: vi.fn(() => ({ unsubscribe: mockUnsubscribe })),
       })),
-      subscribe: vi.fn((cb?: (status: string) => void) => {
-        if (cb) channelSubscribeCallback = cb;
-        return { unsubscribe: mockUnsubscribe };
-      }),
+      subscribe: vi.fn(() => ({ unsubscribe: mockUnsubscribe })),
     })),
     removeChannel: (...args: unknown[]) => mockRemoveChannel(...args),
   },
@@ -74,7 +67,6 @@ describe('BUG-049 OrderTracker poll interval leak', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mockGetRiderLocation.mockReset();
-    channelSubscribeCallback = null;
     mockUnsubscribe.mockClear();
     mockRemoveChannel.mockClear();
   });
@@ -132,7 +124,6 @@ describe('BUG-050 trailingTimerRef leak', () => {
     vi.useFakeTimers();
     mockGetRiderLocation.mockReset();
     mockGetRiderLocation.mockResolvedValue({ riderId: 'r1', location: { lat: 1, lng: 1 }, locationTs: '2026-10-12T11:00:00Z' });
-    channelSubscribeCallback = null;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -165,43 +156,46 @@ describe('BUG-050 trailingTimerRef leak', () => {
   });
 });
 
-describe('BUG-053 fake Live Sync badge', () => {
+describe('BUG-053/P1 Live Sync badge without anon realtime', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mockGetRiderLocation.mockResolvedValue({ riderId: 'r1', location: { lat: 1, lng: 1 }, locationTs: '2026-10-12T11:00:00Z' });
-    channelSubscribeCallback = null;
     mockUnsubscribe.mockClear();
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('shows Reconnecting initially and Live Sync only after SUBSCRIBED', async () => {
+  it('never claims Live Sync from an anonymous subscription', async () => {
     const { default: OrderTracker } = await import('@/components/OrderTracker');
+    const { supabase } = await import('@/lib/supabase');
     render(<OrderTracker orderId="order-053" initialStatus="confirmed" />);
 
     await act(async () => { vi.advanceTimersByTime(0); });
 
-    // Before fix, badge always shows Live Sync: Active
-    // After fix, initially Reconnecting... until SUBSCRIBED
+    // P1 removed the anon realtime channel entirely. Without server-pushed
+    // location data the badge must stay in its honest Reconnecting state.
+    expect(supabase.channel).not.toHaveBeenCalled();
     expect(screen.getByText(/Reconnecting/i)).toBeInTheDocument();
     expect(screen.queryByText(/Live Sync: Active/i)).not.toBeInTheDocument();
-
-    // Simulate successful subscription
-    await act(async () => { channelSubscribeCallback?.('SUBSCRIBED'); });
-
-    expect(screen.getByText(/Live Sync: Active/i)).toBeInTheDocument();
   });
 
-  it('shows Reconnecting on CHANNEL_ERROR', async () => {
+  it('shows Live Sync when the server-tracked location prop arrives', async () => {
     const { default: OrderTracker } = await import('@/components/OrderTracker');
-    render(<OrderTracker orderId="order-053-err" initialStatus="confirmed" />);
+    const { rerender } = render(<OrderTracker orderId="order-053-ok" initialStatus="out_for_delivery" />);
     await act(async () => { vi.advanceTimersByTime(0); });
-    await act(async () => { channelSubscribeCallback?.('SUBSCRIBED'); });
-    expect(screen.getByText(/Live Sync: Active/i)).toBeInTheDocument();
 
-    await act(async () => { channelSubscribeCallback?.('CHANNEL_ERROR'); });
-    expect(screen.getByText(/Reconnecting/i)).toBeInTheDocument();
+    rerender(
+      <OrderTracker
+        orderId="order-053-ok"
+        initialStatus="out_for_delivery"
+        riderLocationProp={{ lat: 1, lng: 1 }}
+        locationTsProp="2026-10-12T11:00:00Z"
+      />
+    );
+    await act(async () => { vi.advanceTimersByTime(0); });
+
+    expect(screen.getByText(/Live Sync: Active/i)).toBeInTheDocument();
   });
 });
 

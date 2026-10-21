@@ -11,6 +11,9 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
+const heartbeatMocks = vi.hoisted(() => ({ recordCronHeartbeat: vi.fn(async () => undefined) }));
+vi.mock('@/lib/cronHeartbeat', () => ({ recordCronHeartbeat: heartbeatMocks.recordCronHeartbeat }));
+
 import { GET } from '@/app/api/cron/complete-stuck-orders/route';
 
 function req(secret?: string) {

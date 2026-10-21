@@ -85,6 +85,26 @@ describe('classifyPaymentDivergence (HUNT-013)', () => {
     expect(classifyPaymentDivergence(order, null, 45000)).toBe('untraceable-provider-order');
   });
 
+  it('P5: a partial provider refund is not an amount mismatch', () => {
+    expect(
+      classifyPaymentDivergence(
+        { ...order, payment_status: 'paid' },
+        { id: 'p', status: 'captured', amount: 45000, amount_refunded: 5000 },
+        45000,
+      ),
+    ).toBe('already-refunded');
+  });
+
+  it('P5: a fully refunded provider payment is left alone', () => {
+    expect(
+      classifyPaymentDivergence(
+        { ...order, payment_status: 'refunded' },
+        { id: 'p', status: 'captured', amount: 45000, amount_refunded: 45000 },
+        45000,
+      ),
+    ).toBe('already-refunded');
+  });
+
   it('passes a consistent paid order', () => {
     expect(
       classifyPaymentDivergence(

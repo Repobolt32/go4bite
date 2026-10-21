@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { SignJWT } from 'jose';
+import { signAdminSession, signRiderSession } from '../src/lib/auth';
+import { setCustomerSession } from '../src/tests/e2e/e2eSession';
 
 // Verification criteria for plan 2026-10-14-cod-revenue-and-google-cost-cuts.
 // Real-browser + real-DB runs; each test maps 1:1 to a plan criterion.
@@ -9,7 +10,6 @@ import { SignJWT } from 'jose';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseKey);
-const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
 const TAG = `vcq_${Date.now().toString().slice(-8)}`;
 const RIDER_PHONE = `9966${TAG.slice(-6)}`;
@@ -25,19 +25,11 @@ const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 async function signAdminToken(): Promise<string> {
-  const encoder = new globalThis.TextEncoder();
-  return new SignJWT({ role: 'admin' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
-    .sign(encoder.encode(JWT_SECRET));
+  return signAdminSession();
 }
 
 async function signRiderToken(): Promise<string> {
-  const encoder = new globalThis.TextEncoder();
-  return new SignJWT({ id: riderId, name: `${TAG}_Rider`, phone: RIDER_PHONE })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('7d')
-    .sign(encoder.encode(JWT_SECRET));
+  return signRiderSession({ id: riderId, name: `${TAG}_Rider`, phone: RIDER_PHONE });
 }
 
 async function seedOrder(
@@ -63,6 +55,8 @@ async function seedOrder(
     rider_started_at: opts.started ? new Date().toISOString() : null,
     order_status: status,
     rider_accepted_at: opts.unassigned ? null : new Date().toISOString(),
+    // VC-5.2 proof gate: out_for_delivery implies the pickup code was verified.
+    pickup_otp_verified_at: status === 'out_for_delivery' ? new Date().toISOString() : null,
   }).select('id').single();
   if (error || !data) throw new Error(`seed order failed: ${error?.message}`);
   console.log(`[SEED] ${suffix} id=${data.id} unassigned=${opts.unassigned} status=${status}`);
@@ -109,6 +103,7 @@ test.describe('COD revenue + Google cost cuts — verification criteria', () => 
       if (GOOGLE_EXPENSE.test(req.url())) googleCalls.push(req.url());
     });
 
+    await setCustomerSession(page, '9000000000', [orderTracker]);
     await page.goto(`/track/order/${orderTracker}`);
     await page.waitForSelector('[data-testid="live-rider-map"]', { timeout: 30000 });
 
@@ -125,6 +120,12 @@ test.describe('COD revenue + Google cost cuts — verification criteria', () => 
   });
 
   test('VC-R1 — rider-UI deliver flips COD payment_status to paid (Task 1)', async ({ page }) => {
+    // Delivery requires proof of presence: put the rider at the drop address
+    // (the tracker test above moved them back toward the restaurant).
+    await supabase.from('riders').update({
+      current_location: { lat: 24.7739, lng: 85.0037 },
+      location_updated_at: new Date().toISOString(),
+    }).eq('id', riderId);
     const riderToken = await signRiderToken();
     await page.context().addCookies([
       { name: 'rider_session', value: riderToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },

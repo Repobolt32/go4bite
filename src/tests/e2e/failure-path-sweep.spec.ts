@@ -69,7 +69,11 @@ async function stubGeolocation(page: Page, latitude: number, longitude: number) 
   );
 }
 
-const GEO_NEAR = { latitude: 24.7975, longitude: 85.01 } as const;
+// ~1.1km north of the restaurant: in range, but outside the 50m proximity
+// override that requires a verifiable address.
+const RESTO_LAT = Number(process.env.NEXT_PUBLIC_RESTO_LAT || 24.7975);
+const RESTO_LNG = Number(process.env.NEXT_PUBLIC_RESTO_LNG || 85.01);
+const GEO_NEAR = { latitude: RESTO_LAT + 0.01, longitude: RESTO_LNG } as const;
 // Patna Junction â€” ~90km road distance, far beyond the 10km default radius.
 const GEO_FAR = { latitude: 25.6013, longitude: 85.1437 } as const;
 
