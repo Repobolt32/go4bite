@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { logger } from '@/lib/logger';
 import { checkCronAuth } from '@/lib/cronAuth';
+import { recordCronHeartbeat } from '@/lib/cronHeartbeat';
 
 /**
  * Closes riderless out_for_delivery orders that have been open for >2 hours.
@@ -24,14 +25,17 @@ export async function GET(req: NextRequest) {
 
     if (error) {
       logger.error('[cron/complete-stuck-orders] RPC failed:', error);
+      await recordCronHeartbeat('complete-stuck-orders', 'error', error.message);
       return NextResponse.json({ error: 'RPC failed', detail: error.message }, { status: 500 });
     }
 
     const completed = data ?? 0;
     logger.log(`[cron/complete-stuck-orders] auto-completed ${completed} stuck orders`);
+    await recordCronHeartbeat('complete-stuck-orders', 'ok', { completed });
     return NextResponse.json({ ok: true, completed });
   } catch (err) {
     logger.error('[cron/complete-stuck-orders] internal error:', err);
+    await recordCronHeartbeat('complete-stuck-orders', 'error', err instanceof Error ? err.message : 'internal error');
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

@@ -7,7 +7,7 @@ import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, C
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
 import LiveRiderMap from '@/components/LiveRiderMap';
 import { restaurant } from '../../config/restaurant';
-import { supabase } from '@/lib/supabase';
+
 
 const steps = [
   {
@@ -48,7 +48,6 @@ export default function OrderTracker({
   initialRiderPhone,
   initialRapidoBookedAt,
   etaMinutesProp = null,
-  riderIdProp = null,
   routePolyline = null,
   orderLat,
   orderLng,
@@ -194,47 +193,15 @@ export default function OrderTracker({
     }
   }, []);
 
-  // Layer 4: live rider dots. rider_locations has a deliberate read-only anon
-  // window (20261015120000_tracking_pipeline.sql), so this subscription works
-  // for the customer. The 10 s poll in the parent page remains as a backstop.
-  useEffect(() => {
-    const handleStatus = (status: string) => {
-      if (status === 'SUBSCRIBED') setRealtimeConnected(true);
-      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        setRealtimeConnected(false);
-      }
-    };
-
-    const channel = supabase.channel(`order-tracker-conn-${orderId}`);
-    if (riderIdProp) {
-      channel.on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'rider_locations',
-          filter: `rider_id=eq.${riderIdProp}`,
-        },
-        (payload) => {
-          const row = payload.new as { lat?: unknown; lng?: unknown; created_at?: unknown };
-          if (typeof row.lat !== 'number' || typeof row.lng !== 'number') return;
-          acceptFix({ lat: row.lat, lng: row.lng });
-          if (typeof row.created_at === 'string') updateFixTs(row.created_at);
-        },
-      );
-    }
-    channel.subscribe(handleStatus);
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [orderId, riderIdProp, acceptFix, updateFixTs]);
-
+  // P1: rider_locations is no longer readable by the anon key (and is out of
+  // the realtime publication). Tracking is driven exclusively by the
+  // rate-limited server action poll, which also feeds riderLocationProp.
   // IB5: Sync rider location and fix timestamp from props when parent drives the poll
   useEffect(() => {
     if (riderLocationProp !== undefined) {
       if (riderLocationProp) {
         acceptFix(riderLocationProp);
+        setRealtimeConnected(true);
       }
       updateFixTs(locationTsProp);
     }

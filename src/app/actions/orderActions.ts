@@ -298,13 +298,37 @@ export type QuoteResult =
 
 /**
  * Price-only preview for the checkout modal: same validation + pricing
- * pipeline as createOrder, but NO license gate, NO rate-limit budget,
- * NO idempotency read, and NO DB write. Fee route uses the same leg cache,
- * so repeated quotes are cheap.
+ * pipeline as createOrder, but NO idempotency read and NO DB write. It does
+ * enforce the license gate and a per-network budget because every quote can
+ * trigger a billable Google Maps route lookup.
  */
 export async function quoteOrder(input: OrderInput): Promise<QuoteResult> {
   const validation = validateOrderInput(input);
   if (!validation.ok) return { success: false, error: validation.error };
+
+  const licenseStatus = await getLicenseState()
+    .then((state) => (state === 'locked' ? 'locked' : 'ok'))
+    .catch(() =>
+      process.env.LICENSE_FAIL_MODE === 'closed' || process.env.NODE_ENV === 'production' ? 'closed' : 'ok'
+    );
+  if (licenseStatus !== 'ok') {
+    return {
+      success: false,
+      error: 'Online ordering is temporarily unavailable. Please call the restaurant to place your order.',
+    };
+  }
+
+  let clientIp = 'untrusted';
+  try {
+    clientIp = getClientIp(await headers());
+  } catch {
+    // No request scope (e.g. internal call) — fall back to the shared bucket.
+  }
+  const ipLimit = rateLimit(`quote_order_ip_${clientIp}`, 10);
+  if (!ipLimit.allowed) {
+    return { success: false, error: 'Too many price checks from this network. Please try again in 1 minute.' };
+  }
+
   try {
     const pricing = await computeOrderPricing(input);
     if (!pricing.ok) return { success: false, error: pricing.error };

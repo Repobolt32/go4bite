@@ -39,6 +39,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_session_state: {
+        Row: {
+          id: string
+          token_version: number
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          token_version?: number
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          token_version?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       addon_groups: {
         Row: {
           created_at: string
@@ -241,6 +259,30 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           name?: string
+        }
+        Relationships: []
+      }
+      cron_heartbeats: {
+        Row: {
+          last_detail: string | null
+          last_run_at: string
+          last_status: string
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          last_detail?: string | null
+          last_run_at?: string
+          last_status: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          last_detail?: string | null
+          last_run_at?: string
+          last_status?: string
+          name?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -1312,6 +1354,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      bump_admin_session_version: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       claim_webhook_event: {
         Args: {
           p_event_id: string

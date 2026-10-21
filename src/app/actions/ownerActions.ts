@@ -1039,6 +1039,8 @@ export interface AutoCompletedOrder {
 
 export async function getAutoCompletedOrders(): Promise<AutoCompletedOrder[]> {
   try {
+    const auth = await verifyAdminSession();
+    if (!auth.success) return [];
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await supabaseAdmin
       .from('orders')
@@ -1273,7 +1275,9 @@ export async function initiateRefund(orderId: string, amountOverride?: number) {
     .single();
 
   if (fetchError || !order) return { success: false, error: 'Order not found' };
-  if (order.payment_status !== 'paid') {
+  // P11: cancellation flags captured money as requires_refund before asking
+  // the provider to refund, so both states are valid refund entry points.
+  if (order.payment_status !== 'paid' && order.payment_status !== 'requires_refund') {
     return { success: false, error: 'No payment to refund' };
   }
   if (!order.razorpay_payment_id) {
@@ -1409,16 +1413,17 @@ function isVerifiedWrite(res: { error: { message?: string } | null; count?: numb
  * HUNT-015a: session-free core so a secret-guarded cron route
  * (`/api/cron/recover-refunds`) can sweep production without an admin cookie.
  */
-export async function runRefundRecovery(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number; failed?: number }> {
+export async function runRefundRecovery(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number; held?: number; failed?: number }> {
   const { data: stuckOrders, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, razorpay_payment_id, total_amount, restaurant_id')
+    .select('id, razorpay_payment_id, total_amount, restaurant_id, order_status, delivered_at')
     .eq('payment_status', 'refund_processing');
 
   if (fetchError) return { success: false, error: fetchError.message };
 
   let recovered = 0;
   let reverted = 0;
+  let held = 0;
   let failed = 0;
 
   if (!process.env.RAZORPAY_KEY_ID) {
@@ -1438,12 +1443,24 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
   for (const order of stuckOrders ?? []) {
     if (!order.razorpay_payment_id) {
-      const revertedRes = await supabaseAdmin
-        .from('orders')
-        .update({ payment_status: 'paid' }, { count: 'exact' })
-        .eq('id', order.id);
-      if (isVerifiedWrite(revertedRes)) reverted++;
-      else failed++;
+      // P11: a cancelled order must never be restored to paid. With no
+      // provider payment there is nothing to refund, so keep it flagged for
+      // the owner instead of silently closing the money story.
+      if (order.order_status === 'cancelled') {
+        const heldRes = await supabaseAdmin
+          .from('orders')
+          .update({ payment_status: 'requires_refund' }, { count: 'exact' })
+          .eq('id', order.id);
+        if (isVerifiedWrite(heldRes)) held++;
+        else failed++;
+      } else {
+        const revertedRes = await supabaseAdmin
+          .from('orders')
+          .update({ payment_status: 'paid' }, { count: 'exact' })
+          .eq('id', order.id);
+        if (isVerifiedWrite(revertedRes)) reverted++;
+        else failed++;
+      }
       continue;
     }
     const razorpay = await loadRazorpay(order.restaurant_id ?? null);
@@ -1460,6 +1477,15 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
           .update({ payment_status: 'refunded' }, { count: 'exact' })
           .eq('id', order.id);
         if (isVerifiedWrite(recoveredRes)) recovered++;
+        else failed++;
+      } else if (order.order_status === 'cancelled') {
+        // The claim was made but no money moved yet. Re-queue for the stale
+        // sweep instead of resurrecting a cancelled order as paid.
+        const heldRes2 = await supabaseAdmin
+          .from('orders')
+          .update({ payment_status: 'requires_refund' }, { count: 'exact' })
+          .eq('id', order.id);
+        if (isVerifiedWrite(heldRes2)) held++;
         else failed++;
       } else {
         const revertedRes2 = await supabaseAdmin
@@ -1485,16 +1511,24 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
   const { data: staleFlagged, error: staleError } = await supabaseAdmin
     .from('orders')
-    .select('id, razorpay_payment_id, total_amount, restaurant_id')
+    .select('id, razorpay_payment_id, total_amount, restaurant_id, order_status, delivered_at')
     .eq('payment_status', 'requires_refund')
     .lt('updated_at', graceCutoff);
 
   if (staleError) {
     logger.error('[recoverStuckRefunds] Stale requires_refund select failed:', staleError);
-    return { success: false, error: staleError.message, recovered, reverted, autoRefunded, failed };
+    return { success: false, error: staleError.message, recovered, reverted, autoRefunded, held, failed };
   }
   if (staleFlagged && staleFlagged.length > 0) {
     for (const order of staleFlagged) {
+      // P4: never auto-refund a delivered (or otherwise non-cancelled) order.
+      // Those require manual review; only cancelled, undelivered orders are
+      // safe to refund automatically.
+      if (order.order_status !== 'cancelled' || order.delivered_at) {
+        logger.warn(`[recoverStuckRefunds] leaving ${order.id} flagged: order is ${order.order_status} (delivered_at=${order.delivered_at ?? 'null'})`);
+        held++;
+        continue;
+      }
       if (!order.razorpay_payment_id) continue;
       const razorpay = await loadRazorpay(order.restaurant_id ?? null);
       if (!razorpay) {
@@ -1552,7 +1586,26 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
     }
   }
 
-  return { success: true, recovered, reverted, autoRefunded, failed };
+  return { success: true, recovered, reverted, autoRefunded, held, failed };
+}
+
+export async function updateAutoRejectMinutes(minutes: number) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 120) {
+    return { success: false, error: 'Auto-reject window must be a whole number between 1 and 120 minutes.' };
+  }
+
+  const { error } = await supabaseAdmin
+    .from('restaurant_settings')
+    .update({ auto_reject_minutes: minutes, updated_at: new Date().toISOString() })
+    .eq('id', 1);
+
+  if (error) return { success: false, error: error.message };
+  revalidatePath('/admin/settings');
+  revalidatePath('/admin/orders');
+  return { success: true };
 }
 
 export async function updatePrepTime(minutes: number) {

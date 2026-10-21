@@ -1,11 +1,10 @@
 'use server';
 
 import { createHash, timingSafeEqual } from 'crypto';
-import { SignJWT } from 'jose';
 import { cookies, headers } from 'next/headers';
 import bcrypt from 'bcryptjs';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { verifyAdminSession } from '@/lib/auth';
+import { signAdminSession, verifyAdminSession } from '@/lib/auth';
 import { rateLimit } from '@/lib/rateLimit';
 import { getClientIp } from '@/lib/clientIp';
 import { logger } from '@/lib/logger';
@@ -103,11 +102,8 @@ export async function login(password: string) {
       return { success: false, error: license.message ?? 'Plan expired or deactivated. Contact support to renew.' };
     }
 
-    // Create JWT session
-    const token = await new SignJWT({ role: 'admin' })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setExpirationTime('24h')
-      .sign(config.jwtSecret);
+    // Create JWT session bound to the current revocation epoch.
+    const token = await signAdminSession();
 
     // Set HTTP-only cookie with __Host- prefix, Secure, HttpOnly, SameSite: strict, Path: /
     const cookieStore = await cookies();
@@ -127,6 +123,12 @@ export async function login(password: string) {
 }
 
 export async function logout() {
+  // Invalidate every outstanding admin cookie, not just this browser's copy.
+  const auth = await verifyAdminSession();
+  if (auth.success) {
+    const { error } = await supabaseAdmin.rpc('bump_admin_session_version');
+    if (error) logger.error('[logout] Failed to bump admin session epoch:', error);
+  }
   const cookieStore = await cookies();
   cookieStore.delete('__Host-admin_session');
   cookieStore.delete('admin_session');
@@ -162,6 +164,16 @@ export async function changePassword(currentPassword: string, newPassword: strin
     }
 
     const hashed = await bcrypt.hash(newPassword, 10);
+    // Revoke outstanding sessions before rotating the credential. If this
+    // fails, refuse the change rather than leave old cookies valid.
+    const { error: revokeError } = await supabaseAdmin.rpc('bump_admin_session_version');
+    if (revokeError) {
+      logger.error('[changePassword] Failed to bump admin session epoch:', revokeError);
+      return {
+        success: false,
+        error: 'Could not revoke existing sessions. Please retry after `npx supabase db push`.',
+      };
+    }
     const { error } = await supabaseAdmin
       .from('owner_credentials')
       .upsert({ id: 'owner', password_hash: hashed, updated_at: new Date().toISOString() });

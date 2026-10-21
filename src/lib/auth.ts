@@ -75,6 +75,36 @@ export interface AdminSession {
   role: 'admin';
 }
 
+/**
+ * P15: admin sessions carry a server-side epoch so password changes and
+ * logout revoke every outstanding cookie. A missing table (pre-migration)
+ * reads as version 0, matching tokens minted before the epoch existed.
+ */
+async function getAdminTokenVersion(): Promise<number> {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('admin_session_state')
+      .select('token_version')
+      .eq('id', 'global')
+      .single();
+    if (error) return 0;
+    return typeof data?.token_version === 'number' ? data.token_version : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function signAdminSession(tokenVersion?: number): Promise<string> {
+  const version = tokenVersion ?? (await getAdminTokenVersion());
+  return new SignJWT({ role: 'admin', token_version: version })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuer(JWT_ISSUER)
+    .setAudience(ROLE_AUDIENCE.admin)
+    .setIssuedAt()
+    .setExpirationTime('24h')
+    .sign(getRoleSecret('admin'));
+}
+
 export interface RiderSession {
   id: string;
   name: string;
@@ -92,6 +122,11 @@ export async function verifyAdminSession(): Promise<{ success: boolean; error?: 
   try {
     const payload = await verifyRoleToken(session, 'admin');
     if (!payload) {
+      return { success: false, error: 'Unauthorized' };
+    }
+    const currentVersion = await getAdminTokenVersion();
+    const tokenVersion = typeof payload.token_version === 'number' ? payload.token_version : 0;
+    if (tokenVersion !== currentVersion) {
       return { success: false, error: 'Unauthorized' };
     }
     return { success: true, session: { role: 'admin' } };

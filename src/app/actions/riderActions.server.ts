@@ -281,7 +281,7 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
 
   let distanceKm: number | null = null;
   let durationSeconds: number | null = null;
-  let earning = 41;
+  let earning: number | null = null;
 
   const { data: order, error: orderError } = await supabaseAdmin
     .from('orders')
@@ -311,6 +311,17 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     distanceKm = est.distanceKm;
     durationSeconds = est.durationSeconds;
     earning = calculateRiderEarning(distanceKm);
+  }
+
+  if (earning === null) {
+    // P18: no stored route, no coordinates and no prior payout means the
+    // earning cannot be derived. Do not invent a flat ₹41 — refuse the accept
+    // so dispatch can fix the order instead of silently mispaying the rider.
+    if (order.rider_earning != null) {
+      earning = order.rider_earning;
+    } else {
+      return { success: false, error: 'Delivery route unavailable — ask the owner to re-dispatch this order' };
+    }
   }
 
   const { data: rider } = await supabaseAdmin
@@ -464,9 +475,8 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     updateData.duration_seconds = Math.round(durationSeconds);
     updateData.rider_earning = earning;
   } else {
-    // No computable distance: preserve any prior earning; flat ₹41 only as a
-    // last-resort placeholder when the row never had one.
-    updateData.rider_earning = order.rider_earning ?? earning;
+    // No computable distance: preserve the prior earning resolved above.
+    updateData.rider_earning = earning;
   }
 
   // Final FCFS update with double-gate

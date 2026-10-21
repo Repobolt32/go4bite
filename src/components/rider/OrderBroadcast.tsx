@@ -213,7 +213,11 @@ export default function OrderBroadcast({
           exit={{ opacity: 0, scale: 0.9 }}
           className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/85"
         >
-          <div className="bg-[#252525] border border-[#363636] rounded-2xl w-full max-w-sm p-8 text-center">
+          <div
+            data-testid="broadcast-offer"
+            data-order-id={broadcastOrder.id}
+            className="bg-[#252525] border border-[#363636] rounded-2xl w-full max-w-sm p-8 text-center"
+          >
             <div className="w-20 h-20 bg-[#E23744] rounded-full flex items-center justify-center mx-auto mb-6 animate-bounce shadow-2xl shadow-[#E23744]/20">
               <Bell size={40} className="text-white" />
             </div>

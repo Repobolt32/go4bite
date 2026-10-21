@@ -47,10 +47,15 @@ export async function getMonthlyUsage(): Promise<{
     const info = await getLicensePlanInfo();
     if (!info) return { success: false, error: 'License unconfigured' };
 
+    // P7: only delivered orders that kept their money are billable. Counting
+    // cancelled/failed/refunded attempts overstates the plan statement.
     const { count, error } = await supabaseAdmin
       .from('orders')
       .select('id', { count: 'exact', head: true })
       .is('deleted_at', null)
+      .eq('order_status', 'delivered')
+      .neq('payment_status', 'refunded')
+      .neq('payment_status', 'requires_refund')
       .gte('created_at', getIstBillingMonthStart());
     if (error || count === null) {
       logger.warn('[usage] monthly order count failed', { error });

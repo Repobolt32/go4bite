@@ -157,9 +157,15 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
     return 200;
   }
 
-  // Refund already in motion or completed (e.g. owner cancelled + refunded before capture landed)
-  if (order.payment_status === "refund_processing" || order.payment_status === "refunded") {
-    logger.log(`[Webhook] payment.captured: Order ${order.id} refund already ${order.payment_status} — skipping (idempotent).`);
+  // Refund already in motion/completed, or money already flagged for refund
+  // (e.g. owner cancelled or a previous mismatch). Retrying cannot make these
+  // states safer, so acknowledge instead of forcing an infinite webhook retry.
+  if (
+    order.payment_status === "refund_processing" ||
+    order.payment_status === "refunded" ||
+    order.payment_status === "requires_refund"
+  ) {
+    logger.log(`[Webhook] payment.captured: Order ${order.id} payment is ${order.payment_status} — skipping (idempotent).`);
     return 200;
   }
 
@@ -194,8 +200,10 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
           return 500;
         }
         if (flaggedCount === 0) {
-          logger.error(`[Webhook] payment.captured: requires_refund flag matched 0 rows for order ${order.id} (payment_status=${order.payment_status})`);
-          return 500;
+          // The status moved between the read and the guarded write (typically
+          // to paid/refund_processing/refunded/requires_refund). That is a
+          // terminal or already-flagged state: retrying cannot change it.
+          logger.warn(`[Webhook] payment.captured: requires_refund flag matched 0 rows for order ${order.id} (payment_status=${order.payment_status}) — acknowledged.`);
         }
         return 200;
       }
@@ -250,8 +258,8 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
     }
 
     if (refundCount === 0) {
-      logger.error(`[Webhook] payment.captured: requires_refund flag matched 0 rows for order ${order.id} (payment_status=${order.payment_status})`);
-      return 500;
+      logger.warn(`[Webhook] payment.captured: requires_refund flag matched 0 rows for cancelled order ${order.id} (payment_status=${order.payment_status}) — acknowledged.`);
+      return 200;
     }
 
     logger.log(`[Webhook] payment.captured: Payment captured for cancelled order ${order.id} — flagged requires_refund.`);
@@ -278,8 +286,11 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
   }
 
   if (updateCount === 0) {
-    logger.error(`[Webhook] payment.captured: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status}, order_status=${order.order_status})`);
-    return 500;
+    // Another webhook/cancellation won the race. Any state that still fails
+    // the pending/failed guard is terminal or handled elsewhere; acking stops
+    // Razorpay's infinite retry loop for an event that cannot apply.
+    logger.warn(`[Webhook] payment.captured: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status}, order_status=${order.order_status}) — acknowledged.`);
+    return 200;
   }
 
   logger.log(`[Webhook] payment.captured: Order ${order.id} marked as paid.`);
@@ -303,8 +314,13 @@ async function handlePaymentFailed(
   }
 
   // Only mark failed if not already paid (idempotent — don't overwrite a successful payment)
-  if (order.payment_status === "paid") {
-    logger.log(`[Webhook] payment.failed: Order ${order.id} already paid — ignoring failure event.`);
+  if (
+    order.payment_status === "paid" ||
+    order.payment_status === "refunded" ||
+    order.payment_status === "refund_processing" ||
+    order.payment_status === "requires_refund"
+  ) {
+    logger.log(`[Webhook] payment.failed: Order ${order.id} payment is ${order.payment_status} — ignoring failure event.`);
     return 200;
   }
 
@@ -328,8 +344,10 @@ async function handlePaymentFailed(
   }
 
   if (updateCount === 0) {
-    logger.error(`[Webhook] payment.failed: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status})`);
-    return 500;
+    // Guard rejected because the order is already settled/refunded/cancelled.
+    // Retrying the failure event cannot change that state.
+    logger.warn(`[Webhook] payment.failed: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status}) — acknowledged.`);
+    return 200;
   }
 
   logger.log(`[Webhook] payment.failed: Order ${order.id} marked as failed. Reason: ${error_description}`);

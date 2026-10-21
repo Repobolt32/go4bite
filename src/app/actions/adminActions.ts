@@ -215,8 +215,23 @@ export async function updateOrderStatus(
 
   if (status === 'cancelled' && cancelStage !== null) {
     const paymentMethod = (order as { payment_method?: string | null }).payment_method;
-    const isOnlinePaid = paymentMethod !== 'cod' && updated.payment_status === 'paid';
-    if (isOnlinePaid && refundAmount > 0) {
+    const hadCapturedMoney =
+      paymentMethod !== 'cod' &&
+      (updated.payment_status === 'paid' || updated.payment_status === 'requires_refund');
+    if (hadCapturedMoney && refundAmount > 0) {
+      // P11: move the money to requires_refund BEFORE touching the provider.
+      // If the fetch/refund call fails, the order is never left cancelled+paid
+      // and the recovery sweep can retry it safely (exactly-once claim).
+      if (updated.payment_status === 'paid') {
+        const { error: flagError } = await supabaseAdmin
+          .from('orders')
+          .update({ payment_status: 'requires_refund' })
+          .eq('id', orderId)
+          .eq('payment_status', 'paid');
+        if (flagError) {
+          logger.error('[updateOrderStatus] Failed to flag requires_refund:', flagError);
+        }
+      }
       const refundRes = await initiateRefund(orderId, refundAmount);
       if (!refundRes.success) {
         logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
@@ -224,7 +239,7 @@ export async function updateOrderStatus(
         revalidatePath('/admin/reports');
         return {
           success: true,
-          warning: `Order cancelled, but automatic refund failed: ${refundRes.error}. Please process refund manually.`,
+          warning: `Order cancelled and refund flagged for retry: ${refundRes.error}. The recovery sweep will retry automatically.`,
         };
       }
     } else {

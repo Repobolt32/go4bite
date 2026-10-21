@@ -21,7 +21,10 @@ export function checkCronAuth(req: Request): CronAuthResult {
       error: 'CRON_SECRET is not configured — cron jobs are disabled (fail-closed).',
     };
   }
-  const got = req.headers.get('x-cron-secret');
+  // Vercel Cron sends `Authorization: Bearer $CRON_SECRET` automatically.
+  // Keep x-cron-secret for manual/self-hosted callers.
+  const bearer = req.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  const got = req.headers.get('x-cron-secret') ?? bearer ?? null;
   if (!got || !timingSafeSecretCompare(got, expected)) {
     return { ok: false, status: 401, error: 'Unauthorized' };
   }

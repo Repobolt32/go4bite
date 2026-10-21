@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { classifyPaymentDivergence, type ProviderPayment } from '@/lib/paymentVerify';
 import { logger } from '@/lib/logger';
 import { checkCronAuth } from '@/lib/cronAuth';
+import { recordCronHeartbeat } from '@/lib/cronHeartbeat';
 import { toPaise } from '@/lib/billMath';
 
 type RazorpayClient = Awaited<ReturnType<typeof import('@/lib/razorpay')['getRazorpayClient']>>;
@@ -41,6 +42,7 @@ export async function GET(req: NextRequest) {
       dashboardConfigured = false;
     }
     if (!dashboardConfigured) {
+      await recordCronHeartbeat('reconcile-payments', 'skipped', 'razorpay-not-configured');
       return NextResponse.json({ ok: true, skipped: 'razorpay-not-configured' });
     }
   }
@@ -54,6 +56,7 @@ export async function GET(req: NextRequest) {
       .gte('updated_at', since);
     if (error) {
       logger.error('[cron/reconcile-payments] DB read failed:', error);
+      await recordCronHeartbeat('reconcile-payments', 'error', 'database-unreachable');
       return NextResponse.json({ error: 'Database unreachable' }, { status: 500 });
     }
 
@@ -63,6 +66,7 @@ export async function GET(req: NextRequest) {
       flagged: 0,
       flagFailures: 0,
       consistent: 0,
+      alreadyRefunded: 0,
       untraceable: [] as string[],
     };
 
@@ -92,6 +96,13 @@ export async function GET(req: NextRequest) {
 
       if (verdict === 'consistent') {
         summary.consistent++;
+        continue;
+      }
+      if (verdict === 'already-refunded') {
+        // P5: a partial/full provider refund is intentional. Leave the order
+        // untouched so neither this sweep nor refund recovery re-refunds it.
+        summary.alreadyRefunded++;
+        logger.warn(`[cron/reconcile-payments] already refunded at provider: order ${o.id}`);
         continue;
       }
       if (verdict === 'untraceable-provider-order') {
@@ -127,9 +138,11 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    await recordCronHeartbeat('reconcile-payments', 'ok', summary);
     return NextResponse.json({ ok: true, ...summary });
   } catch (err) {
     logger.error('[cron/reconcile-payments] internal error:', err);
+    await recordCronHeartbeat('reconcile-payments', 'error', err instanceof Error ? err.message : 'internal error');
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

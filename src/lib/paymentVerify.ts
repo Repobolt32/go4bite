@@ -64,6 +64,7 @@ export type Divergence =
   | 'captured-but-not-paid'
   | 'paid-but-not-captured'
   | 'amount-mismatch'
+  | 'already-refunded'
   | 'untraceable-provider-order';
 
 /**
@@ -78,8 +79,16 @@ export function classifyPaymentDivergence(
   expectedTotalPaise: number,
 ): Divergence {
   if (!order || !provider) return 'untraceable-provider-order';
-  const capturedPaise = Number(provider.amount) - Number(provider.amount_refunded ?? 0);
-  if (capturedPaise !== expectedTotalPaise) return 'amount-mismatch';
+  const originalPaise = Number(provider.amount);
+  if (originalPaise !== expectedTotalPaise) return 'amount-mismatch';
+
+  // P5: amount_refunded is money intentionally returned, not a capture
+  // mismatch. Never let a partial/full refund look like a wrong charge and
+  // queue a second (full) auto-refund.
+  const refundedPaise = Number(provider.amount_refunded ?? 0);
+  if (refundedPaise > 0) return 'already-refunded';
+
+  const capturedPaise = originalPaise;
   const providerCaptured = provider.status === 'captured' && capturedPaise > 0;
   const dbPaid = order.payment_status === 'paid';
   if (providerCaptured && !dbPaid) return 'captured-but-not-paid';

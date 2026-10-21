@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Phone, User, MapPin, CreditCard, Loader2, Navigation, Tag, RefreshCw, AlertTriangle } from 'lucide-react';
 import Script from 'next/script';
 import BillDetails from '@/components/BillDetails';
+import { getCheckoutIdempotencyKey, clearCheckoutIdempotencyKey } from '@/lib/checkoutIdempotency';
 import { RazorpayPaymentCallback, RazorpayOptions, RazorpayErrorResponse } from '@/types/payment';
 import { calculateDeliveryFee } from '@/lib/pricing';
 import { estimateRoadRoute } from '@/lib/batch';
@@ -106,6 +107,10 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     setLoading(false);
     setError('Payment was interrupted (no response from the payment window). No amount was charged — please try again.');
   };
+
+  useEffect(() => {
+    if (mounted && items.length === 0) clearCheckoutIdempotencyKey();
+  }, [mounted, items.length]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -600,7 +605,24 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     lng: formData.lng!,
   });
 
+  // P9: stable idempotency key per cart attempt. Retries after a network
+  // failure or page reload reuse the key so the server returns the existing
+  // order instead of creating a duplicate.
+  const idempotencyFingerprint = (paymentMethod: 'online' | 'cod') =>
+    JSON.stringify({
+      paymentMethod,
+      phone: formData.phone,
+      items: [...items]
+        .map((item) => [item.id, item.quantity] as const)
+        .sort((a, b) => a[0].localeCompare(b[0])),
+      total: totalPrice + deliveryFee,
+      address: formData.address,
+      lat: formData.lat ?? null,
+      lng: formData.lng ?? null,
+    });
+
   const finishCOD = (orderId: string) => {
+    clearCheckoutIdempotencyKey();
     saveCustomerCache(formData);
     clearCart();
     router.push(`/checkout/success?order_id=${orderId}`);
@@ -657,6 +679,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     if (priceConfirm?.orderId) {
       const { orderId } = priceConfirm;
       if (pendingOrderRef.current?.orderId === orderId) pendingOrderRef.current = null;
+      clearCheckoutIdempotencyKey();
       cancelOrder(orderId, 'Price changed — order not confirmed by customer').catch((err: unknown) =>
         console.error('[CheckoutForm] failed to cancel stranded order:', orderId, err)
       );
@@ -723,6 +746,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
             const verifyResult = await verifyPaymentSignature(response);
             if (verifyResult.success) {
               console.log('[CheckoutForm] SUCCESS: Payment verified, clearing cart and redirecting...');
+              clearCheckoutIdempotencyKey();
               saveCustomerCache(formData);
               pendingOrderRef.current = null;
               clearCart();
@@ -828,7 +852,10 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         return;
       }
 
-      const result = await createOrder({ ...buildOrderPayload('cod'), idempotency_key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined });
+      const result = await createOrder({
+        ...buildOrderPayload('cod'),
+        idempotency_key: getCheckoutIdempotencyKey(idempotencyFingerprint('cod')),
+      });
       if (!result.success || !result.data) {
         throw new Error(result.error || 'Failed to place COD order');
       }
@@ -906,7 +933,10 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
           return false;
         }
 
-        const result = await createOrder({ ...buildOrderPayload('online'), idempotency_key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined });
+        const result = await createOrder({
+          ...buildOrderPayload('online'),
+          idempotency_key: getCheckoutIdempotencyKey(idempotencyFingerprint('online')),
+        });
         if (!result.success || !result.data) {
           console.error('[CheckoutForm] STEP 1 FAILURE:', result.error);
           throw new Error(result.error || 'Failed to place order');

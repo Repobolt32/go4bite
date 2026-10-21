@@ -5,6 +5,7 @@ import { verifyCustomerSession } from '@/lib/auth';
 import type { OrderRecord, OrderSummary, OrderRow } from '@/types/orders';
 import { toOrderRecord, toOrderSummary } from '@/types/orders';
 import { isValidUUID } from '@/lib/validation';
+import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import { logger } from '@/lib/logger';
 import { rateLimit } from '@/lib/rateLimit';
 import { headers } from 'next/headers';
@@ -107,15 +108,24 @@ export type OrderLookupResult =
   | { success: false; reason: 'not_found' | 'server_error' };
 
 /**
- * Bearer-capability lookup: the unguessable order UUID is the access credential
- * for the per-order tracking page, so no customer_session is required. The
- * session cookie stays an optional enhancement (see getOrdersByPhone).
- * Fails explicitly instead of a silent null so the page can tell "no such
- * order" apart from a backend error.
+ * P2: the order UUID is not a bearer credential. A request must carry a
+ * customer_session whose signed orderIds include this order (and whose proven
+ * phone matches, when present). Unauthorized callers get the same not_found
+ * response as a missing order, with zero PII.
  */
 export async function getOrderById(id: string): Promise<OrderLookupResult> {
   if (!isValidUUID(id)) {
     return { success: false, reason: 'not_found' };
+  }
+
+  const auth = await verifyCustomerSession();
+  if (!auth.success || !auth.session || !(auth.session.orderIds ?? []).includes(id)) {
+    return { success: false, reason: 'not_found' };
+  }
+
+  const limitResult = rateLimit(`order_read_${await clientKey()}_${id}`, LEGACY_READ_LIMIT);
+  if (!limitResult.allowed) {
+    return { success: false, reason: 'server_error' };
   }
 
   const { data, error } = await supabaseAdmin
@@ -131,6 +141,10 @@ export async function getOrderById(id: string): Promise<OrderLookupResult> {
     }
     logger.error('Error fetching order:', error);
     return { success: false, reason: 'server_error' };
+  }
+
+  if (!customerSessionAllowsOrder(auth.session, id, data.customer_phone)) {
+    return { success: false, reason: 'not_found' };
   }
 
   return { success: true, order: toOrderRecord(data as OrderRow) };
@@ -158,6 +172,11 @@ export async function getRiderLocationForOrder(
 ): Promise<RiderLocationResult | null> {
   if (!isValidUUID(orderId)) return null;
 
+  const auth = await verifyCustomerSession();
+  if (!auth.success || !auth.session || !(auth.session.orderIds ?? []).includes(orderId)) {
+    return null;
+  }
+
   const limitResult = rateLimit(`rider_location_read_${orderId}`, LEGACY_READ_LIMIT);
   if (!limitResult.allowed) {
     return { success: false, error: 'Too many requests' };
@@ -165,11 +184,12 @@ export async function getRiderLocationForOrder(
 
   const { data: order } = await supabaseAdmin
     .from('orders')
-    .select('rider_id')
+    .select('rider_id, customer_phone')
     .eq('id', orderId)
     .single();
 
   if (!order?.rider_id) return null;
+  if (!customerSessionAllowsOrder(auth.session, orderId, order.customer_phone)) return null;
 
   const { data: rider } = await supabaseAdmin
     .from('riders')
@@ -213,6 +233,11 @@ export async function getOrderTrackingData(
     return { success: false, reason: 'not_found' };
   }
 
+  const auth = await verifyCustomerSession();
+  if (!auth.success || !auth.session || !(auth.session.orderIds ?? []).includes(orderId)) {
+    return { success: false, reason: 'not_found' };
+  }
+
   const limitResult = rateLimit(
     `order_tracking_read_${await clientKey()}_${orderId}`,
     UNIFIED_READ_LIMIT
@@ -233,6 +258,10 @@ export async function getOrderTrackingData(
     }
     logger.error('Error fetching order for tracking:', orderErr);
     return { success: false, reason: 'server_error' };
+  }
+
+  if (!customerSessionAllowsOrder(auth.session, orderId, orderRow.customer_phone)) {
+    return { success: false, reason: 'not_found' };
   }
 
   const orderRecord = toOrderRecord(orderRow as OrderRow);

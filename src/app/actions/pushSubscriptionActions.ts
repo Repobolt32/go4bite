@@ -25,6 +25,21 @@ export async function savePushSubscription(input: SavePushSubscriptionInput): Pr
       return { success: false, error: 'Invalid platform' };
     }
 
+    // P8: a push token is proof of possession of one device. Never let a
+    // different rider claim an existing token (would hijack notifications).
+    const { data: existing, error: ownerError } = await supabaseAdmin
+      .from('push_subscriptions')
+      .select('rider_id')
+      .eq('token', token)
+      .maybeSingle();
+    if (ownerError) {
+      logger.error('savePushSubscription owner lookup failed:', ownerError);
+      return { success: false, error: ownerError.message };
+    }
+    if (existing && existing.rider_id !== session.rider.id) {
+      return { success: false, error: 'Push token already registered to another rider' };
+    }
+
     const { error } = await supabaseAdmin
       .from('push_subscriptions')
       .upsert(
@@ -58,7 +73,8 @@ export async function deletePushSubscription(token: string): Promise<ActionResul
     const { error } = await supabaseAdmin
       .from('push_subscriptions')
       .delete()
-      .eq('token', token);
+      .eq('token', token)
+      .eq('rider_id', session.rider.id);
     if (error) {
       logger.error('deletePushSubscription failed:', error);
       return { success: false, error: error.message };
