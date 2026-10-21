@@ -32,6 +32,7 @@ const eslintConfig = defineConfig([
     ".next-e2e/**",
     ".next-keyless/**",
     ".next-trip/**",
+    ".next-tripsim/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

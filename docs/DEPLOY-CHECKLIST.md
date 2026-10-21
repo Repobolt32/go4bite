@@ -36,6 +36,11 @@ Local app secrets (done in template 2026-10-09; re-do per clone if needed):
 
 1. `JWT_SECRET=$(openssl rand -hex 24)` and a fresh `ADMIN_PASSWORD` (≥16 chars) in the clone's `.env` / `.env.local` (and Vercel env if deployed).
 2. `CRON_SECRET=$(openssl rand -hex 32)` — required for auto-refund/reconcile/stuck-order cron routes.
+   - `vercel.json` schedules `/api/cron/recover-refunds` every 10 minutes and `/api/cron/reconcile-payments` hourly. Vercel sends `Authorization: Bearer $CRON_SECRET` automatically; manual/self-hosted callers may still use `x-cron-secret`.
+   - Every run upserts `public.cron_heartbeats` (`name`, `last_run_at`, `last_status`, `last_detail`). Verify the scheduler is alive with:
+     `select name, last_run_at, last_status from public.cron_heartbeats order by name;`
+     A stale `last_run_at` means the scheduler is disabled or `CRON_SECRET` does not match Vercel's env.
+   - Run `npm run verify:scheduler` after any `vercel.json`/cron-route change.
 3. Existing admin/rider/customer cookies die on `JWT_SECRET` change — re-login. Owner bcrypt hash in `owner_credentials` (if set via Settings) still wins over env `ADMIN_PASSWORD`.
 
 Supabase dashboard (per restaurant project — **you** do this in the UI):

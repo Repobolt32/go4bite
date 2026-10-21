@@ -19,6 +19,7 @@
 /.next-keyless/
 /.next-e2e/
 /.next-trip/
+/.next-tripsim/
 /out/
 
 # production

@@ -85,6 +85,10 @@ async function main() {
   'supabase/migrations/20261020000000_webhook_event_ledger.sql',
   'supabase/migrations/20261021000000_delivery_proof.sql',
   'supabase/migrations/20261022000000_pickup_otp_hashing.sql',
+  'supabase/migrations/20261023000000_lock_rider_locations_anon.sql',
+  'supabase/migrations/20261023000001_default_privileges_deny.sql',
+  'supabase/migrations/20261023000002_admin_session_epoch.sql',
+  'supabase/migrations/20261023000003_cron_heartbeats.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

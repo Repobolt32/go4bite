@@ -104,6 +104,8 @@ export default defineConfig({
         ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
         JWT_SECRET: process.env.JWT_SECRET || '',
         GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY || '',
+        // COD defaults off in production; E2E exercises the COD flows.
+        NEXT_PUBLIC_ENABLE_COD: 'true',
       },
       stdout: 'pipe',
       stderr: 'pipe',
@@ -124,6 +126,7 @@ export default defineConfig({
         JWT_SECRET: process.env.JWT_SECRET || '',
         GOOGLE_MAPS_API_KEY: '',
         NEXT_DIST_DIR: '.next-keyless',
+        NEXT_PUBLIC_ENABLE_COD: 'true',
       },
       stdout: 'pipe',
       stderr: 'pipe',
