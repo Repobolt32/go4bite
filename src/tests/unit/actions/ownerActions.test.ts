@@ -579,6 +579,64 @@ describe('ownerActions', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'refunded' }, { count: 'exact' });
     });
 
+    it('refunds the stored partial cancellation amount for a stale order', async () => {
+      const staleOrder = {
+        id: 'order-partial',
+        razorpay_payment_id: 'pay_partial',
+        total_amount: 500,
+        cancellation_refund_amount: 190.48,
+        order_status: 'cancelled',
+        delivered_at: null,
+      };
+
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => Promise.resolve({ data: [], error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [staleOrder], error: null }) }),
+          }),
+        })
+        .mockReturnValueOnce({
+          update: mocks.mockUpdate.mockReturnValueOnce({
+            eq: () => ({
+              eq: () => ({
+                select: () => ({
+                  single: () => Promise.resolve({ data: { id: 'order-partial' }, error: null }),
+                }),
+              }),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          update: mocks.mockUpdate.mockReturnValueOnce({
+            eq: () => Promise.resolve({ error: null, count: 1 }),
+          }),
+        });
+
+      razorpayMocks.payments.fetch.mockResolvedValueOnce({
+        id: 'pay_partial',
+        amount: 50000,
+        amount_refunded: 0,
+      });
+      razorpayMocks.payments.refund.mockResolvedValueOnce({
+        id: 'rfnd_partial',
+        amount: 19048,
+      });
+
+      const result = await recoverStuckRefunds();
+
+      expect(result.success).toBe(true);
+      expect(result.autoRefunded).toBe(1);
+      expect(razorpayMocks.payments.refund).toHaveBeenCalledWith(
+        'pay_partial',
+        { amount: 19048, speed: 'normal' },
+      );
+    });
+
     it('P4: never auto-refunds a delivered order flagged requires_refund', async () => {
       const deliveredOrder = {
         id: 'order-delivered',

@@ -1375,7 +1375,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
   const { data: staleFlagged, error: staleError } = await supabaseAdmin
     .from('orders')
-    .select('id, razorpay_payment_id, total_amount, restaurant_id, order_status, delivered_at')
+    .select('id, razorpay_payment_id, total_amount, restaurant_id, order_status, delivered_at, cancellation_refund_amount')
     .eq('payment_status', 'requires_refund')
     .lt('updated_at', graceCutoff);
 
@@ -1414,9 +1414,24 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
       try {
         const payment = await razorpay.payments.fetch(order.razorpay_payment_id);
-        const capturedAmount = Number(payment.amount) - Number(payment.amount_refunded ?? 0);
+        const paymentAmountPaise = Number(payment.amount);
+        const alreadyRefundedPaise = Number(payment.amount_refunded ?? 0);
+        if (
+          !Number.isFinite(paymentAmountPaise) ||
+          paymentAmountPaise <= 0 ||
+          !Number.isFinite(alreadyRefundedPaise)
+        ) {
+          throw new Error('Invalid captured amount from Razorpay');
+        }
 
-        if (capturedAmount <= 0) {
+        const refundAmount = resolveRefundAmountPaise({
+          storedRefundRupees: order.cancellation_refund_amount,
+          paymentAmountPaise,
+          alreadyRefundedPaise,
+        });
+
+        if (refundAmount <= 0) {
+          // The entitlement is already fully refunded (or there is no residual).
           const autoRes = await supabaseAdmin
             .from('orders')
             .update({ payment_status: 'refunded' }, { count: 'exact' })
@@ -1427,7 +1442,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
         }
 
         await razorpay.payments.refund(order.razorpay_payment_id, {
-          amount: capturedAmount,
+          amount: refundAmount,
           speed: 'normal',
         });
 
