@@ -64,3 +64,49 @@ export function computeCancellationRefund(input: CancellationRefundInput): Cance
       return { refundAmount: Math.max(0, bill.base), keptDeliveryFee, foodGst: bill.taxTotal };
   }
 }
+
+export interface OrderCancellationInput {
+  orderStatus: string | null;
+  riderId: string | null;
+  createdAt: string | null;
+  items: Array<{ price?: number | null; quantity?: number | null }> | null | undefined;
+  discountAmount?: number | null;
+  deliveryFee?: number | null;
+  totalAmount?: number | null;
+  taxEnabled: boolean;
+  gstRate?: number | null;
+  /** Optional pre-resolved stage, so a caller can fetch tax config only for stages 2-3. */
+  stage?: CancelStage;
+}
+
+export interface OrderCancellation {
+  stage: CancelStage;
+  refundAmount: number;
+}
+
+export function computeOrderCancellation(input: OrderCancellationInput): OrderCancellation {
+  const stage = input.stage ?? resolveCancelStage({
+    orderStatus: input.orderStatus,
+    riderId: input.riderId,
+    createdAt: input.createdAt,
+  });
+
+  const itemsSubtotal = round2(
+    (input.items ?? []).reduce(
+      (sum, item) => sum + Number(item?.price ?? 0) * Number(item?.quantity ?? 0),
+      0,
+    ),
+  );
+
+  const refund = computeCancellationRefund({
+    stage,
+    itemsSubtotal,
+    discountAmount: Number(input.discountAmount ?? 0),
+    deliveryFee: Number(input.deliveryFee ?? 0),
+    totalAmount: Number(input.totalAmount ?? 0),
+    taxEnabled: input.taxEnabled,
+    gstRate: Number(input.gstRate ?? 0),
+  });
+
+  return { stage, refundAmount: refund.refundAmount };
+}
