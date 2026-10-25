@@ -104,6 +104,7 @@ function queryLink(result: QueryResult) {
     in: vi.fn(),
     neq: vi.fn(),
     lt: vi.fn(),
+    is: vi.fn(),
     single: vi.fn(),
     then: (resolve: (v: unknown) => void) => resolve(result),
   };
@@ -112,6 +113,7 @@ function queryLink(result: QueryResult) {
   q.in.mockReturnValue(q);
   q.neq.mockReturnValue(q);
   q.lt.mockReturnValue(q);
+  q.is.mockReturnValue(q);
   q.single.mockResolvedValue(result);
   return q;
 }
@@ -242,6 +244,33 @@ describe('3.5 refund flag must persist razorpay_payment_id', () => {
       razorpay_payment_id: 'pay_35',
     });
   });
+
+
+  it('verifyPaymentSignature persists the payment id for an already-flagged cancelled order', async () => {
+    const lookup = selectOnce({
+      id: 'order-1',
+      payment_status: 'requires_refund',
+      order_status: 'cancelled',
+      total_amount: 450,
+      customer_phone: '1234567890',
+      razorpay_payment_id: null,
+    });
+    const updateCaptured: Record<string, unknown>[] = [];
+    const upd = updateCapturing(updateCaptured, { error: null, count: 1 });
+
+    db.from
+      .mockReturnValueOnce({ select: lookup.select })
+      .mockReturnValueOnce({ update: upd.update });
+
+    const result = await verifyPaymentSignature({
+      razorpay_order_id: 'rzp_35',
+      razorpay_payment_id: 'pay_35',
+      razorpay_signature: 'sig',
+    });
+
+    expect(result.success).toBe(true);
+    expect(updateCaptured[0]).toMatchObject({ razorpay_payment_id: 'pay_35' });
+  });
 });
 
 describe('5.2 auto-cancel racing payment completion', () => {
@@ -315,6 +344,87 @@ describe('5.2 auto-cancel racing payment completion', () => {
       order_status: 'confirmed',
       cancelled_by: null,
     });
+  });
+
+
+  it('fails verification when the cancelled-order refund flag cannot be written', async () => {
+    const lookup = selectOnce({
+      id: 'order-1',
+      payment_status: 'pending',
+      order_status: 'created',
+      cancelled_by: null,
+      total_amount: 450,
+      customer_phone: '1234567890',
+      razorpay_payment_id: null,
+    });
+    const paid = updateCapturing([], { data: null, error: null });
+    const reread = selectOnce({
+      id: 'order-1',
+      payment_status: 'pending',
+      order_status: 'cancelled',
+      cancelled_by: 'cron',
+      razorpay_payment_id: null,
+    });
+    const flagCaptured: Record<string, unknown>[] = [];
+    const flag = updateCapturing(flagCaptured, { error: { message: 'DB down' } });
+
+    db.from
+      .mockReturnValueOnce({ select: lookup.select })
+      .mockReturnValueOnce({ update: paid.update })
+      .mockReturnValueOnce({ select: reread.select })
+      .mockReturnValueOnce({ update: flag.update });
+
+    const result = await verifyPaymentSignature({
+      razorpay_order_id: 'rzp_flag_fail',
+      razorpay_payment_id: 'pay_flag_fail',
+      razorpay_signature: 'sig',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/refund flag/i);
+    expect(flagCaptured).toHaveLength(1);
+  });
+
+  it('persists the payment id when cancellation flags the row after the paid-update race', async () => {
+    // SELECT snapshot: still live and unpaid. The guarded paid UPDATE then
+    // matches 0 rows because cancelOrder flagged the row in between.
+    const lookup = selectOnce({
+      id: 'order-1',
+      payment_status: 'pending',
+      order_status: 'created',
+      cancelled_by: null,
+      total_amount: 450,
+      customer_phone: '1234567890',
+      razorpay_payment_id: null,
+    });
+    const paidCaptured: Record<string, unknown>[] = [];
+    const paid = updateCapturing(paidCaptured, { data: null, error: null });
+    const reread = selectOnce({
+      id: 'order-1',
+      payment_status: 'requires_refund',
+      order_status: 'cancelled',
+      cancelled_by: 'customer',
+      total_amount: 450,
+      razorpay_payment_id: null,
+    });
+    const idCaptured: Record<string, unknown>[] = [];
+    const persist = updateCapturing(idCaptured, { error: null });
+
+    db.from
+      .mockReturnValueOnce({ select: lookup.select })
+      .mockReturnValueOnce({ update: paid.update })
+      .mockReturnValueOnce({ select: reread.select })
+      .mockReturnValueOnce({ update: persist.update });
+
+    const result = await verifyPaymentSignature({
+      razorpay_order_id: 'rzp_race_id',
+      razorpay_payment_id: 'pay_race_id',
+      razorpay_signature: 'sig',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.message).toMatch(/payment reference stored/i);
+    expect(idCaptured[0]).toMatchObject({ razorpay_payment_id: 'pay_race_id' });
   });
 });
 

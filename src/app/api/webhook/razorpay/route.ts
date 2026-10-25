@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
 async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment_id: string): Promise<number> {
   const { data: order, error } = await supabaseAdmin
     .from("orders")
-    .select("id, payment_status, order_status, cancelled_by, total_amount, restaurant_id")
+    .select("id, payment_status, order_status, cancelled_by, total_amount, restaurant_id, razorpay_payment_id")
     .eq("razorpay_order_id", razorpay_order_id)
     .single();
 
@@ -155,6 +155,31 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
   if (order.payment_status === "paid") {
     logger.log(`[Webhook] payment.captured: Order ${order.id} already marked paid — skipping (idempotent).`);
     return 200;
+  }
+
+  // A cancellation may already have flagged the row before Razorpay told us the
+  // payment id. Persist it now, or the recovery sweep cannot execute the refund.
+  if (
+    !order.razorpay_payment_id &&
+    (order.payment_status === "requires_refund" || order.payment_status === "refund_processing")
+  ) {
+    const { error: paymentIdError, count: paymentIdCount } = await supabaseAdmin
+      .from("orders")
+      .update({ razorpay_payment_id }, { count: "exact" })
+      .eq("id", order.id)
+      // Either flag is still actionable; use .in so a concurrent claim that
+      // moves requires_refund -> refund_processing does not drop the id.
+      .in("payment_status", ["requires_refund", "refund_processing"])
+      // Never overwrite an id another writer already stored.
+      .is("razorpay_payment_id", null);
+
+    if (paymentIdError) {
+      logger.error(`[Webhook] payment.captured: Failed to persist payment id for order ${order.id}:`, paymentIdError);
+      return 500;
+    }
+    if (paymentIdCount === 0) {
+      logger.warn(`[Webhook] payment.captured: payment id write matched 0 rows for order ${order.id} — acknowledged.`);
+    }
   }
 
   // Refund already in motion/completed, or money already flagged for refund
@@ -286,10 +311,60 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
   }
 
   if (updateCount === 0) {
-    // Another webhook/cancellation won the race. Any state that still fails
-    // the pending/failed guard is terminal or handled elsewhere; acking stops
-    // Razorpay's infinite retry loop for an event that cannot apply.
-    logger.warn(`[Webhook] payment.captured: Update matched 0 rows for order ${order.id} (payment_status=${order.payment_status}, order_status=${order.order_status}) — acknowledged.`);
+    const { data: fresh, error: freshError } = await supabaseAdmin
+      .from("orders")
+      .select("id, payment_status, order_status, razorpay_payment_id")
+      .eq("id", order.id)
+      .single();
+
+    if (freshError) {
+      logger.error(`[Webhook] payment.captured: Re-read failed after 0-row update for order ${order.id}:`, freshError);
+      return 500;
+    }
+
+    // Cancellation landed after our lookup: the row is still pending/failed but
+    // now cancelled. Store both the flag and the payment id so the sweep can act.
+    if (fresh && fresh.order_status === "cancelled" &&
+        (fresh.payment_status === "pending" || fresh.payment_status === "failed")) {
+      const { error: raceFlagError, count: raceFlagCount } = await supabaseAdmin
+        .from("orders")
+        .update({ payment_status: "requires_refund", razorpay_payment_id }, { count: "exact" })
+        .eq("id", order.id)
+        .eq("order_status", "cancelled")
+        .in("payment_status", ["pending", "failed"]);
+
+      if (raceFlagError) {
+        logger.error(`[Webhook] payment.captured: Failed to flag requires_refund after lost race for order ${order.id}:`, raceFlagError);
+        return 500;
+      }
+      if (raceFlagCount === 0) {
+        logger.warn(`[Webhook] payment.captured: requires_refund race write matched 0 rows for order ${order.id} — acknowledged.`);
+      }
+      return 200;
+    }
+
+    // The cancellation path already flagged the row but did not have the id.
+    if (fresh &&
+        (fresh.payment_status === "requires_refund" || fresh.payment_status === "refund_processing") &&
+        !fresh.razorpay_payment_id) {
+      const { error: paymentIdError } = await supabaseAdmin
+        .from("orders")
+        .update({ razorpay_payment_id }, { count: "exact" })
+        .eq("id", order.id)
+        // A concurrent claim may have moved requires_refund -> refund_processing.
+        .in("payment_status", ["requires_refund", "refund_processing"])
+        .is("razorpay_payment_id", null);
+
+      if (paymentIdError) {
+        logger.error(`[Webhook] payment.captured: Failed to persist payment id after lost race for order ${order.id}:`, paymentIdError);
+        return 500;
+      }
+      logger.log(`[Webhook] payment.captured: Stored payment id for already-flagged order ${order.id}.`);
+      return 200;
+    }
+
+    // Genuinely terminal / already handled: acking stops Razorpay's retry loop.
+    logger.warn(`[Webhook] payment.captured: Update matched 0 rows for order ${order.id} (payment_status=${fresh?.payment_status ?? order.payment_status}, order_status=${fresh?.order_status ?? order.order_status}) — acknowledged.`);
     return 200;
   }
 

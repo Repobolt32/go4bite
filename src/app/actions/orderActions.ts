@@ -763,7 +763,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
 
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, payment_status, order_status, cancelled_by, total_amount, restaurant_id, customer_phone')
+      .select('id, payment_status, order_status, cancelled_by, total_amount, restaurant_id, customer_phone, razorpay_payment_id')
       .eq('razorpay_order_id', razorpay_order_id)
       .single();
 
@@ -873,6 +873,31 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
       return { success: true, message: 'Cancelled order — flagged requires_refund' };
     }
 
+    // The client callback can also be the first place we learn the payment id
+    // for an already-flagged cancellation. Persist it so the sweep can refund.
+    if (
+      (order.payment_status === 'requires_refund' || order.payment_status === 'refund_processing') &&
+      !order.razorpay_payment_id
+    ) {
+      const { error: paymentIdError, count: paymentIdCount } = await supabaseAdmin
+        .from('orders')
+        .update({ razorpay_payment_id }, { count: 'exact' })
+        .eq('id', order.id)
+        // Cover the concurrent requires_refund -> refund_processing claim too.
+        .in('payment_status', ['requires_refund', 'refund_processing'])
+        .is('razorpay_payment_id', null);
+
+      if (paymentIdError) {
+        logger.error(`[verifyPaymentSignature] Failed to persist payment id for order ${order.id}:`, paymentIdError);
+        return { success: false, error: 'Failed to record payment reference' };
+      }
+      if (paymentIdCount === 0) {
+        logger.warn(`[verifyPaymentSignature] Payment id already stored or order terminal for ${order.id}.`);
+      }
+
+      return { success: true, message: 'Cancelled order — payment reference stored for refund' };
+    }
+
     logger.log(`[verifyPaymentSignature] Updating DB to mark order ${order.id} as paid...`);
 
     // Mark as paid — DB as Source of Truth
@@ -895,7 +920,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
       // tell the difference — money was captured, so never drop it silently.
       const { data: fresh } = await supabaseAdmin
         .from('orders')
-        .select('id, payment_status, order_status, cancelled_by')
+        .select('id, payment_status, order_status, cancelled_by, razorpay_payment_id')
         .eq('id', order.id)
         .single();
 
@@ -914,8 +939,32 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
 
         if (raceRefundError) {
           logger.error(`[verifyPaymentSignature] Failed to flag requires_refund after lost race for order ${order.id}:`, raceRefundError);
+          return { success: false, error: 'Failed to record refund flag' };
         }
         return { success: true, message: 'Cancelled order — flagged requires_refund' };
+      }
+
+      if (
+        fresh &&
+        (fresh.payment_status === 'requires_refund' || fresh.payment_status === 'refund_processing') &&
+        !fresh.razorpay_payment_id
+      ) {
+        logger.warn(`[verifyPaymentSignature] Cancellation won the race for order ${order.id} — persisting payment id.`);
+        const { error: paymentIdError } = await supabaseAdmin
+          .from('orders')
+          .update({ razorpay_payment_id })
+          .eq('id', order.id)
+          // The cron may claim requires_refund -> refund_processing between the
+          // re-read and this write; match either actionable flag.
+          .in('payment_status', ['requires_refund', 'refund_processing'])
+          .is('razorpay_payment_id', null);
+
+        if (paymentIdError) {
+          logger.error(`[verifyPaymentSignature] Failed to persist payment id after lost race for order ${order.id}:`, paymentIdError);
+          return { success: false, error: 'Failed to record payment reference' };
+        }
+
+        return { success: true, message: 'Cancelled order — payment reference stored for refund' };
       }
 
       // Another request already updated this order
