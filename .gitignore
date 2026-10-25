@@ -136,3 +136,5 @@ scripts/bin/
 *.tsbuildinfo
 
 .opencode/goals/state.json.sessions/
+
+.worktrees/
