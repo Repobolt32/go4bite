@@ -6,6 +6,7 @@ const { refund, fetchPayment } = vi.hoisted(() => ({
 }));
 
 const orderSingle = vi.fn();
+const orderUpdate = vi.fn();
 
 vi.mock('@/lib/auth', () => ({ verifyAdminSession: vi.fn(async () => ({ success: true })) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -26,7 +27,8 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   supabaseAdmin: {
     from: () => ({
       select: () => ({ eq: () => ({ single: orderSingle }) }),
-      update: () => {
+      update: (...args: unknown[]) => {
+        orderUpdate(...args);
         const chain = {
           eq: () => chain,
           in: () => chain,
@@ -144,5 +146,50 @@ describe('initiateRefund amount override', () => {
 
     expect(res.success).toBe(false);
     expect(refund).toHaveBeenCalledTimes(1);
+  });
+
+  it('manual mark refunds only the remaining stored entitlement after an earlier partial refund', async () => {
+    orderSingle.mockResolvedValueOnce({
+      data: {
+        id: 'o1',
+        payment_status: 'requires_refund',
+        razorpay_payment_id: 'pay_1',
+        restaurant_id: 't',
+        cancellation_refund_amount: 190.48,
+      },
+      error: null,
+    });
+    // The provider already refunded ₹40 of the ₹190.48 entitlement.
+    fetchPayment.mockResolvedValueOnce({ amount: 24000, amount_refunded: 4000 });
+
+    const res = await initiateRefund(ORDER);
+
+    expect(res.success).toBe(true);
+    expect(refund).toHaveBeenCalledWith('pay_1', expect.objectContaining({ amount: 15048 }));
+    expect(fetchPayment).toHaveBeenCalledWith('pay_1');
+  });
+
+  it('manual mark reconciles to refunded when the remaining entitlement is zero', async () => {
+    orderSingle.mockResolvedValueOnce({
+      data: {
+        id: 'o1',
+        payment_status: 'requires_refund',
+        razorpay_payment_id: 'pay_1',
+        restaurant_id: 't',
+        cancellation_refund_amount: 190.48,
+      },
+      error: null,
+    });
+    // The provider already refunded the full entitlement (or more).
+    fetchPayment.mockResolvedValueOnce({ amount: 24000, amount_refunded: 19048 });
+
+    const res = await initiateRefund(ORDER);
+
+    expect(res.success).toBe(true);
+    expect(refund).not.toHaveBeenCalled();
+    expect(orderUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ payment_status: 'refunded' }),
+      expect.anything(),
+    );
   });
 });
