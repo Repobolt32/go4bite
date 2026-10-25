@@ -108,6 +108,15 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
 }));
 
+const refundMocks = vi.hoisted(() => ({
+  executeRefund: vi.fn(),
+}));
+
+vi.mock('@/lib/refundExecution', () => ({
+  executeRefund: refundMocks.executeRefund,
+  loadRazorpayClient: vi.fn(),
+}));
+
 vi.mock('@/app/actions/ownerActions', () => ({
   initiateRefund: vi.fn().mockResolvedValue({ success: true }),
 }));
@@ -179,6 +188,8 @@ authMocks.verifyCustomerSession.mockReset();
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['order-1'] } });
     authMocks.signCustomerSession.mockReset();
     authMocks.signCustomerSession.mockResolvedValue('mock-jwt-token-customer');
+    refundMocks.executeRefund.mockReset();
+    refundMocks.executeRefund.mockResolvedValue({ success: true, data: { status: 'refunded' } });
 
     mocks.mockFrom.mockImplementation((table) => {
       currentTable = table;
@@ -1233,25 +1244,43 @@ authMocks.verifyCustomerSession.mockReset();
       expect(result.error).toMatch(/contact the restaurant/i);
     });
 
-    it('blocks customer self-cancel after the free window', async () => {
+    it('allows customer self-cancel after the free window with a stage-1 partial refund', async () => {
       const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString();
-      mocks.mockSingle.mockResolvedValueOnce({
-        data: {
-          id: 'order-1',
-          order_status: 'confirmed',
-          customer_phone: '1234567890',
-          payment_status: 'paid',
-          total_amount: 240,
-          rider_id: null,
-          created_at: tenMinutesAgo,
-        },
-        error: null,
-      });
+      mocks.mockSingle
+        .mockResolvedValueOnce({
+          data: {
+            id: 'order-1',
+            order_status: 'confirmed',
+            customer_phone: '1234567890',
+            payment_status: 'paid',
+            payment_method: 'online',
+            total_amount: 240,
+            rider_id: null,
+            created_at: tenMinutesAgo,
+          },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: {
+            id: 'order-1',
+            order_status: 'cancelled',
+            payment_status: 'requires_refund',
+            cancelled_by: 'customer',
+          },
+          error: null,
+        });
 
       const result = await cancelOrder('order-1', 'Changed my mind');
-      expect(result.success).toBe(false);
-      expect(result.error).toMatch(/contact the restaurant/i);
-      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          order_status: 'cancelled',
+          cancellation_stage: 1,
+          cancellation_refund_amount: 240,
+        }),
+      );
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith('order-1', 240);
     });
 
     it('allows customer self-cancel of an abandoned created order', async () => {

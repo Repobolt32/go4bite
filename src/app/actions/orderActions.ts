@@ -12,7 +12,7 @@ import { Database } from '@/types/database.types';
 import { RazorpayPaymentCallback } from '@/types/payment';
 import { getGoogleMapsRouteData, getGoogleMapsRouteDataForAddress } from './distanceActions';
 import { fetchLegRouteCached } from '@/lib/tripRouteCache';
-import { calculateDeliveryFee } from '@/lib/pricing';
+import { calculateDeliveryFee, calculateRiderEarning } from '@/lib/pricing';
 import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
 import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import {
@@ -28,13 +28,23 @@ import { logger } from '@/lib/logger';
 import { applyOffers } from '@/lib/offers';
 import { toPaise, fromPaise } from '@/lib/billMath';
 import { getLicenseState } from '@/lib/license';
-import { resolveCancelStage } from '@/lib/cancellation';
+import { computeOrderCancellation, resolveCancelStage } from '@/lib/cancellation';
 import {
   getDeploymentTenantId,
   resolveRazorpayCredentials,
   PaymentTenantError,
 } from '@/lib/razorpayCredentials';
 import { initiateRefund } from './ownerActions';
+import { executeRefund } from '@/lib/refundExecution';
+
+const CUSTOMER_CANCELLABLE_STATUSES = [
+  'created',
+  'confirmed',
+  'preparing',
+  'ready',
+  'awaiting_pickup_otp',
+  'out_for_delivery',
+];
 
 // VC-5.1: a pin within this many km of the restaurant is priced from the
 // proximity override (0.01 km), which is too cheap to trust on its own.
@@ -929,8 +939,9 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
 }
 
 /**
- * Feature 1: Customer cancels their own order
- * Guard: only allowed if status is NOT out_for_delivery, delivered, or already cancelled.
+ * Customer self-cancel. `resolveCancelStage` decides the stage; stages 0-3 are
+ * allowed. The stage-computed amount is stored unconditionally and refunded
+ * immediately when money was captured. Late captures are retried by the cron.
  */
 export async function cancelOrder(orderId: string, reason?: string) {
   logger.log(`[cancelOrder] ENTRY: Cancelling order ${orderId} with reason: "${reason || 'no reason provided'}"`);
@@ -942,7 +953,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
 
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status, customer_phone, payment_status, payment_method, created_at, rider_id, total_amount')
+      .select('id, order_status, customer_phone, payment_status, payment_method, created_at, rider_id, total_amount, items, delivery_fee, discount_amount, restaurant_id, distance_km, batch_id')
       .eq('id', orderId)
       .single();
 
@@ -964,20 +975,12 @@ export async function cancelOrder(orderId: string, reason?: string) {
       logger.warn(`[cancelOrder] FAILURE: Order ${orderId} has no status — cannot guard cancel.`);
       return { success: false, error: 'Order status unavailable — please refresh and try again.' };
     }
-    // Stage-aware cancel gate: the customer may only self-cancel stage 0
-    // (within the free window) or an abandoned 'created' order awaiting
-    // payment. Anything later must go through the restaurant, which applies
-    // the correct refund matrix.
-    const stage = resolveCancelStage({
-      orderStatus: order.order_status,
-      riderId: (order as { rider_id?: string | null }).rider_id ?? null,
-      createdAt: order.created_at,
-    });
-    if (stage !== 0 && order.order_status !== 'created') {
-      logger.warn(`[cancelOrder] FAILURE: Cancel window closed for order ${orderId} (stage ${stage})`);
+
+    if (!CUSTOMER_CANCELLABLE_STATUSES.includes(order.order_status)) {
+      logger.warn(`[cancelOrder] FAILURE: Order ${orderId} is not cancellable from status ${order.order_status}`);
       return {
         success: false,
-        error: 'Cancellation window closed. Please contact the restaurant for help.'
+        error: 'This order can no longer be cancelled. Please contact the restaurant for help.',
       };
     }
 
@@ -987,7 +990,43 @@ export async function cancelOrder(orderId: string, reason?: string) {
     }
 
     const finalReason = reason.trim();
-    logger.log(`[cancelOrder] Updating DB: Marking order ${orderId} as cancelled by customer.`);
+
+    // Resolve the stage first so stages 0-1 (which only use total_amount) do not
+    // need a restaurant_profile lookup. Legacy test doubles often omit that
+    // table; fetching only for stages 2-3 keeps them working and avoids I/O.
+    const stage = resolveCancelStage({
+      orderStatus: order.order_status,
+      riderId: order.rider_id ?? null,
+      createdAt: order.created_at ?? null,
+    });
+
+    let taxEnabled = false;
+    let gstRate = 0;
+    if (stage >= 2) {
+      const { data: profile } = await supabaseAdmin
+        .from('restaurant_profile')
+        .select('tax_enabled, gst_rate')
+        .eq('restaurant_id', order.restaurant_id ?? '')
+        .maybeSingle();
+      taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
+      gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
+    }
+
+    const cancellation = computeOrderCancellation({
+      orderStatus: order.order_status,
+      riderId: order.rider_id ?? null,
+      createdAt: order.created_at ?? null,
+      items: (order.items as Array<{ price?: number; quantity?: number }> | null) ?? [],
+      discountAmount: Number(order.discount_amount ?? 0),
+      deliveryFee: Number(order.delivery_fee ?? 0),
+      totalAmount: Number(order.total_amount ?? 0),
+      taxEnabled,
+      gstRate,
+      stage,
+    });
+    const refundAmount = cancellation.refundAmount;
+
+    logger.log(`[cancelOrder] Updating DB: Marking order ${orderId} as cancelled by customer (stage ${stage}, refund ₹${refundAmount}).`);
     const updatePayload: Record<string, unknown> = {
       order_status: 'cancelled',
       cancelled_by: 'customer',
@@ -995,7 +1034,9 @@ export async function cancelOrder(orderId: string, reason?: string) {
       // HUNT-001: a cancelled order must never retain a delivery timestamp.
       delivered_at: null,
       cancellation_stage: stage,
-      cancellation_refund_amount: order.payment_status === 'paid' ? Number(order.total_amount ?? 0) : 0,
+      // Store the stage-computed amount even when payment has not landed yet:
+      // a late capture must inherit exactly this refund, never fall back to 0.
+      cancellation_refund_amount: refundAmount,
     };
     if (order.payment_status === 'paid') {
       updatePayload.payment_status = 'requires_refund';
@@ -1009,18 +1050,19 @@ export async function cancelOrder(orderId: string, reason?: string) {
       .select()
       .single();
 
-    if (updateError) {
+    if (updateError && updateError.code !== 'PGRST116') {
       logger.error(`[cancelOrder] FAILURE: DB update failed for order ${orderId}:`, updateError);
       return { success: false, error: updateError.message };
     }
-    if (!updatedOrder) {
+    if (updateError || !updatedOrder) {
       logger.warn(`[cancelOrder] FAILURE: Order ${orderId} status changed concurrently — cancel refused.`);
       return { success: false, error: 'Order status changed concurrently — please refresh.' };
     }
 
     // A payment can be captured between the SELECT above and the guarded UPDATE.
-    // The guarded update's returned row is authoritative, so if it is paid the
-    // refund must be flagged with a second guarded write.
+    // The guarded update's returned row is authoritative. The amount was already
+    // written above from the stage math, so this only moves the money state.
+    let flagFailed = false;
     if (updatedOrder.payment_status === 'paid') {
       const { error: flagError } = await supabaseAdmin
         .from('orders')
@@ -1028,18 +1070,75 @@ export async function cancelOrder(orderId: string, reason?: string) {
         .eq('id', orderId)
         .eq('payment_status', 'paid');
       if (flagError) {
+        flagFailed = true;
         logger.error(`[cancelOrder] FAILURE: could not flag requires_refund for order ${orderId}:`, flagError);
       }
+    }
+
+    // Part C: a stage-3 cancellation (food already picked up) requires the
+    // rider to bring it back. Mirror the admin path.
+    if (stage === 3 && order.rider_id) {
+      const distanceKm = Number(order.distance_km ?? 0);
+      let returnLegEarning = 0;
+      try {
+        returnLegEarning = calculateRiderEarning(distanceKm);
+      } catch {
+        returnLegEarning = 0;
+      }
+      const { error: returnError } = await supabaseAdmin.from('order_returns').insert({
+        order_id: orderId,
+        rider_id: order.rider_id,
+        batch_id: order.batch_id ?? null,
+        status: 'pending',
+        return_leg_earning: returnLegEarning,
+        restaurant_id: order.restaurant_id ?? null,
+      });
+      if (returnError && returnError.code !== '23505') {
+        logger.error('[cancelOrder] Return record creation failed during stage-3 cancellation:', returnError);
+      }
+    }
+
+    // Stage 0 must refund immediately, not after the 30-40 minute recovery
+    // sweep. Stages 1-3 refund their computed partial amount through the same
+    // executor. Failure keeps the order cancelled + requires_refund so the
+    // cron retries with the stored amount.
+    let refundWarning: string | undefined;
+    const moneyCaptured =
+      updatedOrder.payment_status === 'paid' || updatedOrder.payment_status === 'requires_refund';
+    if (order.payment_method !== 'cod' && moneyCaptured && refundAmount > 0) {
+      try {
+        const refundRes = await executeRefund(orderId, refundAmount);
+        if (!refundRes.success) {
+          logger.error(`[cancelOrder] Immediate refund failed for order ${orderId}:`, refundRes.error);
+          refundWarning = flagFailed
+            ? 'Order cancelled but the refund queue could not be updated — please contact support.'
+            : `Order cancelled and refund flagged for retry: ${refundRes.error}`;
+        }
+      } catch (refundErr) {
+        // The order is already cancelled; never turn that into a failed request.
+        // requires_refund (when it was paid) lets the cron retry with the stored amount.
+        logger.error(`[cancelOrder] Immediate refund threw for order ${orderId}:`, refundErr);
+        refundWarning = flagFailed
+          ? 'Order cancelled but the refund queue could not be updated — please contact support.'
+          : 'Order cancelled and refund flagged for retry.';
+      }
+    } else {
+      logger.log(
+        `[cancelOrder] no-money cancel order=${orderId} stage=${stage} method=${order.payment_method} amount=${refundAmount}`,
+      );
     }
 
     logger.log(`[cancelOrder] SUCCESS: Order ${orderId} successfully cancelled by customer.`);
     return {
       success: true,
+      ...(refundWarning ? { warning: refundWarning } : {}),
       data: {
         id: updatedOrder.id,
         order_status: updatedOrder.order_status,
-        cancelled_by: updatedOrder.cancelled_by
-      }
+        cancelled_by: updatedOrder.cancelled_by,
+        cancellation_stage: stage,
+        cancellation_refund_amount: refundAmount,
+      },
     };
   } catch (err) {
     logger.error('[cancelOrder] CRITICAL ERROR:', err);
