@@ -42,6 +42,16 @@ const steps = [
   },
 ];
 
+const CANCELLABLE_STATUSES = [
+  'created',
+  'confirmed',
+  'preparing',
+  'ready',
+  'awaiting_pickup_otp',
+  'out_for_delivery',
+];
+const FREE_CANCEL_STATUSES = ['created', 'confirmed'];
+
 export default function OrderTracker({
   orderId,
   initialStatus,
@@ -590,17 +600,21 @@ export default function OrderTracker({
             </motion.div>
           )}
 
-          {/* Customer Cancel Button / Call support — available before out_for_delivery */}
-          {!['out_for_delivery', 'delivered', 'cancelled'].includes(status) && (
+          {/* Customer cancel / call support — available until the order is delivered */}
+          {CANCELLABLE_STATUSES.includes(status) && (
             <div className="mt-12 p-6 bg-red-50/50 rounded-[2rem] border border-red-100 flex flex-col gap-4">
-              {['created', 'confirmed'].includes(status) && timeLeft > 0 && onCancel ? (
+              {onCancel ? (
                 showCancelConfirm ? (
                   <div className="flex flex-col gap-3 font-mono">
                     <h4 className="text-xs font-black uppercase tracking-widest text-red-600">
-                      Are you absolutely sure you want to cancel? ({timeLeft}s)
+                      {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                        ? `Are you absolutely sure you want to cancel? (${timeLeft}s)`
+                        : 'Are you absolutely sure you want to cancel?'}
                     </h4>
                     <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">
-                      Please provide an optional reason for cancellation:
+                      {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                        ? 'Please provide an optional reason for cancellation:'
+                        : 'This is a late cancellation. Any refund may be partial — delivery fees and GST can be retained.'}
                     </p>
                     <textarea
                       placeholder="E.g. ordered wrong items, changed my mind..."
@@ -656,21 +670,37 @@ export default function OrderTracker({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <div className="text-left font-mono">
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 font-mono">
+                    <div className="text-left">
                       <h4 className="text-xs font-black uppercase tracking-widest text-slate-800">
-                        Need to cancel? ({timeLeft}s remaining)
+                        {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                          ? `Need to cancel? (${timeLeft}s remaining)`
+                          : 'Need to cancel?'}
                       </h4>
-                      <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">
-                        Address check: you can self-cancel within this window.
+                      <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider leading-relaxed">
+                        {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                          ? 'You can self-cancel within this window for a full refund.'
+                          : status === 'out_for_delivery'
+                            ? 'Your rider is already on the way. Cancelling keeps the delivery fee and GST; the rider will return your food.'
+                            : 'Your order is already being prepared. The refund may be partial and a cancellation fee may apply.'}
                       </p>
                     </div>
-                    <button
-                      onClick={() => setShowCancelConfirm(true)}
-                      className="w-full sm:w-auto px-6 py-3 border border-red-200 text-red-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-50 transition-all font-mono shadow-sm"
-                    >
-                      Cancel Order
-                    </button>
+                    <div className="flex flex-col sm:flex-row items-stretch gap-3 w-full sm:w-auto">
+                      <button
+                        onClick={() => setShowCancelConfirm(true)}
+                        className="w-full sm:w-auto px-6 py-3 border border-red-200 text-red-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-50 transition-all font-mono shadow-sm"
+                      >
+                        Cancel Order
+                      </button>
+                      {restaurant.phone ? (
+                        <a
+                          href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
+                          className="flex items-center justify-center gap-2 px-6 py-3 bg-red-600 text-white rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-700 transition-all font-mono shadow-md w-full sm:w-auto text-center"
+                        >
+                          <Phone size={12} /> Call Restaurant
+                        </a>
+                      ) : null}
+                    </div>
                   </div>
                 )
               ) : (
@@ -680,7 +710,7 @@ export default function OrderTracker({
                       Need to cancel or change details?
                     </h4>
                     <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider leading-relaxed">
-                      The kitchen is actively preparing your order. Please call the restaurant directly to request changes.
+                      Please call the restaurant directly to request changes.
                     </p>
                   </div>
                   {restaurant.phone ? (

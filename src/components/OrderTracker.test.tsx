@@ -11,6 +11,7 @@ vi.mock('../../config/restaurant', () => ({
 }));
 
 import OrderTracker from '@/components/OrderTracker';
+import type { OrderStatus } from '@/types/payment';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -194,22 +195,67 @@ describe('OrderTracker', () => {
     expect(screen.getByText(/Need to cancel\? \(5s remaining\)/i)).toBeInTheDocument();
   });
 
-  it('renders the Call Restaurant button when the 30-second grace window is expired', () => {
+  it('offers a partial-refund cancel after the 30-second grace window', () => {
     const handleCancel = vi.fn();
-    const expiredCreatedAt = new Date(Date.now() - 31000).toISOString(); // 31 seconds ago (expired)
+    const expiredCreatedAt = new Date(Date.now() - 31000).toISOString();
     render(
       <OrderTracker
         orderId="123"
         initialStatus="confirmed"
         createdAt={expiredCreatedAt}
         onCancel={handleCancel}
-      />
+      />,
     );
 
-    expect(screen.queryByText(/Cancel Order/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Cancel Order/i)).toBeInTheDocument();
+    expect(screen.getByText(/refund may be partial/i)).toBeInTheDocument();
     expect(screen.getByText(/Call Restaurant/i)).toBeInTheDocument();
-    expect(screen.getByText(/The kitchen is actively preparing your order/i)).toBeInTheDocument();
-    expect(screen.getByText(/Call Restaurant/i).closest('a')).toHaveAttribute('href', 'tel:+919999988888');
+    expect(screen.getByText(/Call Restaurant/i).closest('a')).toHaveAttribute(
+      'href',
+      'tel:+919999988888',
+    );
+  });
+
+  it('shows the cancel option while the kitchen is preparing', () => {
+    render(
+      <OrderTracker orderId="123" initialStatus="preparing" onCancel={vi.fn()} />,
+    );
+
+    expect(screen.getByText(/Cancel Order/i)).toBeInTheDocument();
+    expect(screen.getByText(/refund may be partial/i)).toBeInTheDocument();
+  });
+
+  it('shows the delivery-return warning when the order is out for delivery', () => {
+    render(
+      <OrderTracker orderId="123" initialStatus="out_for_delivery" onCancel={vi.fn()} />,
+    );
+
+    expect(screen.getByText(/Cancel Order/i)).toBeInTheDocument();
+    expect(screen.getByText(/rider is already on the way/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['created', true],
+    ['confirmed', true],
+    ['preparing', true],
+    ['ready', true],
+    ['awaiting_pickup_otp', true],
+    ['out_for_delivery', true],
+    ['delivered', false],
+    ['cancelled', false],
+  ])('cancel affordance for %s is %s', (status, visible) => {
+    render(
+      <OrderTracker
+        orderId="123"
+        initialStatus={status as OrderStatus}
+        onCancel={vi.fn()}
+      />,
+    );
+    if (visible) {
+      expect(screen.getByText(/Cancel Order/i)).toBeInTheDocument();
+    } else {
+      expect(screen.queryByText(/Cancel Order/i)).not.toBeInTheDocument();
+    }
   });
 
   it('hides Call Restaurant button and renders no 9876543210 literal when restaurant.phone is empty', () => {

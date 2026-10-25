@@ -127,7 +127,7 @@ test.describe('COD Cancel Window', () => {
     await expect(page.locator('text=Need Help? Tell us what happened:')).toBeVisible();
   });
 
-  test('after grace window expires customer sees call-restaurant fallback', async ({ page, context }) => {
+  test('after grace window expires customer sees cancel plus call-restaurant fallback', async ({ page, context }) => {
     test.setTimeout(60000);
     testOrderId = await placeCODOrder(page, context);
 
@@ -142,12 +142,29 @@ test.describe('COD Cancel Window', () => {
     await page.goto(`/track/order/${testOrderId}`);
     await page.waitForSelector('[data-testid="order-status-heading"]', { timeout: 15000 });
 
-    // Cancel Order button should NOT be visible
-    await expect(page.locator('button:has-text("Cancel Order")')).not.toBeVisible();
+    // Stage 1 is still self-serve, with partial-refund disclosure
+    await expect(page.locator('button:has-text("Cancel Order")')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/refund may be partial/i)).toBeVisible({ timeout: 15000 });
 
-    // Call Restaurant fallback should be visible (15s timeout for slow compile)
+    // Call Restaurant remains available alongside it
     await expect(page.locator('a:has-text("Call Restaurant")')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('text=The kitchen is actively preparing your order')).toBeVisible({ timeout: 15000 });
+
+    // The late cancel must actually succeed and persist stage 1.
+    await page.click('button:has-text("Cancel Order")');
+    await page.waitForSelector('button:has-text("Yes, Cancel Order")', { timeout: 5000 });
+    await page.click('button:has-text("Yes, Cancel Order")');
+    await page.waitForSelector('text=ORDER CANCELLED', { timeout: 15000 });
+
+    const { data: cancelledRow } = await supabase
+      .from('orders')
+      .select('cancellation_stage, cancellation_refund_amount, total_amount')
+      .eq('id', testOrderId)
+      .single();
+    expect(cancelledRow?.cancellation_stage).toBe(1);
+    expect(Number(cancelledRow?.cancellation_refund_amount)).toBeGreaterThan(0);
+    expect(Number(cancelledRow?.cancellation_refund_amount)).toBeLessThanOrEqual(
+      Number(cancelledRow?.total_amount),
+    );
   });
 
   test('owner bell notification is delayed by the 30-second grace window', async ({ page, context }) => {
