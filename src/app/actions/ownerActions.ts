@@ -29,26 +29,14 @@ import { priceTrip } from '@/lib/batchPricing';
 import { getRestoCoordinates, isValidUUID } from '@/lib/validation';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
 import { logger } from '@/lib/logger';
-import { round2 } from '@/lib/billMath';
 import { RETURN_FORCE_CLOSE_MINUTES } from '@/lib/cancellation';
+import { executeRefund, loadRazorpayClient } from '@/lib/refundExecution';
+import { resolveRefundAmountPaise } from '@/lib/refundAmount';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { Database } from '@/types/database.types';
 
-// Razorpay access is tenant-scoped: every call resolves the order row's
-// restaurant_id (credentials live in src/lib/razorpayCredentials.ts — no
-// module-scope singleton).
-type RazorpayClient = Awaited<ReturnType<typeof import('@/lib/razorpay')['getRazorpayClient']>>;
 
-async function loadRazorpay(tenantId: string | null): Promise<RazorpayClient | null> {
-  try {
-    const { getRazorpayClient } = await import('@/lib/razorpay');
-    return await getRazorpayClient(tenantId);
-  } catch (err) {
-    logger.error('[ownerActions] Razorpay unavailable for tenant:', err);
-    return null;
-  }
-}
 
 
 export async function getRestaurantSettings() {
@@ -1264,135 +1252,11 @@ export async function initiateRefund(orderId: string, amountOverride?: number) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
-  if (!isValidUUID(orderId)) {
-    return { success: false, error: 'Invalid order ID' };
-  }
-
-  const { data: order, error: fetchError } = await supabaseAdmin
-    .from('orders')
-    .select('id, payment_status, razorpay_payment_id, restaurant_id')
-    .eq('id', orderId)
-    .single();
-
-  if (fetchError || !order) return { success: false, error: 'Order not found' };
-  // P11: cancellation flags captured money as requires_refund before asking
-  // the provider to refund, so both states are valid refund entry points.
-  if (order.payment_status !== 'paid' && order.payment_status !== 'requires_refund') {
-    return { success: false, error: 'No payment to refund' };
-  }
-  if (!order.razorpay_payment_id) {
-    return { success: false, error: 'No Razorpay payment ID found' };
-  }
-
-  const razorpay = await loadRazorpay(order.restaurant_id ?? null);
-  if (!razorpay) {
-    // Provider unavailable — money is captured but no refund can run.
-    // Flag it so the sweep (or the owner) picks it up instead of losing it.
-    const { error: flagError } = await supabaseAdmin
-      .from('orders')
-      .update({ payment_status: 'requires_refund' })
-      .eq('id', orderId)
-      .eq('payment_status', 'paid');
-
-    if (flagError) {
-      logger.error('[initiateRefund] Failed to flag requires_refund (provider unconfigured):', flagError);
-    }
-    return { success: false, error: 'Payment provider is not configured' };
-  }
-
-  // Fetch actual captured amount from Razorpay API
-  let capturedAmount = 0;
   try {
-    const payment = await razorpay.payments.fetch(order.razorpay_payment_id);
-    capturedAmount = Number(payment.amount) - Number(payment.amount_refunded ?? 0);
-    if (!Number.isFinite(capturedAmount) || capturedAmount <= 0) {
-      return { success: false, error: 'Invalid captured amount from Razorpay' };
-    }
+    return await executeRefund(orderId, amountOverride);
   } catch (err) {
-    logger.error('[initiateRefund] Failed to fetch payment details:', err);
-    return { success: false, error: 'Failed to fetch payment details from Razorpay' };
-  }
-
-  // Stage-aware partial refund (Part B): when the caller passes an explicit
-  // amount (the computed cancellation refund), refund that instead of the whole
-  // captured sum. Clamped to what was actually captured. Non-positive overrides
-  // fall back to the full captured amount (legacy behaviour).
-  const requested =
-    typeof amountOverride === 'number' && Number.isFinite(amountOverride) && amountOverride > 0
-      ? Math.min(Math.round(round2(amountOverride) * 100), capturedAmount)
-      : capturedAmount;
-  const refundAmount = requested > 0 ? requested : capturedAmount;
-
-  // Atomic lock: claim the refund by setting payment_status to 'refund_processing'
-  const { data: claimed, error: claimError } = await supabaseAdmin
-    .from('orders')
-    .update({ payment_status: 'refund_processing' })
-    .eq('id', orderId)
-    .in('payment_status', ['paid', 'requires_refund'])  // Only succeeds if 'paid' or 'requires_refund'
-    .select()
-    .single();
-
-  if (claimError || !claimed) {
-    return { success: false, error: 'Refund already in progress or completed' };
-  }
-
-  try {
-    // Context7-verified: instance.payments.refund(paymentId, { amount, speed, receipt })
-    const refund = await razorpay.payments.refund(order.razorpay_payment_id, {
-      amount: refundAmount,
-      speed: 'normal',
-      receipt: `refund_${order.id.slice(0, 20)}`,
-    });
-
-    const { error: dbUpdateError } = await supabaseAdmin
-      .from('orders')
-      .update({ payment_status: 'refunded' })
-      .eq('id', orderId);
-
-    if (dbUpdateError) {
-      logger.error('[initiateRefund] DB update failed after refund:', dbUpdateError);
-      return { success: false, error: 'Refund processed but failed to update order. Contact support.' };
-    }
-
-    revalidatePath('/admin/orders');
-    revalidatePath('/admin/reports');
-    return { success: true, data: refund };
-  } catch (err) {
-    // HUNT-0xx (F21): a thrown refund() is NOT proof of no-refund. The provider
-    // may have accepted and lost the response. Verify against Razorpay before
-    // deciding — and never roll the claim back to 'paid'.
-    logger.error('[initiateRefund] Razorpay refund threw — verifying provider state:', err);
-    try {
-      const payment = await razorpay.payments.fetch(order.razorpay_payment_id);
-      const amountRefunded = Number(payment.amount_refunded ?? 0);
-      if (amountRefunded > 0) {
-        const { error: refundError } = await supabaseAdmin
-          .from('orders')
-          .update({ payment_status: 'refunded' }, { count: 'exact' })
-          .eq('id', orderId)
-          .in('payment_status', ['refund_processing', 'requires_refund', 'paid']);
-        if (!refundError) {
-          logger.log(`[initiateRefund] Provider already refunded ${amountRefunded} paise for order ${orderId} — recovering.`);
-          revalidatePath('/admin/orders');
-          return { success: true, data: { status: 'refunded', amount_refunded: amountRefunded } };
-        }
-        logger.error('[initiateRefund] Provider refunded but DB update failed:', refundError);
-        // leave refund_processing; recovery sweep will reconcile
-        return { success: false, error: 'Refund processed but failed to update order. Contact support.' };
-      }
-      const { error: flagError } = await supabaseAdmin
-        .from('orders')
-        .update({ payment_status: 'requires_refund' }, { count: 'exact' })
-        .eq('id', orderId)
-        .in('payment_status', ['refund_processing']);
-      if (flagError) {
-        logger.error('[initiateRefund] Failed to keep refund claim visible:', flagError);
-      }
-      return { success: false, error: 'Refund failed' };
-    } catch (verifyErr) {
-      logger.error('[initiateRefund] Verification fetch failed — keeping refund_processing:', verifyErr);
-      return { success: false, error: 'Refund status unclear — recovery sweep will retry' };
-    }
+    logger.error('[initiateRefund] Unexpected error:', err);
+    return { success: false, error: 'Internal Server Error' };
   }
 }
 
@@ -1463,7 +1327,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
       }
       continue;
     }
-    const razorpay = await loadRazorpay(order.restaurant_id ?? null);
+    const razorpay = await loadRazorpayClient(order.restaurant_id ?? null);
     if (!razorpay) {
       logger.error(`[recoverStuckRefunds] skipping order ${order.id}: tenant unresolvable`);
       continue;
@@ -1530,7 +1394,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
         continue;
       }
       if (!order.razorpay_payment_id) continue;
-      const razorpay = await loadRazorpay(order.restaurant_id ?? null);
+      const razorpay = await loadRazorpayClient(order.restaurant_id ?? null);
       if (!razorpay) {
         logger.error(`[recoverStuckRefunds] skipping stale order ${order.id}: tenant unresolvable`);
         continue;
