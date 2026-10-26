@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
 import { calculateRiderEarning } from '@/lib/pricing';
 import { initiateRefund } from '@/app/actions/ownerActions';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
-import { resolveCancelStage, computeCancellationRefund, type CancelStage } from '@/lib/cancellation';
+import { computeOrderCancellation, type CancelStage } from '@/lib/cancellation';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 import { detectImageType, extensionForImageType } from '@/lib/imageSignature';
 
@@ -155,33 +155,25 @@ export async function updateOrderStatus(
     // HUNT-001: a cancelled order must never retain a delivery timestamp.
     updateData.delivered_at = null;
 
-    // Stage-aware refund matrix: classify how far the order got, then compute
-    // what the customer is owed (food already cooked/dispatched is kept).
-    cancelStage = resolveCancelStage({
-      orderStatus: currentStatus,
-      riderId: (order as { rider_id?: string | null }).rider_id ?? null,
-      createdAt: (order as { created_at?: string | null }).created_at ?? null,
-    });
-    const items = ((order as { items?: Array<{ price?: number; quantity?: number }> }).items) ?? [];
-    const itemsSubtotal = items.reduce(
-      (sum, it) => sum + Number(it?.price ?? 0) * Number(it?.quantity ?? 0),
-      0,
-    );
     const { data: profile } = await supabaseAdmin
       .from('restaurant_profile')
       .select('tax_enabled, gst_rate')
       .eq('restaurant_id', (order as { restaurant_id?: string | null }).restaurant_id ?? '')
       .maybeSingle();
-    const refund = computeCancellationRefund({
-      stage: cancelStage,
-      itemsSubtotal,
+
+    const cancellation = computeOrderCancellation({
+      orderStatus: currentStatus,
+      riderId: (order as { rider_id?: string | null }).rider_id ?? null,
+      createdAt: (order as { created_at?: string | null }).created_at ?? null,
+      items: ((order as { items?: Array<{ price?: number; quantity?: number }> }).items) ?? [],
       discountAmount: Number((order as { discount_amount?: number | null }).discount_amount ?? 0),
       deliveryFee: Number((order as { delivery_fee?: number | null }).delivery_fee ?? 0),
       totalAmount: Number((order as { total_amount?: number | null }).total_amount ?? 0),
       taxEnabled: Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled),
       gstRate: Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0),
     });
-    refundAmount = refund.refundAmount;
+    cancelStage = cancellation.stage;
+    refundAmount = cancellation.refundAmount;
     updateData.cancellation_stage = cancelStage;
     updateData.cancellation_refund_amount = refundAmount;
   }

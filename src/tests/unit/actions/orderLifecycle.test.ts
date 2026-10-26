@@ -30,10 +30,19 @@ const cacheMocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
 }));
 
+const refundMocks = vi.hoisted(() => ({
+  executeRefund: vi.fn(),
+}));
+
 vi.mock('@/lib/auth', () => ({
   verifyAdminSession: mocks.mockVerifyAdminSession,
   verifyCustomerSession: mocks.mockVerifyCustomerSession,
   verifyRiderToken: mocks.mockVerifyRiderSession,
+}));
+
+vi.mock('@/lib/refundExecution', () => ({
+  executeRefund: refundMocks.executeRefund,
+  loadRazorpayClient: vi.fn(),
 }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
@@ -115,6 +124,7 @@ describe('Order Lifecycle State Machine Tests', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    refundMocks.executeRefund.mockResolvedValue({ success: true, data: { status: 'refunded' } });
     distanceMocks.fetchRoutePolyline.mockReset();
     distanceMocks.fetchRoutePolyline.mockResolvedValue(null);
 
@@ -171,14 +181,21 @@ describe('Order Lifecycle State Machine Tests', () => {
         })
       );
     });
-    it('HUNT-C01: should transition payment_status to requires_refund when cancelling a paid order', async () => {
+    it('HUNT-C01: should transition payment_status to requires_refund when cancelling a paid order (refund owed)', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({
           data: {
             id: VALID_ORDER_ID,
             order_status: 'created',
             payment_status: 'paid',
+            payment_method: 'online',
             customer_phone: CUSTOMER_PHONE,
+            rider_id: null,
+            created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+            total_amount: 240,
+            items: [{ price: 200, quantity: 1 }],
+            delivery_fee: 40,
+            discount_amount: 0,
           },
           error: null,
         })
@@ -238,7 +255,7 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('BUG-014 race: flags requires_refund when payment lands between read and guarded cancel update', async () => {
       mocks.mockSingle
-        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'created', payment_status: 'pending', customer_phone: CUSTOMER_PHONE }, error: null })
+        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'created', payment_status: 'pending', payment_method: 'online', customer_phone: CUSTOMER_PHONE, rider_id: null, created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(), total_amount: 240, items: [{ price: 200, quantity: 1 }], delivery_fee: 40, discount_amount: 0 }, error: null })
         .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'cancelled', payment_status: 'paid', cancelled_by: 'customer' }, error: null });
 
       const result = await cancelOrder(VALID_ORDER_ID, 'Captured mid-cancel');
@@ -247,26 +264,179 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' });
     });
 
-    it('should reject cancel from preparing', async () => {
-      mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: VALID_ORDER_ID, order_status: 'preparing', customer_phone: CUSTOMER_PHONE },
-        error: null,
-      });
+    it('allows customer cancel from preparing and refunds the stage-1 total immediately', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'preparing',
+            payment_status: 'paid',
+            payment_method: 'online',
+            customer_phone: CUSTOMER_PHONE,
+            rider_id: null,
+            created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+            total_amount: 240,
+            items: [{ price: 200, quantity: 1 }],
+            delivery_fee: 40,
+            discount_amount: 0,
+            restaurant_id: 't1',
+            distance_km: 3,
+            batch_id: null,
+          },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'cancelled',
+            payment_status: 'requires_refund',
+            cancelled_by: 'customer',
+          },
+          error: null,
+        });
 
       const result = await cancelOrder(VALID_ORDER_ID, 'Taking too long');
-      expect(result.success).toBe(false);
-      expect(result.error).toMatch(/contact the restaurant/i);
+
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cancellation_stage: 1,
+          cancellation_refund_amount: 240,
+        }),
+      );
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 240);
     });
 
-    it('should reject cancel from out_for_delivery', async () => {
-      mocks.mockSingle.mockResolvedValueOnce({
-        data: { id: VALID_ORDER_ID, order_status: 'out_for_delivery', customer_phone: CUSTOMER_PHONE },
+    it('allows customer cancel from out_for_delivery and creates a stage-3 return record', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'out_for_delivery',
+            payment_status: 'paid',
+            payment_method: 'online',
+            customer_phone: CUSTOMER_PHONE,
+            rider_id: VALID_RIDER_ID,
+            created_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+            total_amount: 240,
+            items: [{ price: 200, quantity: 1 }],
+            delivery_fee: 40,
+            discount_amount: 0,
+            restaurant_id: 't1',
+            distance_km: 3,
+            batch_id: null,
+          },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'cancelled',
+            payment_status: 'requires_refund',
+            cancelled_by: 'customer',
+          },
+          error: null,
+        });
+      mocks.mockMaybeSingle.mockResolvedValueOnce({
+        data: { tax_enabled: true, gst_rate: 5 },
         error: null,
       });
 
-      const result = await cancelOrder(VALID_ORDER_ID, 'Too late');
+      const result = await cancelOrder(VALID_ORDER_ID, 'Rider too far');
+
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cancellation_stage: 3,
+          cancellation_refund_amount: 190.48,
+        }),
+      );
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 190.48);
+      expect(mocks.mockInsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          order_id: VALID_ORDER_ID,
+          rider_id: VALID_RIDER_ID,
+          status: 'pending',
+        }),
+      );
+    });
+
+    it('stores the stage-computed amount even when payment lands after the read', async () => {
+      const createdAt = new Date().toISOString();
+
+      mocks.mockSingle
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'confirmed',
+            payment_status: 'pending',
+            payment_method: 'online',
+            customer_phone: CUSTOMER_PHONE,
+            rider_id: null,
+            created_at: createdAt,
+            total_amount: 240,
+            items: [{ price: 200, quantity: 1 }],
+            delivery_fee: 40,
+            discount_amount: 0,
+            restaurant_id: 't1',
+            distance_km: 3,
+            batch_id: null,
+          },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'cancelled',
+            payment_status: 'paid',
+            cancelled_by: 'customer',
+          },
+          error: null,
+        });
+
+      const result = await cancelOrder(VALID_ORDER_ID, 'Captured mid-cancel');
+
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate.mock.calls[0][0]).toEqual(
+        expect.objectContaining({
+          cancellation_stage: 0,
+          cancellation_refund_amount: 240,
+        }),
+      );
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 240);
+    });
+
+    it('reports a concurrent status change when the guarded update matches no row', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'confirmed',
+            payment_status: 'paid',
+            payment_method: 'online',
+            customer_phone: CUSTOMER_PHONE,
+            rider_id: null,
+            created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+            total_amount: 240,
+            items: [{ price: 200, quantity: 1 }],
+            delivery_fee: 40,
+            discount_amount: 0,
+            restaurant_id: 't1',
+            distance_km: 3,
+            batch_id: null,
+          },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: null,
+          error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' },
+        });
+
+      const result = await cancelOrder(VALID_ORDER_ID, 'Race');
+
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/contact the restaurant/i);
+      expect(result.error).toMatch(/refresh/i);
+      expect(refundMocks.executeRefund).not.toHaveBeenCalled();
     });
 
     it('should reject cancel from delivered', async () => {

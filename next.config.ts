@@ -1,4 +1,10 @@
 import type { NextConfig } from "next";
+import path from "path";
+import fs from "fs";
+
+const repoRoot = fs.existsSync(path.resolve(__dirname, "../../node_modules/next"))
+  ? path.resolve(__dirname, "../..")
+  : undefined;
 
 // BUG-023 + template identity: production origins come ONLY from
 // NEXT_PUBLIC_ALLOWED_ORIGINS (one clone = one restaurant = its own domains).
@@ -20,6 +26,7 @@ function toHttpsOrigin(origin: string): string {
 }
 
 const nextConfig: NextConfig = {
+  ...(repoRoot ? { turbopack: { root: repoRoot } } : {}),
   // Spec D9: electron packaging needs the standalone server bundle; Vercel builds stay default.
   ...(process.env.NEXT_OUTPUT === 'standalone' ? { output: 'standalone' as const } : {}),
   allowedDevOrigins: ['localhost:3000', '192.168.29.229', '192.168.29.229:3000'],

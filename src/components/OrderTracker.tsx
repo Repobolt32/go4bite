@@ -42,6 +42,16 @@ const steps = [
   },
 ];
 
+const CANCELLABLE_STATUSES = [
+  'created',
+  'confirmed',
+  'preparing',
+  'ready',
+  'awaiting_pickup_otp',
+  'out_for_delivery',
+];
+const FREE_CANCEL_STATUSES = ['created', 'confirmed'];
+
 export default function OrderTracker({
   orderId,
   initialStatus,
@@ -54,6 +64,8 @@ export default function OrderTracker({
   initialCancelledBy = null,
   initialCancelReason = null,
   initialCustomerHelpMessage = null,
+  initialPaymentStatus = null,
+  freeWindowSeconds = 30,
   createdAt = null,
   serverNow = null,
   riderLocationProp = undefined,
@@ -75,13 +87,16 @@ export default function OrderTracker({
   initialCancelledBy?: string | null;
   initialCancelReason?: string | null;
   initialCustomerHelpMessage?: string | null;
+  initialPaymentStatus?: string | null;
+  /** Server-derived free-cancel window in seconds (CANCEL_FREE_WINDOW_SECONDS). */
+  freeWindowSeconds?: number;
   createdAt?: string | null;
   serverNow?: string | null;
   riderLocationProp?: { lat: number; lng: number } | null;
   locationTsProp?: string | null;
   disableInternalPolling?: boolean;
   mapPortalNode?: HTMLElement | null;
-  onCancel?: (reason?: string) => Promise<{ success: boolean; error?: string }>;
+  onCancel?: (reason?: string) => Promise<{ success: boolean; error?: string; warning?: string }>;
   onSendHelp?: (message: string) => Promise<{ success: boolean; error?: string }>;
 }) {
   const [status, setStatus] = useState(initialStatus);
@@ -90,6 +105,7 @@ export default function OrderTracker({
   const [cancelledBy, setCancelledBy] = useState<string | null>(initialCancelledBy);
   const [cancelReason, setCancelReason] = useState<string | null>(initialCancelReason);
   const [customerHelpMessage, setCustomerHelpMessage] = useState<string | null>(initialCustomerHelpMessage);
+  const [paymentStatus, setPaymentStatus] = useState<string | null>(initialPaymentStatus);
   const [recenterCount, setRecenterCount] = useState(0);
 
   // Clock skew correction: compute offset between server time and client time.
@@ -112,15 +128,26 @@ export default function OrderTracker({
     setCancelledBy(initialCancelledBy);
     setCancelReason(initialCancelReason);
     setCustomerHelpMessage(initialCustomerHelpMessage);
-  }, [initialStatus, initialRiderPhone, initialRapidoBookedAt, initialCancelledBy, initialCancelReason, initialCustomerHelpMessage]);
+    setPaymentStatus(initialPaymentStatus);
+  }, [initialStatus, initialRiderPhone, initialRapidoBookedAt, initialCancelledBy, initialCancelReason, initialCustomerHelpMessage, initialPaymentStatus]);
 
   const isRapidoDelivery = !!rapidoBookedAt && status === 'out_for_delivery';
+
+  // BUG-7: the refund notice must survive a reload — derive it from the
+  // server-owned payment status, not just the onCancel response.
+  const refundPendingNotice =
+    paymentStatus === 'requires_refund' || paymentStatus === 'refund_processing'
+      ? 'Your refund is queued and will be processed automatically. If it does not arrive within a few hours, please contact support.'
+      : null;
 
   // States for Cancel / Help UX
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [cancelInputReason, setCancelInputReason] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  // F4B: surface the refund warning from cancelOrder (e.g. "refund queued",
+  // "rider return leg not created") so the customer knows what happened.
+  const [cancelWarning, setCancelWarning] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState<number>(0);
 
   const [helpInput, setHelpInput] = useState('');
@@ -128,6 +155,9 @@ export default function OrderTracker({
   const [helpSuccess, setHelpSuccess] = useState(false);
   const [helpError, setHelpError] = useState<string | null>(null);
 
+  // BUG-8: the free-cancel window is env-tunable server-side — the UI must
+  // count down against the server-provided window, never a hardcoded 30s.
+  const freeWindowMs = Math.max(0, Math.round(freeWindowSeconds) * 1000);
   useEffect(() => {
     if (!['created', 'confirmed'].includes(status)) {
       setTimeLeft(0);
@@ -137,7 +167,7 @@ export default function OrderTracker({
     const createdTime = createdAt ? new Date(createdAt).getTime() : getServerTime();
     const calculateTimeLeft = () => {
       const elapsed = getServerTime() - createdTime;
-      const remaining = Math.max(0, Math.ceil((30000 - elapsed) / 1000));
+      const remaining = Math.max(0, Math.ceil((freeWindowMs - elapsed) / 1000));
       return remaining;
     };
 
@@ -155,7 +185,7 @@ export default function OrderTracker({
     }, 250);
 
     return () => clearInterval(timer);
-  }, [createdAt, status, getServerTime]);
+  }, [createdAt, status, getServerTime, freeWindowMs]);
 
   const getStepStatus = (stepId: string, index: number) => {
     const currentIdx = steps.findIndex((s) => s.id === status);
@@ -350,6 +380,19 @@ export default function OrderTracker({
               )}
             </div>
           </div>
+
+          {/* BUG-6/BUG-7: refund notice — the cancelOrder response warning AND a
+              server-state-derived persistent notice (survives a reload):
+              requires_refund / refund_processing mean the refund is queued. */}
+          {(cancelWarning ?? refundPendingNotice) && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl px-5 py-4 flex items-start gap-3">
+              <span className="text-amber-500 mt-0.5 flex-shrink-0">⚠️</span>
+              <div>
+                <p className="text-xs font-black uppercase tracking-widest text-amber-700">Refund Notice</p>
+                <p className="text-[11px] font-medium text-amber-800 mt-1 leading-relaxed">{cancelWarning ?? refundPendingNotice}</p>
+              </div>
+            </div>
+          )}
 
           {/* Help Form */}
           <div className="bg-slate-50 border border-slate-100 p-6 rounded-3xl mt-4 flex flex-col gap-4 text-slate-800">
@@ -590,17 +633,21 @@ export default function OrderTracker({
             </motion.div>
           )}
 
-          {/* Customer Cancel Button / Call support — available before out_for_delivery */}
-          {!['out_for_delivery', 'delivered', 'cancelled'].includes(status) && (
+          {/* Customer cancel / call support — available until the order is delivered */}
+          {CANCELLABLE_STATUSES.includes(status) && (
             <div className="mt-12 p-6 bg-red-50/50 rounded-[2rem] border border-red-100 flex flex-col gap-4">
-              {['created', 'confirmed'].includes(status) && timeLeft > 0 && onCancel ? (
+              {onCancel ? (
                 showCancelConfirm ? (
                   <div className="flex flex-col gap-3 font-mono">
                     <h4 className="text-xs font-black uppercase tracking-widest text-red-600">
-                      Are you absolutely sure you want to cancel? ({timeLeft}s)
+                      {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                        ? `Are you absolutely sure you want to cancel? (${timeLeft}s)`
+                        : 'Are you absolutely sure you want to cancel?'}
                     </h4>
                     <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">
-                      Please provide an optional reason for cancellation:
+                      {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                        ? 'Please provide an optional reason for cancellation:'
+                        : 'This is a late cancellation. Any refund may be partial — delivery fees and GST can be retained.'}
                     </p>
                     <textarea
                       placeholder="E.g. ordered wrong items, changed my mind..."
@@ -628,6 +675,9 @@ export default function OrderTracker({
                               setStatus('cancelled');
                               setCancelledBy('customer');
                               setCancelReason(reasonToSend);
+                              // F4B: store any server warning so we can display it
+                              // (e.g. "refund queued for retry", "return leg failed").
+                              if (res.warning) setCancelWarning(res.warning);
                             } else {
                               setCancelError(res.error || 'Failed to cancel order.');
                             }
@@ -656,21 +706,42 @@ export default function OrderTracker({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <div className="text-left font-mono">
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 font-mono">
+                    <div className="text-left">
                       <h4 className="text-xs font-black uppercase tracking-widest text-slate-800">
-                        Need to cancel? ({timeLeft}s remaining)
+                        {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                          ? `Need to cancel? (${timeLeft}s remaining)`
+                          : 'Need to cancel?'}
                       </h4>
-                      <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">
-                        Address check: you can self-cancel within this window.
+                      <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider leading-relaxed">
+                        {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                          ? 'You can self-cancel within this window for a full refund.'
+                          : status === 'out_for_delivery'
+                            // F4A stage-3: delivery fee AND food GST are retained (bill.base only refunded)
+                            ? 'Your rider is on the way. Cancelling retains the delivery fee and food GST. The rider will return your food.'
+                            // F4A stage-1/2: be explicit about what is kept.
+                            // riderPhone present ≈ rider assigned ≈ stage 2 (delivery fee retained).
+                            : riderPhone
+                              ? 'A rider is assigned. Cancelling now retains the delivery fee; your food amount will be refunded.'
+                              : 'Your order is being prepared. A full refund (minus any cancellation fee) will be processed.'}
                       </p>
                     </div>
-                    <button
-                      onClick={() => setShowCancelConfirm(true)}
-                      className="w-full sm:w-auto px-6 py-3 border border-red-200 text-red-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-50 transition-all font-mono shadow-sm"
-                    >
-                      Cancel Order
-                    </button>
+                    <div className="flex flex-col sm:flex-row items-stretch gap-3 w-full sm:w-auto">
+                      <button
+                        onClick={() => setShowCancelConfirm(true)}
+                        className="w-full sm:w-auto px-6 py-3 border border-red-200 text-red-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-50 transition-all font-mono shadow-sm"
+                      >
+                        Cancel Order
+                      </button>
+                      {restaurant.phone ? (
+                        <a
+                          href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
+                          className="flex items-center justify-center gap-2 px-6 py-3 bg-red-600 text-white rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-700 transition-all font-mono shadow-md w-full sm:w-auto text-center"
+                        >
+                          <Phone size={12} /> Call Restaurant
+                        </a>
+                      ) : null}
+                    </div>
                   </div>
                 )
               ) : (
@@ -680,7 +751,7 @@ export default function OrderTracker({
                       Need to cancel or change details?
                     </h4>
                     <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider leading-relaxed">
-                      The kitchen is actively preparing your order. Please call the restaurant directly to request changes.
+                      Please call the restaurant directly to request changes.
                     </p>
                   </div>
                   {restaurant.phone ? (
