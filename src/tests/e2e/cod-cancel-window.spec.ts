@@ -4,18 +4,31 @@ import { SignJWT } from 'jose';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabase = createClient(supabaseUrl, supabaseKey);
+
 async function signAdminJWT(): Promise<string> {
+  let version = 0;
+  try {
+    const { data, error } = await supabase
+      .from('admin_session_state')
+      .select('token_version')
+      .eq('id', 'global')
+      .maybeSingle();
+    if (!error && data && typeof (data as { token_version?: unknown }).token_version === 'number') {
+      version = (data as { token_version: number }).token_version;
+    }
+  } catch {
+    version = 0;
+  }
   const encoder = new globalThis.TextEncoder();
   const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
+  return new SignJWT({ role: 'admin', token_version: version })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('24h')
     .sign(secret);
 }
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const supabase = createClient(supabaseUrl, supabaseKey);
 
 let testOrderId: string | null = null;
 
@@ -142,11 +155,13 @@ test.describe('COD Cancel Window', () => {
     await page.goto(`/track/order/${testOrderId}`);
     await page.waitForSelector('[data-testid="order-status-heading"]', { timeout: 15000 });
 
-    // Stage 1 is still self-serve, with partial-refund disclosure
+    // Stage 1 is still self-serve; the partial-refund disclosure is inside the panel
     await expect(page.locator('button:has-text("Cancel Order")')).toBeVisible({ timeout: 15000 });
+    await page.click('button:has-text("Cancel Order")');
+    await page.waitForSelector('button:has-text("Yes, Cancel Order")', { timeout: 5000 });
     await expect(page.getByText(/refund may be partial/i)).toBeVisible({ timeout: 15000 });
-
-    // Call Restaurant remains available alongside it
+    await expect(page.locator('a:has-text("Call Restaurant")')).toBeHidden();
+    await page.click('button:has-text("Keep Order")');
     await expect(page.locator('a:has-text("Call Restaurant")')).toBeVisible({ timeout: 15000 });
 
     // The late cancel must actually succeed and persist stage 1.

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useParams } from 'next/navigation';
-import { getOrderTrackingData, type RiderLocationResult } from '@/app/actions/trackActions';
+import { getOrderTrackingData, getCancelPreview, type RiderLocationResult } from '@/app/actions/trackActions';
 import { cancelOrder, sendHelpMessage } from '@/app/actions/orderActions';
 import Header from '@/components/Header';
 import OrderTracker from '@/components/OrderTracker';
@@ -42,6 +42,20 @@ export default function SingleOrderPage() {
     paymentStatusRef.current = order?.payment_status ?? null;
   }, [order?.payment_status]);
 
+  const refreshPreview = useCallback(async () => {
+    if (!params.id) return;
+    try {
+      const res = await getCancelPreview(params.id as string);
+      setCancelPreview(res.success ? res.data : null);
+    } catch {
+      setCancelPreview(null);
+    }
+  }, [params.id]);
+
+  useEffect(() => {
+    refreshPreview();
+  }, [refreshPreview]);
+
   const fetchOrder = useCallback(async (): Promise<'ok' | 'not_found' | 'server_error' | 'rate_limited'> => {
     if (!params.id) return 'not_found';
     try {
@@ -52,7 +66,6 @@ export default function SingleOrderPage() {
         setRiderLocation(result.riderLocation);
         setEtaMinutes(result.order.eta_minutes ?? null);
         setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
-        setCancelPreview(result.cancelPreview ?? null);
         setLoadError(false);
         setLoading(false);
         return 'ok';
@@ -107,7 +120,6 @@ export default function SingleOrderPage() {
         setRiderLocation(result.riderLocation);
         setEtaMinutes(result.order.eta_minutes ?? null);
         setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
-        setCancelPreview(result.cancelPreview ?? null);
         if (
           result.order.order_status !== orderStatusRef.current ||
           result.order.payment_status !== paymentStatusRef.current
@@ -233,8 +245,11 @@ export default function SingleOrderPage() {
             initialCancelReason={order.cancel_reason}
             initialCustomerHelpMessage={order.customer_help_message}
             initialPaymentStatus={order.payment_status}
+            initialPaymentMethod={order.payment_method}
+            refundedAmount={order.refunded_amount}
             initialRefundAmount={order.cancellation_refund_amount}
             cancelPreview={cancelPreview}
+            onRefreshPreview={refreshPreview}
             freeWindowSeconds={freeWindowSeconds}
             createdAt={order.created_at}
             serverNow={serverNow}

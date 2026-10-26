@@ -52,6 +52,7 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
         orderId="order-1"
         initialStatus="preparing"
         initialRiderPhone="9876543210"
+        initialPaymentMethod="online"
         createdAt={new Date(Date.now() - 10 * 60_000).toISOString()}
         cancelPreview={preview}
         onCancel={vi.fn()}
@@ -68,6 +69,7 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
         orderId="order-1"
         initialStatus="preparing"
         initialRiderPhone="9876543210"
+        initialPaymentMethod="online"
         createdAt={new Date(Date.now() - 10 * 60_000).toISOString()}
         cancelPreview={preview}
         onCancel={vi.fn()}
@@ -92,6 +94,7 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
         orderId="order-1"
         initialStatus="preparing"
         initialRiderPhone="9876543210"
+        initialPaymentMethod="online"
         initialPaymentStatus="paid"
         createdAt={new Date(Date.now() - 10 * 60_000).toISOString()}
         cancelPreview={preview}
@@ -111,6 +114,7 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
         orderId="order-1"
         initialStatus="cancelled"
         initialCancelledBy="customer"
+        initialPaymentMethod="online"
         initialPaymentStatus="refunded"
         initialRefundAmount={500}
         onCancel={vi.fn()}
@@ -119,5 +123,37 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
 
     expect(screen.getByText(/Refund: ₹500/i)).toBeDefined();
     expect(screen.getByText(/has been refunded/i)).toBeDefined();
+  });
+
+  it('hides all refund copy for a COD order', () => {
+    render(
+      <OrderTracker
+        orderId="order-1"
+        initialStatus="preparing"
+        initialPaymentMethod="cod"
+        createdAt={new Date(Date.now() - 10 * 60_000).toISOString()}
+        cancelPreview={{ ...preview }}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(screen.queryByText(/You will get/)).toBeNull();
+    expect(screen.queryByText(/Refund:/)).toBeNull();
+  });
+
+  it('shows the exact partially-refunded amount while the remainder is queued', () => {
+    render(
+      <OrderTracker
+        orderId="order-1"
+        initialStatus="cancelled"
+        initialCancelledBy="customer"
+        initialPaymentMethod="online"
+        initialPaymentStatus="requires_refund"
+        initialRefundAmount={500}
+        refundedAmount={117.5}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/₹117\.50 of ₹500 refunded so far/i)).toBeDefined();
+    expect(screen.getByText(/₹117\.50 of ₹500 refunded — the remainder is queued and will retry/i)).toBeDefined();
   });
 });

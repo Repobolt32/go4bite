@@ -72,6 +72,9 @@ export default function OrderTracker({
   initialCancelReason = null,
   initialCustomerHelpMessage = null,
   initialPaymentStatus = null,
+  initialPaymentMethod = null,
+  refundedAmount = null,
+  onRefreshPreview,
   initialRefundAmount = null,
   cancelPreview = null,
   freeWindowSeconds = 30,
@@ -97,6 +100,12 @@ export default function OrderTracker({
   initialCancelReason?: string | null;
   initialCustomerHelpMessage?: string | null;
   initialPaymentStatus?: string | null;
+  /** V-2: refund copy renders only for online payments. */
+  initialPaymentMethod?: string | null;
+  /** R-9: provider-refunded amount (rupees) — the exact, settled figure. */
+  refundedAmount?: number | null;
+  /** V-3: called when the customer opens the cancel confirm panel. */
+  onRefreshPreview?: () => void;
   /** Stored refund amount for an already-cancelled order (survives reload). */
   initialRefundAmount?: number | null;
   /** Server-computed refund breakdown shown before the customer confirms. */
@@ -153,19 +162,25 @@ export default function OrderTracker({
 
   const isRapidoDelivery = !!rapidoBookedAt && status === 'out_for_delivery';
 
-  // BUG-7: the refund notice must survive a reload — derive it from the
-  // server-owned payment status, not just the onCancel response.
+  const isOnlinePay = initialPaymentMethod === 'online';
+
   const effectiveRefundAmount = refundAmount ?? cancelPreview?.refundAmount ?? null;
-  const refundPendingNotice =
-    paymentStatus === 'requires_refund' || paymentStatus === 'refund_processing'
-      ? `${effectiveRefundAmount != null && effectiveRefundAmount > 0 ? `Your refund of ${formatINR(effectiveRefundAmount)}` : 'Your refund'} is queued and will be processed automatically. If it does not arrive within a few hours, please contact support.`
+  const refundedSoFar = refundedAmount ?? null;
+  const isPartial = refundedSoFar != null && effectiveRefundAmount != null && refundedSoFar < effectiveRefundAmount;
+
+  const refundPendingNotice = !isOnlinePay
+    ? null
+    : paymentStatus === 'requires_refund' || paymentStatus === 'refund_processing'
+      ? isPartial
+        ? `${formatINR(refundedSoFar!)} of ${formatINR(effectiveRefundAmount!)} refunded so far. The remainder is queued and will be processed automatically.`
+        : `${effectiveRefundAmount != null && effectiveRefundAmount > 0 ? `Your refund of ${formatINR(effectiveRefundAmount)}` : 'Your refund'} is queued and will be processed automatically. If it does not arrive within a few hours, please contact support.`
       : null;
 
   const previewRefundText =
-    cancelPreview && cancelPreview.refundAmount > 0
+    isOnlinePay && cancelPreview && cancelPreview.refundAmount > 0
       ? `You will get ${formatINR(cancelPreview.refundAmount)} back.`
       : null;
-  const previewRetainedText = cancelPreview
+  const previewRetainedText = isOnlinePay && cancelPreview
     ? cancelPreview.stage === 3
       ? `${formatINR(cancelPreview.keptDeliveryFee)} delivery fee and ${formatINR(cancelPreview.foodGst)} food GST are retained.`
       : cancelPreview.stage === 2
@@ -174,15 +189,18 @@ export default function OrderTracker({
           ? `${formatINR(cancelPreview.totalAmount - cancelPreview.refundAmount)} cancellation fee is retained.`
           : null
     : null;
-  const cancelledRefundText =
-    effectiveRefundAmount != null && effectiveRefundAmount > 0
-      ? `Refund: ${formatINR(effectiveRefundAmount)} ${
-          paymentStatus === 'refunded'
-            ? 'has been refunded to your account.'
-            : paymentStatus === 'requires_refund' || paymentStatus === 'refund_processing'
-              ? 'is queued and will be processed automatically.'
-              : 'will be processed to your original payment method.'
-        }`
+  const cancelledRefundText = !isOnlinePay
+    ? null
+    : effectiveRefundAmount != null && effectiveRefundAmount > 0
+      ? isPartial && refundedSoFar != null
+        ? `${formatINR(refundedSoFar)} of ${formatINR(effectiveRefundAmount)} refunded — the remainder is queued and will retry automatically.`
+        : `Refund: ${formatINR(effectiveRefundAmount)} ${
+            paymentStatus === 'refunded'
+              ? 'has been refunded to your account.'
+              : paymentStatus === 'requires_refund' || paymentStatus === 'refund_processing'
+                ? 'is queued and will be processed automatically.'
+                : 'will be processed to your original payment method.'
+          }`
       : null;
 
   // States for Cancel / Help UX
@@ -811,7 +829,10 @@ export default function OrderTracker({
                     </div>
                     <div className="flex flex-col sm:flex-row items-stretch gap-3 w-full sm:w-auto">
                       <button
-                        onClick={() => setShowCancelConfirm(true)}
+                        onClick={() => {
+                          onRefreshPreview?.();
+                          setShowCancelConfirm(true);
+                        }}
                         className="w-full sm:w-auto px-6 py-3 border border-red-200 text-red-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-50 transition-all font-mono shadow-sm"
                       >
                         Cancel Order

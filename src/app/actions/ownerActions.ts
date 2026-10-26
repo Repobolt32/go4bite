@@ -1350,7 +1350,14 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
       if (amountRefundedPaise > 0 && amountRefundedPaise >= entitlementPaise) {
         const recoveredRes = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
+          .update(
+            {
+              payment_status: 'refunded',
+              refund_status: 'refunded',
+              refunded_amount: Number(amountRefundedPaise) / 100,
+            } as unknown as Record<string, unknown>,
+            { count: 'exact' },
+          )
           .eq('id', order.id);
         if (isVerifiedWrite(recoveredRes)) recovered++;
         else failed++;
@@ -1451,7 +1458,14 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
           // The entitlement is already fully refunded (or there is no residual).
           const autoRes = await supabaseAdmin
             .from('orders')
-            .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
+            .update(
+              {
+                payment_status: 'refunded',
+                refund_status: 'refunded',
+                refunded_amount: Number(alreadyRefundedPaise) / 100,
+              } as unknown as Record<string, unknown>,
+              { count: 'exact' },
+            )
             .eq('id', order.id);
           if (isVerifiedWrite(autoRes)) autoRefunded++;
           else failed++;
@@ -1465,7 +1479,14 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
         const autoRes2 = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
+          .update(
+            {
+              payment_status: 'refunded',
+              refund_status: 'refunded',
+              refunded_amount: Number(alreadyRefundedPaise + refundAmount) / 100,
+            } as unknown as Record<string, unknown>,
+            { count: 'exact' },
+          )
           .eq('id', order.id);
         if (isVerifiedWrite(autoRes2)) autoRefunded++;
         else failed++;
@@ -1497,7 +1518,14 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
             // Provider accepted the refund despite the thrown error — close it.
             const closeRes = await supabaseAdmin
               .from('orders')
-              .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
+              .update(
+                {
+                  payment_status: 'refunded',
+                  refund_status: 'refunded',
+                  refunded_amount: Number(verifyPayment.amount_refunded ?? 0) / 100,
+                } as unknown as Record<string, unknown>,
+                { count: 'exact' },
+              )
               .eq('id', order.id);
             if (isVerifiedWrite(closeRes)) {
               logger.log(`[recoverStuckRefunds] Provider confirmed ${newlyRefunded} paise refunded for order ${order.id} — marking refunded.`);
@@ -1535,7 +1563,14 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
                 const alreadyCoveredPaise = Math.max(0, refundAmount - providerRemaining);
                 const closeRes = await supabaseAdmin
                   .from('orders')
-                  .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
+                  .update(
+                    {
+                      payment_status: 'refunded',
+                      refund_status: 'refunded',
+                      refunded_amount: Number(verifyPayment.amount_refunded ?? 0) / 100 + providerRemaining / 100,
+                    } as unknown as Record<string, unknown>,
+                    { count: 'exact' },
+                  )
                   .eq('id', order.id);
                 if (isVerifiedWrite(closeRes)) {
                   logger.warn(

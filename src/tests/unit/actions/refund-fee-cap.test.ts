@@ -232,6 +232,40 @@ describe('executeRefund — failed gross refunds stay retryable (BUG-10 correcte
     expect(updates.find((u) => u.payment_status === 'requires_refund')).toBeDefined();
     expect(updates.find((u) => u.payment_status === 'refunded')).toBeUndefined();
   });
+
+  it('R-9 CASE B partial 61774p landed — orders update payload contains refunded_amount 617.74', async () => {
+    const updates: Record<string, unknown>[] = [];
+    stubDb(orderRow, updates);
+
+    razorpayPkg.fetch
+      .mockResolvedValueOnce(cappedPayment(0))
+      .mockResolvedValueOnce(cappedPayment(61774));
+    razorpayPkg.refund.mockRejectedValue(thrownRefundError);
+
+    await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+    const partialUpdate = updates.find((u) => u.payment_status === 'requires_refund');
+    expect(partialUpdate).toBeDefined();
+    expect(partialUpdate).toHaveProperty('refunded_amount', 617.74);
+  });
+
+  it('R-9 recovered — verify shows full refund landed, update payload contains refunded_amount equal to provider lifetime amount', async () => {
+    const updates: Record<string, unknown>[] = [];
+    stubDb(orderRow, updates);
+
+    // Initial fetch 0, refund throws, verify shows full 63500 refunded -> recovered path
+    razorpayPkg.fetch
+      .mockResolvedValueOnce(cappedPayment(0))
+      .mockResolvedValueOnce(cappedPayment(63500));
+    razorpayPkg.refund.mockRejectedValue(thrownRefundError);
+
+    const result = await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+    expect(result.success).toBe(true);
+    const recoveredUpdate = updates.find((u) => u.payment_status === 'refunded');
+    expect(recoveredUpdate).toBeDefined();
+    expect(recoveredUpdate).toHaveProperty('refunded_amount', 635);
+  });
 });
 
 describe('recoverStuckRefunds — failed gross refunds stay retryable (BUG-10 corrected)', () => {

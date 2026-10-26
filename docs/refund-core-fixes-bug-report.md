@@ -113,9 +113,19 @@ Missing edge tests: `storedRefundRupees = NaN` · `paymentAmountPaise = 0 / nega
 
 ## POST-FIX DISCOVERY (2026-10-26, real test-mode gateway)
 
-### BUG-10 " refund request ignores Razorpay's fee/tax refundable cap (found by REAL gateway test)
-**Location:** src/lib/refundExecution.ts (catch path) + src/app/actions/ownerActions.ts stale-sweep catch.
-**Observed live:** payment pay_TsVjbRSPZt743x on order d3bd8862 " amount 63500p, fee 1498p, tax 228p, captured. Refund of the gross entitlement 63500p " 400 BAD_REQUEST_ERROR "invalid request sent". Manual API probes: refunds accepted up to EXACTLY 61774p (63500 " 1498 " 228); the remaining 1726p is rejected with 400. Razorpay FAQ (razorpay.com/docs/payments/refunds/faqs): "fees and taxes charged for a captured payment are not reversed." Consequence: a full refund fails, the row queues as equires_refund, and the 10-min cron retries the same gross amount forever " the order can never close.
-**Fix:** providerMaxRefundablePaise(payment) (refundAmount.ts) caps the refundable pool at mount " fee " tax (missing fee fields " full amount, so zero-fee/live-mode behavior is unchanged). When a refund throws and the verify fetch shows emaining entitlement > providerRemaining, the code refunds the provider max (top-up) and closes the order efunded with the shortfall logged (efundAmount " providerRemaining paise, gateway fee/tax). A failed top-up keeps equires_refund (next sweep self-heals via mount_refunded). If the provider is ALREADY at cap (providerRemaining = 0), the order closes refunded immediately with the shortfall recorded.
-**Proof:** src/tests/unit/actions/refund-fee-cap.test.ts (5 tests: executeRefund cases A/B + no-fee regression, cron cases A/B) " red against pre-fix code, green after. Real end-to-end: cron run against live test-mode gateway + Supabase reconciled order d3bd8862 from equires_refund to efunded with a 1726p shortfall.
-**Severity:** High for full-cancellation flows in test mode (and any account where the refundable balance is net of fees): silent infinite retry, refund never completes.
+### BUG-10 — gross refund 400s were merchant balance insufficiency (NOT a fee cap)
+**Location:** src/lib/refundExecution.ts (catch path) + ownerActions stale-sweep catch.
+**What actually happened:** payment pay_TsVjbRSPZt743x (order d3bd8862, 63500p) rejected the
+gross refund with 400 BAD_REQUEST_ERROR while the Razorpay test-mode merchant balance was low.
+Earlier hypothesis of a "fee/tax refundable cap" was WRONG: once the balance recovered, the
+full remaining 1726p refund succeeded (rfnd_TsYWbaqPO2fuFY) — the provider accepts refunds of
+the full captured gross; fees are not deducted from refunds.
+**Fix shipped:** no cap, no close-with-shortfall. `providerMaxRefundablePaise` and the
+shortfall-close logic were REMOVED. A failed gross refund stays `requires_refund` and retries
+on the next sweep; the only top-up is the provider's gross residual when an external partial
+refund landed meanwhile (amount_refunded diff). The order closes `refunded` only when the
+provider has actually paid the full entitlement.
+**Proof:** src/tests/unit/actions/refund-fee-cap.test.ts (CASE A/B for executeRefund and the
+cron sweep: no double refund, no shortfall close, full gross retried).
+**Severity:** resolved — refunds are self-healing; the earlier "never closes" state only
+existed while the merchant balance was exhausted.

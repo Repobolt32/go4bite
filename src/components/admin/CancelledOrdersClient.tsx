@@ -18,6 +18,7 @@ import type { OrderRecord } from '@/types/orders';
 import { updateRefundStatus } from '@/app/actions/orderActions';
 import { useToast } from '@/components/ui/ToastProvider';
 import { formatDateTime } from '@/lib/weekRange';
+import { round2 } from '@/lib/billMath';
 
 interface CancelledOrdersClientProps {
   initialOrders: OrderRecord[];
@@ -291,7 +292,7 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
                       </div>
                     </div>
 
-                    {order.cancellation_refund_amount != null && (
+                    {isOnlinePay && order.cancellation_refund_amount != null && (
                       <div className="col-span-2 flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
                         <div>
                           <span className="block text-[9px] font-black text-slate-400 uppercase tracking-wider mb-0.5">
@@ -304,16 +305,14 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
                         </div>
                         <div className="text-right">
                           <span className="block text-[9px] font-black text-slate-400 uppercase tracking-wider mb-0.5">
-                            Retained
+                            {order.refunded_amount != null && order.refunded_amount < order.cancellation_refund_amount
+                              ? 'Refunded (partial)'
+                              : 'Retained'}
                           </span>
                           <span className="font-bold text-slate-500">
-                            ₹
-                            {Math.max(
-                              0,
-                              Math.round(
-                                (Number(order.total_amount) - Number(order.cancellation_refund_amount)) * 100
-                              ) / 100
-                            )}
+                            {order.refunded_amount != null && order.refunded_amount < order.cancellation_refund_amount
+                              ? `₹${order.refunded_amount} of ₹${order.cancellation_refund_amount} refunded`
+                              : `₹${round2(Math.max(0, Number(order.total_amount) - Number(order.cancellation_refund_amount)))}`}
                           </span>
                         </div>
                       </div>

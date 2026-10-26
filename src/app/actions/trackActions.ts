@@ -72,6 +72,7 @@ async function buildCancelPreview(
   nowIso: string
 ): Promise<CancelRefundPreview | null> {
   if (!CANCELLABLE_STATUSES.includes(order.order_status ?? '')) return null;
+  if (order.payment_method !== 'online') return null;
 
   const nowMs = new Date(nowIso).getTime();
   const stage = resolveCancelStage(
@@ -85,11 +86,11 @@ async function buildCancelPreview(
 
   let taxEnabled = false;
   let gstRate = 0;
-  if (stage >= 2) {
+  if (stage >= 2 && order.restaurant_id) {
     const { data: profile } = await supabaseAdmin
       .from('restaurant_profile')
       .select('tax_enabled, gst_rate')
-      .eq('restaurant_id', order.restaurant_id ?? '')
+      .eq('restaurant_id', order.restaurant_id)
       .maybeSingle();
     taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
     gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
@@ -117,6 +118,38 @@ async function buildCancelPreview(
     foodGst: refund.foodGst,
     totalAmount: Number(order.total_amount ?? 0),
   };
+}
+
+export type CancelPreviewResult =
+  | { success: true; data: CancelRefundPreview | null }
+  | { success: false; error: string };
+
+/** V-3/V-5: preview fetched on demand (page load + panel open), never per poll. */
+export async function getCancelPreview(orderId: string): Promise<CancelPreviewResult> {
+  if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
+
+  const auth = await verifyCustomerSession();
+  if (!auth.success || !auth.session || !(auth.session.orderIds ?? []).includes(orderId)) {
+    return { success: false, error: 'Order not found' };
+  }
+
+  const limitResult = rateLimit(`cancel_preview_${await clientKey()}_${orderId}`, LEGACY_READ_LIMIT);
+  if (!limitResult.allowed) return { success: false, error: 'Too many requests' };
+
+  try {
+    const { data: orderRow, error } = await supabaseAdmin
+      .from('orders')
+      .select('id, items, total_amount, payment_method, payment_status, order_status, rider_id, created_at, delivery_fee, discount_amount, restaurant_id')
+      .eq('id', orderId)
+      .single();
+    if (error || !orderRow) return { success: false, error: 'Order not found' };
+
+    const preview = await buildCancelPreview(toOrderRecord(orderRow as OrderRow), new Date().toISOString());
+    return { success: true, data: preview };
+  } catch (err) {
+    logger.error('[getCancelPreview] failed:', err);
+    return { success: false, error: 'Failed to load cancel preview' };
+  }
 }
 
 export async function getOrdersByPhone(phone: string): Promise<OrderSummary[]> {
@@ -283,8 +316,6 @@ export type OrderTrackingDataResult =
       riderLocation: RiderLocationResult | null;
       /** Env-derived free-cancel window (seconds) so the UI countdown matches the server. */
       freeWindowSeconds: number;
-      /** Exact refund/retention breakdown for the cancel confirm panel. */
-      cancelPreview: CancelRefundPreview | null;
     }
   | {
       success: false;
@@ -363,6 +394,5 @@ export async function getOrderTrackingData(
     serverNow,
     riderLocation,
     freeWindowSeconds: CANCEL_FREE_WINDOW_SECONDS,
-    cancelPreview: await buildCancelPreview(orderRecord, serverNow),
   };
 }

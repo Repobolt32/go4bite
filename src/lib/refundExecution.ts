@@ -3,8 +3,10 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { logger } from '@/lib/logger';
 import { isValidUUID } from '@/lib/validation';
 import { resolveRefundAmountPaise } from '@/lib/refundAmount';
+import type { Database } from '@/types/database.types';
 
 type RazorpayClient = Awaited<ReturnType<typeof import('@/lib/razorpay')['getRazorpayClient']>>;
+type OrdersRowPatch = Database['public']['Tables']['orders']['Row'] & { refunded_amount?: number | null };
 
 export async function loadRazorpayClient(tenantId: string | null): Promise<RazorpayClient | null> {
   try {
@@ -34,11 +36,14 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
     return { success: false, error: 'Invalid order ID' };
   }
 
-  const { data: order, error: fetchError } = await supabaseAdmin
+  const orderSelectCols =
+    'id, payment_status, razorpay_payment_id, restaurant_id, cancellation_refund_amount, refunded_amount' as string;
+  const { data: orderRaw, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, payment_status, razorpay_payment_id, restaurant_id, cancellation_refund_amount')
+    .select(orderSelectCols)
     .eq('id', orderId)
     .single();
+  const order = orderRaw as unknown as OrdersRowPatch | null;
 
   if (fetchError || !order) return { success: false, error: 'Order not found' };
   if (order.payment_status !== 'paid' && order.payment_status !== 'requires_refund') {
@@ -93,7 +98,14 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
       // Reconcile the DB instead of leaving a manual mark stuck.
       const { error: reconcileError } = await supabaseAdmin
         .from('orders')
-        .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
+        .update(
+          {
+            payment_status: 'refunded',
+            refund_status: 'refunded',
+            refunded_amount: alreadyRefundedPaise / 100,
+          } as unknown as Record<string, unknown>,
+          { count: 'exact' },
+        )
         .eq('id', orderId);
 
       if (!reconcileError) {
@@ -132,7 +144,11 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
 
     const { error: dbUpdateError } = await supabaseAdmin
       .from('orders')
-      .update({ payment_status: 'refunded', refund_status: 'refunded' })
+      .update({
+        payment_status: 'refunded',
+        refund_status: 'refunded',
+        refunded_amount: Number(alreadyRefundedPaise + refundAmount) / 100,
+      } as unknown as Record<string, unknown>)
       .eq('id', orderId);
 
     if (dbUpdateError) {
@@ -155,7 +171,14 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
       if (newlyRefunded >= refundAmount) {
         const { error: refundError } = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
+          .update(
+            {
+              payment_status: 'refunded',
+              refund_status: 'refunded',
+              refunded_amount: amountRefunded / 100,
+            } as unknown as Record<string, unknown>,
+            { count: 'exact' },
+          )
           .eq('id', orderId)
           .in('payment_status', ['refund_processing', 'requires_refund', 'paid']);
         if (!refundError) {
@@ -172,7 +195,10 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
         // the remainder; the next resolve subtracts amount_refunded again.
         const { error: partialFlagError } = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'requires_refund' }, { count: 'exact' })
+          .update(
+            { payment_status: 'requires_refund', refunded_amount: amountRefunded / 100 } as unknown as Record<string, unknown>,
+            { count: 'exact' },
+          )
           .eq('id', orderId)
           .in('payment_status', ['refund_processing', 'requires_refund', 'paid']);
         if (partialFlagError) {
