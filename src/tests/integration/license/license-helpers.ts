@@ -64,7 +64,7 @@ export async function readTestRow(): Promise<Record<string, unknown> | null> {
   return rows[0] ?? null;
 }
 
-/** Healthy drill state per docs/sad-path-tests.md §Environment notes. */
+/** Healthy drill state matching the license sad-path fixture expectations. */
 export async function restoreTestRow(): Promise<void> {
   await seedCentralRow({
     active: true,
