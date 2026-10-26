@@ -1,13 +1,40 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
+import { JWT_ISSUER, ROLE_AUDIENCE, getJwtSecret, getRoleSecret } from '@/lib/jwtSecrets';
 
-function getJwtSecret(): Uint8Array {
-  const jwtSecret = process.env.JWT_SECRET;
-  if (!jwtSecret) {
+function assertSecretConfigured(): void {
+  if (!process.env.JWT_ADMIN_SECRET && !process.env.JWT_SECRET) {
     throw new Error('JWT_SECRET is not configured');
   }
-  return new TextEncoder().encode(jwtSecret);
+}
+
+/**
+ * VC-2.2: sessions are signed with a per-role key (JWT_ADMIN_SECRET or an
+ * HKDF derivation of JWT_SECRET), so verification must use the same key and
+ * the admin issuer/audience. Verifying with the raw JWT_SECRET rejected every
+ * real login and bounced the browser back to /admin/login forever.
+ */
+async function isAdminToken(token: string): Promise<boolean> {
+  try {
+    const { payload } = await jwtVerify(token, getRoleSecret('admin'), {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: ROLE_AUDIENCE.admin,
+    });
+    return payload.role === 'admin';
+  } catch {
+    // Tokens minted before the role-scoped keys (raw JWT_SECRET, no iss/aud)
+    // are honoured only outside production, mirroring verifyRoleToken().
+    if (process.env.NODE_ENV === 'production') return false;
+    try {
+      const { payload } = await jwtVerify(token, getJwtSecret(), { algorithms: ['HS256'] });
+      if (payload.iss || payload.aud) return false;
+      return payload.role === 'admin';
+    } catch {
+      return false;
+    }
+  }
 }
 
 export async function proxy(request: NextRequest) {
@@ -45,23 +72,14 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(new URL('/admin/login', request.url));
     }
 
-    try {
-      // 4. Verify JWT signature AND the admin role claim (BUG-009: rider/
-      // customer tokens share JWT_SECRET; signature alone is not enough).
-      // Secret read throws fail-loud so a missing JWT_SECRET is never masked
-      // as an invalid session.
-      const { payload } = await jwtVerify(session, getJwtSecret(), { algorithms: ['HS256'] });
-      if (payload.role !== 'admin') {
-        return NextResponse.redirect(new URL('/admin/login', request.url));
-      }
-      return NextResponse.next();
-    } catch (err) {
-      if (err instanceof Error && err.message === 'JWT_SECRET is not configured') {
-        throw err;
-      }
-      // Invalid session
+    // 4. Fail loud on a missing secret instead of masking it as a bad session.
+    assertSecretConfigured();
+
+    // 5. Verify the role-scoped signature AND the admin role claim.
+    if (!(await isAdminToken(session))) {
       return NextResponse.redirect(new URL('/admin/login', request.url));
     }
+    return NextResponse.next();
   }
 
   return NextResponse.next();
