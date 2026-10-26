@@ -19,12 +19,16 @@ import { updateRefundStatus } from '@/app/actions/orderActions';
 import { useToast } from '@/components/ui/ToastProvider';
 import { formatDateTime } from '@/lib/weekRange';
 import { round2 } from '@/lib/billMath';
+import ReturnControl from '@/components/owner/ReturnControl';
+
+type CancelledReturnInfo = { status: string; handed_back_at: string | null };
 
 interface CancelledOrdersClientProps {
   initialOrders: OrderRecord[];
+  returnMap?: Record<string, CancelledReturnInfo>;
 }
 
-export default function CancelledOrdersClient({ initialOrders }: CancelledOrdersClientProps) {
+export default function CancelledOrdersClient({ initialOrders, returnMap = {} }: CancelledOrdersClientProps) {
   const { push } = useToast();
   const [orders, setOrders] = useState<OrderRecord[]>(initialOrders);
   const [activeTab, setActiveTab] = useState<'pending' | 'refunded'>('pending');
@@ -344,6 +348,15 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
                       </div>
                     )}
                   </div>
+
+                  {returnMap[order.id]?.status === 'pending' && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-semibold text-amber-700">
+                        {returnMap[order.id]?.handed_back_at ? 'Handed back — pending inspection' : 'Awaiting rider handback'}
+                      </p>
+                      <ReturnControl orderId={order.id} canForceClose onDone={() => window.location.reload()} />
+                    </div>
+                  )}
 
                   {/* Footer Action */}
                   <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between">

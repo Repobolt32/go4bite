@@ -9,6 +9,7 @@ import PrepTimer from './PrepTimer';
 import RiderPanel from './RiderPanel';
 import PickupOtpPanel from './PickupOtpPanel';
 import ReturnControl from './ReturnControl';
+import ReturnOtpPanel from './ReturnOtpPanel';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import RapidoDispatch from './RapidoDispatch';
 
@@ -16,9 +17,12 @@ import RapidoDispatch from './RapidoDispatch';
 interface OrderCardProps {
   order: OrderRecord;
   updating: boolean;
-  onAccept: (id: string) => void;
-  onFoodReady: (id: string) => void;
-  onDispatch: (id: string) => void;
+  // Optional for cancelled-order Food Returns cards only — all other callers
+  // (Kitchen/Dispatched/Pending Acceptance) must pass these lifecycle handlers.
+  // Guards below make missing handlers a no-button rather than a silent no-op.
+  onAccept?: (id: string) => void;
+  onFoodReady?: (id: string) => void;
+  onDispatch?: (id: string) => void;
   onMarkDelivered?: (orderId: string) => void;
   onBookRapido?: (orderId: string) => void;
   onUnbookRapido?: (orderId: string) => void;
@@ -33,6 +37,7 @@ interface OrderCardProps {
   onPrintKot?: (id: string) => void;
   hasPendingReturn?: boolean;
   onReturnResolved?: () => void;
+  showReturnOtp?: boolean;
 }
 
 const statusBadge = (status: string | null) => {
@@ -110,6 +115,7 @@ function OrderCardInner({
   onPrintKot,
   hasPendingReturn,
   onReturnResolved,
+  showReturnOtp,
 }: OrderCardProps) {
   const [recDismissed, setRecDismissed] = useState(false);
   const [mergeDismissed, setMergeDismissed] = useState(false);
@@ -352,7 +358,7 @@ function OrderCardInner({
 
         {/* Action Buttons */}
         <div className="flex gap-2">
-          {order.order_status === 'confirmed' && (
+          {order.order_status === 'confirmed' && onAccept && (
             <>
               {onPrintKot && (
                 <button
@@ -372,7 +378,7 @@ function OrderCardInner({
               </button>
             </>
           )}
-          {order.order_status === 'preparing' && (
+          {order.order_status === 'preparing' && onFoodReady && (
             <>
               {onPrintKot && (
                 <button
@@ -392,7 +398,7 @@ function OrderCardInner({
               </button>
             </>
           )}
-          {order.order_status === 'ready' && (
+          {order.order_status === 'ready' && onDispatch && (
             <>
               {onPrintBill && (
                 <button
@@ -451,7 +457,12 @@ function OrderCardInner({
           <PickupOtpPanel orderId={order.id} />
         )}
 
-        {hasPendingReturn && <ReturnControl orderId={order.id} canForceClose onDone={onReturnResolved} />}
+        {hasPendingReturn && (
+          <>
+            {showReturnOtp && <ReturnOtpPanel orderId={order.id} />}
+            <ReturnControl orderId={order.id} canForceClose onDone={onReturnResolved} />
+          </>
+        )}
       </div>
     </motion.div>
   );

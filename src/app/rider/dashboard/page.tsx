@@ -432,6 +432,10 @@ export default function RiderDashboardPage() {
     await refreshData();
   };
 
+  const handleReturnVerified = useCallback(() => {
+    refreshData();
+  }, [refreshData]);
+
   const toggleOnline = useCallback(async () => {
     if (!rider) return;
     const goingOnline = !isOnline;
@@ -516,6 +520,7 @@ export default function RiderDashboardPage() {
           pendingReturns={pendingReturns}
           restoLat={restoCoords.lat}
           restoLng={restoCoords.lng}
+          onReturnVerified={handleReturnVerified}
         />
       ) : activeTab === 'earnings' ? (
         <EarningsView

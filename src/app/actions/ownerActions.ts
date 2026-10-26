@@ -35,6 +35,7 @@ import { resolveRefundAmountPaise } from '@/lib/refundAmount';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { Database } from '@/types/database.types';
+import { issuePickupOtpForOrder } from '@/lib/otpIssuer';
 
 
 
@@ -215,14 +216,21 @@ export async function dispatchOrder(orderId: string) {
     return { success: false, error: 'Can only dispatch ready orders' };
   }
 
-  // Riderless branch (Gap 1 rev.): owner moves a ready, unassigned order to
-  // out_for_delivery themselves. Guarded so a concurrently-assigned rider
-  // order can never be hijacked mid-update.
+  // Riderless branch (Gap 1 rev. + R-7 explicit audited bypass): owner moves a
+  // ready, unassigned order to out_for_delivery themselves. Satisfies the
+  // deliver_order RPC invariant (pickup_otp_verified_at IS NOT NULL) via the
+  // audited manual_dispatch_note — never a silent bypass.
   if (!order.rider_id) {
     const now = new Date().toISOString();
     const { data, error } = await supabaseAdmin
       .from('orders')
-      .update({ order_status: 'out_for_delivery', manual_dispatch: true, rider_started_at: now })
+      .update({
+        order_status: 'out_for_delivery',
+        manual_dispatch: true,
+        pickup_otp_verified_at: now,
+        manual_dispatch_note: 'Owner dispatch: pickup verified in person by owner',
+        rider_started_at: now,
+      })
       .eq('id', orderId)
       .eq('order_status', 'ready')
       .is('rider_id', null)
@@ -279,7 +287,8 @@ export async function dispatchOrder(orderId: string) {
 
   const updateData: Database['public']['Tables']['orders']['Update'] = {
     manual_dispatch: true,
-    order_status: 'out_for_delivery',
+    order_status: 'awaiting_pickup_otp',
+    awaiting_pickup_otp_at: new Date().toISOString(),
     rider_started_at: new Date().toISOString(),
   };
 
@@ -308,9 +317,10 @@ export async function dispatchOrder(orderId: string) {
           order_status: 'ready',
           manual_dispatch: false,
           rider_started_at: null,
+          awaiting_pickup_otp_at: null,
         })
         .in('id', updatedIds)
-        .eq('order_status', 'out_for_delivery');
+        .eq('order_status', 'awaiting_pickup_otp');
 
       if (revertError) {
         logger.error(
@@ -338,6 +348,16 @@ export async function dispatchOrder(orderId: string) {
       };
     }
     return { success: false, error: 'Order state changed — refresh and try again' };
+  }
+
+  // R-7: rider-assigned manual dispatch must go through the OTP handshake.
+  // Issue a pickup OTP per dispatched stop; failure is logged and owner panel
+  // shows retry — the rider verifies via existing verifyPickupOtp.
+  for (const id of idsToDispatch) {
+    const otpRes = await issuePickupOtpForOrder(id);
+    if (!otpRes.success) {
+      logger.error('[dispatchOrder] OTP issue failed for', id, otpRes.error);
+    }
   }
 
   if (siblingId) {

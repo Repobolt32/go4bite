@@ -65,6 +65,7 @@ interface TerminalViewProps {
   pendingReturns?: { returnId: string; orderId: string; createdAt: string | null }[];
   restoLat?: number | null;
   restoLng?: number | null;
+  onReturnVerified?: () => void;
 }
 
 /** Part A: numeric pickup-code entry shown at the awaiting_pickup_otp stage. */
@@ -128,7 +129,7 @@ function OtpEntry({
 export default function TerminalView({
   riderId, sessionToken, isOnline, geoError, stats, activeOrder, activeOrders, riderPos, actionLoading,
   onToggleOnline, onDelivered, onAcceptBroadcast, onArrived, onVerifyOtp,
-  pendingReturns, restoLat, restoLng,
+  pendingReturns, restoLat, restoLng, onReturnVerified,
 }: TerminalViewProps) {
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
   const todayEarnings = stats?.todayEarnings ?? 0;
@@ -538,6 +539,8 @@ export default function TerminalView({
               orderId={r.orderId}
               restoLat={restoLat ?? null}
               restoLng={restoLng ?? null}
+              sessionToken={sessionToken}
+              onVerified={onReturnVerified}
             />
           ))}
         </div>

@@ -7,6 +7,7 @@ import { isValidUUID, isValidMenuItemId } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import { calculateRiderEarning } from '@/lib/pricing';
 import { initiateRefund } from '@/app/actions/ownerActions';
+import { ensureReturnOtp } from '@/lib/otpIssuer';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { computeOrderCancellation, type CancelStage } from '@/lib/cancellation';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
@@ -264,6 +265,8 @@ export async function updateOrderStatus(
         revalidatePath('/admin/orders');
         return { success: true, warning: `Order cancelled, but return record failed: ${returnError.message}` };
       }
+      const otpRes = await ensureReturnOtp(orderId);
+      if (!otpRes.success) logger.warn('[stage3] return OTP not issued:', otpRes.error);
     }
   }
 

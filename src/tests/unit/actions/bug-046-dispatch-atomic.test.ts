@@ -55,12 +55,16 @@ describe('BUG-046 atomic dispatch', () => {
   });
 
   it('should use a single bulk UPDATE ... IN ... for batched dispatch (atomic)', async () => {
-    const mainRow = { id: ORDER_ID, order_status: 'out_for_delivery', manual_dispatch: true };
-    const sibRow = { id: SIBLING_ID, order_status: 'out_for_delivery', manual_dispatch: true };
+    // Intent: proves BUG-046 guard — batched dispatch uses ONE atomic UPDATE ... IN ...
+    // (no window for concurrent deliver_order to leave half-dispatched batch). R-7: rider-assigned
+    // dispatch now lands awaiting_pickup_otp (not out_for_delivery) and issues OTP per stop.
+    const mainRow = { id: ORDER_ID, order_status: 'awaiting_pickup_otp', manual_dispatch: true };
+    const sibRow = { id: SIBLING_ID, order_status: 'awaiting_pickup_otp', manual_dispatch: true };
     // Track bulk call args
     let bulkInIds: string[] | null = null;
     let bulkUpdateCalled = 0;
     const revertCalled = false;
+    const otpUpserts: unknown[] = [];
 
     const ordersQueue: Array<() => unknown> = [
       () => ({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { id: ORDER_ID, order_status: 'ready', rider_id: RIDER_ID, batch_id: 'batch-1' }, error: null }) }) }) }),
@@ -68,8 +72,11 @@ describe('BUG-046 atomic dispatch', () => {
       () => ({
         update: (payload: unknown) => {
           bulkUpdateCalled++;
-          // First bulk: dispatch both
-          expect(payload).toEqual(expect.objectContaining({ order_status: 'out_for_delivery', manual_dispatch: true }));
+          // R-7: rider-assigned manual dispatch must go to awaiting_pickup_otp with audit timestamps
+          expect(payload).toEqual(expect.objectContaining({ order_status: 'awaiting_pickup_otp', manual_dispatch: true }));
+          const p = payload as Record<string, unknown>;
+          expect(p.awaiting_pickup_otp_at).toBeTruthy();
+          expect(p.rider_started_at).toBeTruthy();
           return {
             in: (col: string, ids: string[]) => {
               expect(col).toBe('id');
@@ -83,6 +90,14 @@ describe('BUG-046 atomic dispatch', () => {
     let ordersIdx = 0;
     let riderDone = false;
     mocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'order_pickup_otps') {
+        return {
+          upsert: (row: unknown) => {
+            otpUpserts.push(row);
+            return Promise.resolve({ error: null });
+          },
+        } as unknown as ReturnType<typeof mocks.mockFrom>;
+      }
       if (table === 'riders' && !riderDone) {
         riderDone = true;
         return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { name: 'Rider X', is_online: true, is_active: true }, error: null }) }) }) } as unknown as ReturnType<typeof mocks.mockFrom>;
@@ -104,14 +119,20 @@ describe('BUG-046 atomic dispatch', () => {
     // No revert
     expect(revertCalled).toBe(false);
     expect(result.data?.id).toBe(ORDER_ID);
+    // R-7: both stops get OTP rows via the post-update loop
+    expect(otpUpserts.length).toBe(2);
+    expect(otpUpserts.map((r) => (r as { order_id: string }).order_id)).toEqual(expect.arrayContaining([ORDER_ID, SIBLING_ID]));
     // Route polyline is ensured once per dispatched order (straight-line fix)
     expect(mocks.mockEnsureRoute).toHaveBeenCalledWith(ORDER_ID);
     expect(mocks.mockEnsureRoute).toHaveBeenCalledWith(SIBLING_ID);
   });
 
   it('should revert updated rows and return success:false when bulk returns fewer rows than expected', async () => {
+    // Intent: proves BUG-015 partial-failure rollback — if bulk returns fewer rows than expected,
+    // only the actually-updated rows are reverted to ready.
     let bulkIds: string[] | null = null;
     let revertIds: string[] | null = null;
+    let revertPayload: Record<string, unknown> | null = null;
     const ordersQueue: Array<() => unknown> = [
       () => ({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { id: ORDER_ID, order_status: 'ready', rider_id: RIDER_ID, batch_id: 'batch-1' }, error: null }) }) }) }),
       () => ({ select: () => ({ eq: () => ({ neq: () => ({ single: () => Promise.resolve({ data: { id: SIBLING_ID, order_status: 'ready' }, error: null }) }) }) }) }),
@@ -129,7 +150,10 @@ describe('BUG-046 atomic dispatch', () => {
       }),
       () => ({
         update: (payload: unknown) => {
+          revertPayload = payload as Record<string, unknown>;
           expect(payload).toEqual(expect.objectContaining({ order_status: 'ready', manual_dispatch: false, rider_started_at: null }));
+          // R-7: revert now also clears awaiting_pickup_otp_at and targets awaiting_pickup_otp rows
+          expect(revertPayload.awaiting_pickup_otp_at).toBeNull();
           return {
             in: (col: string, ids: string[]) => {
               revertIds = ids;
@@ -142,6 +166,9 @@ describe('BUG-046 atomic dispatch', () => {
     let ordersIdx = 0;
     let riderDone = false;
     mocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'order_pickup_otps') {
+        return { upsert: () => Promise.resolve({ error: null }) } as unknown as ReturnType<typeof mocks.mockFrom>;
+      }
       if (table === 'riders' && !riderDone) {
         riderDone = true;
         return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { name: 'Rider X', is_online: true, is_active: true }, error: null }) }) }) } as unknown as ReturnType<typeof mocks.mockFrom>;
@@ -160,6 +187,8 @@ describe('BUG-046 atomic dispatch', () => {
   });
 
   it('should return success:false with no revert when bulk returns zero rows (concurrent deliver)', async () => {
+    // Intent: proves zero-rows-matched guard — concurrent deliver_order already flipped status,
+    // so no revert is attempted (nothing to roll back).
     let revertCalled = false;
     const ordersQueue: Array<() => unknown> = [
       () => ({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { id: ORDER_ID, order_status: 'ready', rider_id: RIDER_ID, batch_id: 'batch-1' }, error: null }) }) }) }),
@@ -177,6 +206,9 @@ describe('BUG-046 atomic dispatch', () => {
     let ordersIdx = 0;
     let riderDone = false;
     mocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'order_pickup_otps') {
+        return { upsert: () => Promise.resolve({ error: null }) } as unknown as ReturnType<typeof mocks.mockFrom>;
+      }
       if (table === 'riders' && !riderDone) {
         riderDone = true;
         return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { name: 'Rider X', is_online: true, is_active: true }, error: null }) }) }) } as unknown as ReturnType<typeof mocks.mockFrom>;
@@ -195,38 +227,50 @@ describe('BUG-046 atomic dispatch', () => {
   });
 
   it('should handle solo dispatch with single bulk IN query', async () => {
-    const updated = { id: ORDER_ID, order_status: 'out_for_delivery', manual_dispatch: true };
+    // Intent: proves solo (non-batched) rider-assigned dispatch still uses the single bulk
+    // UPDATE ... IN [id] path, lands awaiting_pickup_otp (R-7), and issues one OTP row.
+    const updated = { id: ORDER_ID, order_status: 'awaiting_pickup_otp', manual_dispatch: true };
     let bulkIds: string[] | null = null;
+    let bulkPayload: Record<string, unknown> | null = null;
+    const otpUpserts: unknown[] = [];
+    let call = 0;
     mocks.mockFrom.mockImplementation((table: string) => {
-      // order fetch
-      if (table === 'orders' && !bulkIds) {
-        // first call: order fetch — detect by not yet having done bulk
-        // Use a closure to count calls
-        return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { id: ORDER_ID, order_status: 'ready', rider_id: RIDER_ID, batch_id: null }, error: null }) }) }) } as unknown as ReturnType<typeof mocks.mockFrom>;
+      if (table === 'order_pickup_otps') {
+        return {
+          upsert: (row: unknown) => {
+            otpUpserts.push(row);
+            return Promise.resolve({ error: null });
+          },
+        } as unknown as ReturnType<typeof mocks.mockFrom>;
+      }
+      if (table === 'orders') {
+        call++;
+        if (call === 1) {
+          return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { id: ORDER_ID, order_status: 'ready', rider_id: RIDER_ID, batch_id: null }, error: null }) }) }) } as unknown as ReturnType<typeof mocks.mockFrom>;
+        }
+        return {
+          update: (payload: unknown) => {
+            bulkPayload = payload as Record<string, unknown>;
+            return {
+              in: (col: string, ids: string[]) => {
+                bulkIds = ids;
+                return { eq: () => ({ select: () => Promise.resolve({ data: [updated], error: null }) }) };
+              },
+            };
+          },
+        } as unknown as ReturnType<typeof mocks.mockFrom>;
       }
       return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: null, error: null }) }) }) } as unknown as ReturnType<typeof mocks.mockFrom>;
-    });
-    // Override with explicit queue for deterministic order:
-    let call = 0;
-    mocks.mockFrom.mockImplementation(() => {
-      call++;
-      if (call === 1) {
-        return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { id: ORDER_ID, order_status: 'ready', rider_id: RIDER_ID, batch_id: null }, error: null }) }) }) } as unknown as ReturnType<typeof mocks.mockFrom>;
-      }
-      return {
-        update: () => ({
-          in: (col: string, ids: string[]) => {
-            bulkIds = ids;
-            return { eq: () => ({ select: () => Promise.resolve({ data: [updated], error: null }) }) };
-          },
-        }),
-      } as unknown as ReturnType<typeof mocks.mockFrom>;
     });
 
     const result = await dispatchOrder(ORDER_ID);
     expect(result.success).toBe(true);
+    expect(bulkPayload).toEqual(expect.objectContaining({ order_status: 'awaiting_pickup_otp', manual_dispatch: true }));
+    expect((bulkPayload as Record<string, unknown>).awaiting_pickup_otp_at).toBeTruthy();
     expect(bulkIds).toEqual([ORDER_ID]);
     expect(result.data?.id).toBe(ORDER_ID);
+    expect(otpUpserts.length).toBe(1);
+    expect((otpUpserts[0] as { order_id: string }).order_id).toBe(ORDER_ID);
     expect(mocks.mockEnsureRoute).toHaveBeenCalledWith(ORDER_ID);
   });
 });

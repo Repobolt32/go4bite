@@ -9,8 +9,17 @@ const ownerMocks = vi.hoisted(() => ({
   mockInitiateRefund: vi.fn().mockResolvedValue({ success: true }),
 }));
 
+const returnOtpMocks = vi.hoisted(() => ({
+  mockEnsureReturnOtp: vi.fn().mockResolvedValue({ success: true }),
+}));
+
 vi.mock('@/app/actions/ownerActions', () => ({
   initiateRefund: ownerMocks.mockInitiateRefund,
+}));
+
+vi.mock('@/lib/otpIssuer', () => ({
+  ensureReturnOtp: returnOtpMocks.mockEnsureReturnOtp,
+  issuePickupOtpForOrder: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -157,5 +166,36 @@ describe('updateOrderStatus stage-aware refund', () => {
     expect(captured).toEqual(
       expect.objectContaining({ cancellation_stage: 3, cancellation_refund_amount: expect.closeTo(190.48, 2) }),
     );
+  });
+
+  it('issues a handback OTP when stage-3 creates a return record', async () => {
+    const riderId = '11111111-2222-3333-4444-555555555555';
+    const orderReturnInsert = vi.fn().mockResolvedValue({ error: null });
+    mocks.mockFrom
+      .mockReturnValueOnce(
+        orderRead({
+          order_status: 'out_for_delivery',
+          payment_status: 'paid',
+          payment_method: 'online',
+          batch_id: null,
+          rider_id: riderId,
+          total_amount: 240,
+          items: [{ price: 200, quantity: 1 }],
+          delivery_fee: 40,
+          discount_amount: 0,
+          restaurant_id: 't1',
+          distance_km: 3,
+        }),
+      )
+      .mockReturnValueOnce(profileRead({ tax_enabled: true, gst_rate: 5 }))
+      .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }))
+      .mockReturnValueOnce(flagUpdate())
+      .mockReturnValueOnce({ insert: orderReturnInsert } as unknown as ReturnType<typeof mocks.mockFrom>);
+
+    const result = await updateOrderStatus(VALID_ORDER, 'cancelled', 'customer walk-off');
+
+    expect(result.success).toBe(true);
+    expect(orderReturnInsert).toHaveBeenCalled();
+    expect(returnOtpMocks.mockEnsureReturnOtp).toHaveBeenCalledWith(VALID_ORDER);
   });
 });

@@ -20,6 +20,7 @@ import {
   otpMatches, isHashedPickupOtp, hashPickupOtp, pickupOtpMatches, encryptPickupOtp,
   PICKUP_OTP_MAX_ATTEMPTS,
 } from '@/lib/pickupOtp';
+import { issuePickupOtpForOrder } from '@/lib/otpIssuer';
 import type { OrderRecord } from '@/types/orders';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
@@ -599,7 +600,21 @@ export async function markArrivedAtRestaurant(sessionToken: string, orderId: str
       .single();
 
     if (order?.rider_id !== riderId) return { success: false, error: 'Not your order' };
-    if (order?.order_status === 'awaiting_pickup_otp') return { success: true };
+    if (order?.order_status === 'awaiting_pickup_otp') {
+      const { data: existingOtp } = await supabaseAdmin
+        .from('order_pickup_otps')
+        .select('order_id')
+        .eq('order_id', orderId)
+        .maybeSingle();
+      if (!existingOtp) {
+        const otpRes = await issuePickupOtpForOrder(orderId);
+        if (!otpRes.success) {
+          logger.error('[markArrivedAtRestaurant] OTP self-heal failed:', otpRes.error);
+          return { success: false, error: 'Failed to issue pickup code' };
+        }
+      }
+      return { success: true };
+    }
     if (order?.order_status !== 'ready') {
       return { success: false, error: 'Food is not ready yet' };
     }
@@ -627,19 +642,12 @@ export async function markArrivedAtRestaurant(sessionToken: string, orderId: str
       return { success: false, error: 'Order no longer eligible to arrive (state diverged)' };
     }
 
-    const otpCode = generateOtpCode();
-    const { error: otpError } = await supabaseAdmin.from('order_pickup_otps').upsert({
-      order_id: orderId,
-      otp_code: hashPickupOtp(otpCode, orderId),
-      otp_code_enc: encryptPickupOtp(otpCode),
-      attempts: 0,
-      expires_at: otpExpiresAt(),
-      locked_until: null,
-      updated_at: nowIso,
-    }, { onConflict: 'order_id' });
-    if (otpError) {
-      logger.error('[markArrivedAtRestaurant] OTP upsert failed:', otpError);
-      return { success: false, error: 'Failed to issue pickup code' };
+    for (const id of stopIds) {
+      const otpRes = await issuePickupOtpForOrder(id);
+      if (!otpRes.success) {
+        logger.error('[markArrivedAtRestaurant] OTP upsert failed:', otpRes.error);
+        return { success: false, error: 'Failed to issue pickup code' };
+      }
     }
 
     revalidatePath('/admin/orders');

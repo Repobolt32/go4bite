@@ -9,7 +9,7 @@ import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ow
 import { AnimatePresence } from 'framer-motion';
 import type { OrderRecord } from '@/types/orders';
 import { toOrderRecord } from '@/types/orders';
-import { ChefHat, Truck, Bell } from 'lucide-react';
+import { ChefHat, Truck, Bell, Undo2 } from 'lucide-react';
 import { useToast } from '@/components/ui/ToastProvider';
 import { printReceipt, canPrint, PRINT_SKIPPED } from '@/lib/printing/client';
 import OrderCard from './OrderCard';
@@ -405,6 +405,7 @@ export default function OwnerDashboardClient({
   const confirmedOrders = orders.filter(o => o.order_status === 'confirmed');
   const activeOrders = orders.filter(o => o.order_status === 'preparing' || o.order_status === 'ready' || o.order_status === 'awaiting_pickup_otp');
   const dispatchedOrders = orders.filter(o => o.order_status === 'out_for_delivery');
+  const pendingReturnOrders = orders.filter((o) => pendingReturnIds.has(o.id));
 
   return (
     <div className="space-y-8 pb-32 relative">
@@ -487,6 +488,8 @@ export default function OwnerDashboardClient({
                 dispatchError={dispatchErrors.get(order.id) ?? null}
                 onPrintBill={printReady ? handlePrintBill : undefined}
                 onPrintKot={printReady ? handlePrintKot : undefined}
+                hasPendingReturn={pendingReturnIds.has(order.id)}
+                onReturnResolved={refreshPendingReturns}
               />
             ))}
           </AnimatePresence>
@@ -524,6 +527,29 @@ export default function OwnerDashboardClient({
                 />
               ))}
             </AnimatePresence>
+          </div>
+        </section>
+      )}
+
+      {/* Part C: food handbacks awaiting owner resolution */}
+      {pendingReturnOrders.length > 0 && (
+        <section>
+          <h3 className="text-sm font-semibold text-red-500 uppercase tracking-[0.08em] mb-6 flex items-center gap-3">
+            <Undo2 size={16} /> Food Returns ({pendingReturnOrders.length})
+          </h3>
+          <div className="flex flex-col gap-4">
+            {pendingReturnOrders.map((order) => (
+              <OrderCard
+                key={order.id}
+                order={order}
+                updating={updating === order.id}
+                // Cancelled-order Food Returns cards omit lifecycle handlers by design;
+                // all other callers (Kitchen/Dispatched) must pass onAccept/onFoodReady/onDispatch.
+                hasPendingReturn={true}
+                onReturnResolved={refreshPendingReturns}
+                showReturnOtp={true}
+              />
+            ))}
           </div>
         </section>
       )}

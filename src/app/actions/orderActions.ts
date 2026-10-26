@@ -35,6 +35,7 @@ import {
   PaymentTenantError,
 } from '@/lib/razorpayCredentials';
 import { initiateRefund } from './ownerActions';
+import { ensureReturnOtp } from '@/lib/otpIssuer';
 import { executeRefund } from '@/lib/refundExecution';
 
 const CUSTOMER_CANCELLABLE_STATUSES = [
@@ -1180,6 +1181,9 @@ export async function cancelOrder(orderId: string, reason?: string) {
         // support must coordinate the pickup manually.
         logger.error('[cancelOrder] Return record creation failed during stage-3 cancellation:', returnError);
         returnLegFailed = true;
+      } else {
+        const otpRes = await ensureReturnOtp(orderId);
+        if (!otpRes.success) logger.warn('[stage3] return OTP not issued:', otpRes.error);
       }
     }
 

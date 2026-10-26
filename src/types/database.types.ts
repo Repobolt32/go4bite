@@ -609,6 +609,7 @@ export type Database = {
           confirmed_by: string | null
           created_at: string
           force_closed_at: string | null
+          handed_back_at: string | null
           id: string
           notes: string | null
           order_id: string
@@ -623,6 +624,7 @@ export type Database = {
           confirmed_by?: string | null
           created_at?: string
           force_closed_at?: string | null
+          handed_back_at?: string | null
           id?: string
           notes?: string | null
           order_id: string
@@ -637,6 +639,7 @@ export type Database = {
           confirmed_by?: string | null
           created_at?: string
           force_closed_at?: string | null
+          handed_back_at?: string | null
           id?: string
           notes?: string | null
           order_id?: string
@@ -658,6 +661,48 @@ export type Database = {
             columns: ["rider_id"]
             isOneToOne: false
             referencedRelation: "riders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      // hand-appended: regenerate with supabase gen types when local stack available
+      order_return_otps: {
+        Row: {
+          attempts: number
+          created_at: string
+          expires_at: string | null
+          locked_until: string | null
+          order_id: string
+          otp_code: string
+          otp_code_enc: string | null
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          expires_at?: string | null
+          locked_until?: string | null
+          order_id: string
+          otp_code: string
+          otp_code_enc?: string | null
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          expires_at?: string | null
+          locked_until?: string | null
+          order_id?: string
+          otp_code?: string
+          otp_code_enc?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_return_otps_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: true
+            referencedRelation: "orders"
             referencedColumns: ["id"]
           },
         ]

@@ -53,7 +53,7 @@ function installFromMock() {
     if (table === 'order_pickup_otps') {
       return {
         upsert: (row: unknown) => mockOtpsUpsert(row),
-        select: () => ({ eq: () => ({ single: mockOtpsSingle }) }),
+        select: () => ({ eq: () => ({ single: mockOtpsSingle, maybeSingle: mockOtpsSingle }) }),
         update: (p: unknown) => ({ eq: () => mockOtpsUpdateEq(p) }),
         delete: () => ({ in: () => mockOtpsDeleteIn() }),
       } as never;
@@ -99,6 +99,8 @@ describe('markArrivedAtRestaurant', () => {
 
   it('is idempotent when already awaiting_pickup_otp', async () => {
     mockOrdersSingle.mockResolvedValue({ data: { rider_id: RIDER, order_status: 'awaiting_pickup_otp', batch_id: null }, error: null });
+    // Self-heal: row exists → no re-issue (avoid racing owner panel)
+    mockOtpsSingle.mockResolvedValue({ data: { order_id: ORDER }, error: null });
     const res = await markArrivedAtRestaurant('tok', ORDER, RIDER);
     expect(res.success).toBe(true);
     expect(mockOtpsUpsert).not.toHaveBeenCalled();
