@@ -52,20 +52,19 @@ export async function settleWeeklyPayout(payload: SettlePayload) {
   return execPromise;
 }
 
-// Part C: rider pay for a settlement week = delivered earnings + earnings from
-// orders cancelled after the rider was already on the hook + completed return
-// legs. Kept pure/exported so the matrix is unit-testable.
+export interface SettlementReturnRow { status?: string | null; return_leg_earning?: number | null; penalty_amount?: number | null; }
 export async function computeSettlementEarnings(
   delivered: Array<{ rider_earning?: number | null; distance_km?: number | null }>,
   cancelledAfterPickup: Array<{ rider_earning?: number | null }> = [],
-  returns: Array<{ return_leg_earning?: number | null }> = [],
+  returns: SettlementReturnRow[] = [],
 ): Promise<number> {
   let total = 0;
-  for (const o of delivered) {
-    total += o.rider_earning ?? (o.distance_km != null ? calculateRiderEarning(o.distance_km) : 0);
-  }
+  for (const o of delivered) total += o.rider_earning ?? (o.distance_km != null ? calculateRiderEarning(o.distance_km) : 0);
   for (const o of cancelledAfterPickup) total += Number(o.rider_earning ?? 0);
-  for (const r of returns) total += Number(r.return_leg_earning ?? 0);
+  for (const r of returns) {
+    if (r.status === 'returned') total += Number(r.return_leg_earning ?? 0);
+    total -= Number(r.penalty_amount ?? 0);
+  }
   return total;
 }
 
@@ -158,7 +157,7 @@ async function executeSettlement(payload: SettlePayload) {
 
   const { data: returnRows } = await supabaseAdmin
     .from('order_returns')
-    .select('id, return_leg_earning')
+    .select('id, status, return_leg_earning, penalty_amount')
     .eq('rider_id', riderId)
     .in('status', ['returned', 'force_closed'])
     .gte('confirmed_at', weekStartIso)

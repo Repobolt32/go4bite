@@ -36,6 +36,15 @@ function updateQuery(captured: Record<string, unknown>[]) {
   };
 }
 
+function ridersUpdateQuery(captured: Record<string, unknown>[]) {
+  return {
+    update: (payload: Record<string, unknown>) => {
+      captured.push(payload);
+      return { eq: async () => ({ error: null }) };
+    },
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -68,7 +77,7 @@ describe('forceCloseReturn (Part C)', () => {
   it('refuses to force-close before the timeout elapses', async () => {
     mocks.from.mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending', created_at: new Date().toISOString() }));
 
-    const res = await forceCloseReturn(ORDER);
+    const res = await forceCloseReturn(ORDER, { reason: 'Rider did not return food' });
 
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/force-close after/i);
@@ -76,12 +85,16 @@ describe('forceCloseReturn (Part C)', () => {
 
   it('force-closes a stale pending return', async () => {
     const captured: Record<string, unknown>[] = [];
+    const ridersCaptured: Record<string, unknown>[] = [];
     const oldIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
     mocks.from
-      .mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending', created_at: oldIso }))
-      .mockReturnValueOnce(updateQuery(captured));
+      .mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending', created_at: oldIso, rider_id: 'rider-1' }))
+      .mockReturnValueOnce(updateQuery(captured))
+      .mockReturnValueOnce(readQuery({ penalty_count: 0 }))
+      .mockReturnValueOnce(ridersUpdateQuery(ridersCaptured))
+      .mockReturnValueOnce(readQuery({ penalty_count: 1 }));
 
-    const res = await forceCloseReturn(ORDER);
+    const res = await forceCloseReturn(ORDER, { reason: 'Rider did not return food' });
 
     expect(res.success).toBe(true);
     expect(captured[0]).toEqual(expect.objectContaining({ status: 'force_closed', confirmed_by: 'owner_force' }));

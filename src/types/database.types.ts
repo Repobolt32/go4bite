@@ -608,11 +608,15 @@ export type Database = {
           confirmed_at: string | null
           confirmed_by: string | null
           created_at: string
+          evidence_url: string | null
+          force_close_reason: string | null
           force_closed_at: string | null
           handed_back_at: string | null
           id: string
           notes: string | null
           order_id: string
+          penalty_amount: number
+          penalty_reason: string | null
           restaurant_id: string | null
           return_leg_earning: number
           rider_id: string
@@ -623,11 +627,15 @@ export type Database = {
           confirmed_at?: string | null
           confirmed_by?: string | null
           created_at?: string
+          evidence_url?: string | null
+          force_close_reason?: string | null
           force_closed_at?: string | null
           handed_back_at?: string | null
           id?: string
           notes?: string | null
           order_id: string
+          penalty_amount?: number
+          penalty_reason?: string | null
           restaurant_id?: string | null
           return_leg_earning?: number
           rider_id: string
@@ -638,11 +646,15 @@ export type Database = {
           confirmed_at?: string | null
           confirmed_by?: string | null
           created_at?: string
+          evidence_url?: string | null
+          force_close_reason?: string | null
           force_closed_at?: string | null
           handed_back_at?: string | null
           id?: string
           notes?: string | null
           order_id?: string
+          penalty_amount?: number
+          penalty_reason?: string | null
           restaurant_id?: string | null
           return_leg_earning?: number
           rider_id?: string
@@ -1211,6 +1223,7 @@ export type Database = {
           location_updated_at: string | null
           name: string
           password_hash: string
+          penalty_count: number
           phone: string
           status: string | null
           total_deliveries: number | null
@@ -1228,6 +1241,7 @@ export type Database = {
           location_updated_at?: string | null
           name: string
           password_hash: string
+          penalty_count?: number
           phone: string
           status?: string | null
           total_deliveries?: number | null
@@ -1245,6 +1259,7 @@ export type Database = {
           location_updated_at?: string | null
           name?: string
           password_hash?: string
+          penalty_count?: number
           phone?: string
           status?: string | null
           total_deliveries?: number | null
@@ -1464,6 +1479,12 @@ export type Database = {
           p_trip_km: number
         }
         Returns: undefined
+      }
+      force_close_stale_returns: {
+        Args: {
+          p_timeout_minutes?: number
+        }
+        Returns: number
       }
     }
     Enums: {
