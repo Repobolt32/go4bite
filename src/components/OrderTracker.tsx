@@ -7,6 +7,13 @@ import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, C
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
 import LiveRiderMap from '@/components/LiveRiderMap';
 import { restaurant } from '../../config/restaurant';
+import type { CancelRefundPreview } from '@/lib/cancellation';
+
+function formatINR(amount: number): string {
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return '₹0';
+  return `₹${(Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '')}`;
+}
 
 
 const steps = [
@@ -65,6 +72,8 @@ export default function OrderTracker({
   initialCancelReason = null,
   initialCustomerHelpMessage = null,
   initialPaymentStatus = null,
+  initialRefundAmount = null,
+  cancelPreview = null,
   freeWindowSeconds = 30,
   createdAt = null,
   serverNow = null,
@@ -88,6 +97,10 @@ export default function OrderTracker({
   initialCancelReason?: string | null;
   initialCustomerHelpMessage?: string | null;
   initialPaymentStatus?: string | null;
+  /** Stored refund amount for an already-cancelled order (survives reload). */
+  initialRefundAmount?: number | null;
+  /** Server-computed refund breakdown shown before the customer confirms. */
+  cancelPreview?: CancelRefundPreview | null;
   /** Server-derived free-cancel window in seconds (CANCEL_FREE_WINDOW_SECONDS). */
   freeWindowSeconds?: number;
   createdAt?: string | null;
@@ -96,7 +109,12 @@ export default function OrderTracker({
   locationTsProp?: string | null;
   disableInternalPolling?: boolean;
   mapPortalNode?: HTMLElement | null;
-  onCancel?: (reason?: string) => Promise<{ success: boolean; error?: string; warning?: string }>;
+  onCancel?: (reason?: string) => Promise<{
+    success: boolean;
+    error?: string;
+    warning?: string;
+    data?: { cancellation_stage?: number | null; cancellation_refund_amount?: number | null };
+  }>;
   onSendHelp?: (message: string) => Promise<{ success: boolean; error?: string }>;
 }) {
   const [status, setStatus] = useState(initialStatus);
@@ -106,6 +124,7 @@ export default function OrderTracker({
   const [cancelReason, setCancelReason] = useState<string | null>(initialCancelReason);
   const [customerHelpMessage, setCustomerHelpMessage] = useState<string | null>(initialCustomerHelpMessage);
   const [paymentStatus, setPaymentStatus] = useState<string | null>(initialPaymentStatus);
+  const [refundAmount, setRefundAmount] = useState<number | null>(initialRefundAmount ?? null);
   const [recenterCount, setRecenterCount] = useState(0);
 
   // Clock skew correction: compute offset between server time and client time.
@@ -129,15 +148,41 @@ export default function OrderTracker({
     setCancelReason(initialCancelReason);
     setCustomerHelpMessage(initialCustomerHelpMessage);
     setPaymentStatus(initialPaymentStatus);
-  }, [initialStatus, initialRiderPhone, initialRapidoBookedAt, initialCancelledBy, initialCancelReason, initialCustomerHelpMessage, initialPaymentStatus]);
+    setRefundAmount(initialRefundAmount ?? null);
+  }, [initialStatus, initialRiderPhone, initialRapidoBookedAt, initialCancelledBy, initialCancelReason, initialCustomerHelpMessage, initialPaymentStatus, initialRefundAmount]);
 
   const isRapidoDelivery = !!rapidoBookedAt && status === 'out_for_delivery';
 
   // BUG-7: the refund notice must survive a reload — derive it from the
   // server-owned payment status, not just the onCancel response.
+  const effectiveRefundAmount = refundAmount ?? cancelPreview?.refundAmount ?? null;
   const refundPendingNotice =
     paymentStatus === 'requires_refund' || paymentStatus === 'refund_processing'
-      ? 'Your refund is queued and will be processed automatically. If it does not arrive within a few hours, please contact support.'
+      ? `${effectiveRefundAmount != null && effectiveRefundAmount > 0 ? `Your refund of ${formatINR(effectiveRefundAmount)}` : 'Your refund'} is queued and will be processed automatically. If it does not arrive within a few hours, please contact support.`
+      : null;
+
+  const previewRefundText =
+    cancelPreview && cancelPreview.refundAmount > 0
+      ? `You will get ${formatINR(cancelPreview.refundAmount)} back.`
+      : null;
+  const previewRetainedText = cancelPreview
+    ? cancelPreview.stage === 3
+      ? `${formatINR(cancelPreview.keptDeliveryFee)} delivery fee and ${formatINR(cancelPreview.foodGst)} food GST are retained.`
+      : cancelPreview.stage === 2
+        ? `${formatINR(cancelPreview.keptDeliveryFee)} delivery fee is retained.`
+        : cancelPreview.stage === 1 && cancelPreview.totalAmount > cancelPreview.refundAmount
+          ? `${formatINR(cancelPreview.totalAmount - cancelPreview.refundAmount)} cancellation fee is retained.`
+          : null
+    : null;
+  const cancelledRefundText =
+    effectiveRefundAmount != null && effectiveRefundAmount > 0
+      ? `Refund: ${formatINR(effectiveRefundAmount)} ${
+          paymentStatus === 'refunded'
+            ? 'has been refunded to your account.'
+            : paymentStatus === 'requires_refund' || paymentStatus === 'refund_processing'
+              ? 'is queued and will be processed automatically.'
+              : 'will be processed to your original payment method.'
+        }`
       : null;
 
   // States for Cancel / Help UX
@@ -376,6 +421,14 @@ export default function OrderTracker({
               {cancelReason && (
                 <p className="text-slate-500 font-mono text-xs mt-2 bg-slate-50 border border-slate-100 rounded-xl px-4 py-2 inline-block">
                   Reason: &ldquo;{cancelReason}&rdquo;
+                </p>
+              )}
+              {cancelledRefundText && (
+                <p
+                  data-testid="cancelled-refund-amount"
+                  className="text-slate-600 font-bold text-xs mt-3 bg-white border border-slate-100 rounded-xl px-4 py-2 inline-block"
+                >
+                  {cancelledRefundText}
                 </p>
               )}
             </div>
@@ -649,6 +702,22 @@ export default function OrderTracker({
                         ? 'Please provide an optional reason for cancellation:'
                         : 'This is a late cancellation. Any refund may be partial — delivery fees and GST can be retained.'}
                     </p>
+                    {cancelPreview && (previewRefundText || previewRetainedText) && (
+                      <div
+                        data-testid="cancel-refund-confirm"
+                        className="rounded-xl border border-red-100 bg-white px-4 py-3"
+                      >
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-700">
+                          Refund if you cancel now:{' '}
+                          <span className="text-red-600">{formatINR(cancelPreview.refundAmount)}</span>
+                        </p>
+                        {previewRetainedText && (
+                          <p className="text-[10px] font-bold text-slate-500 mt-1 leading-relaxed">
+                            {previewRetainedText}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     <textarea
                       placeholder="E.g. ordered wrong items, changed my mind..."
                       className="w-full p-3 bg-white border border-red-100 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-red-400 focus:border-red-400 transition-all resize-none text-slate-800"
@@ -675,6 +744,11 @@ export default function OrderTracker({
                               setStatus('cancelled');
                               setCancelledBy('customer');
                               setCancelReason(reasonToSend);
+                              const cancelledAmount =
+                                res.data?.cancellation_refund_amount ??
+                                cancelPreview?.refundAmount ??
+                                null;
+                              if (cancelledAmount != null) setRefundAmount(cancelledAmount);
                               // F4B: store any server warning so we can display it
                               // (e.g. "refund queued for retry", "return leg failed").
                               if (res.warning) setCancelWarning(res.warning);
@@ -725,6 +799,15 @@ export default function OrderTracker({
                               ? 'A rider is assigned. Cancelling now retains the delivery fee; your food amount will be refunded.'
                               : 'Your order is being prepared. A full refund (minus any cancellation fee) will be processed.'}
                       </p>
+                      {cancelPreview && (previewRefundText || previewRetainedText) && (
+                        <p
+                          data-testid="cancel-refund-preview"
+                          className="text-[9px] font-bold text-red-500 uppercase tracking-wider leading-relaxed mt-1"
+                        >
+                          {previewRefundText}
+                          {previewRetainedText ? ` ${previewRetainedText}` : ''}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-col sm:flex-row items-stretch gap-3 w-full sm:w-auto">
                       <button

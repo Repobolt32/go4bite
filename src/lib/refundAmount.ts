@@ -50,3 +50,4 @@ export function resolveRefundAmountPaise(input: RefundAmountInput): number {
   const remainingEntitlement = Math.max(0, entitlement - Math.round(alreadyRefunded));
   return Math.min(residual, remainingEntitlement);
 }
+

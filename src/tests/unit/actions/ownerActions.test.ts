@@ -576,7 +576,7 @@ describe('ownerActions', () => {
       expect(result.success).toBe(true);
       expect(result.autoRefunded).toBe(1);
       expect(razorpayMocks.payments.refund).toHaveBeenCalledWith('pay_rr1', { amount: 50000, speed: 'normal' });
-      expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'refunded' }, { count: 'exact' });
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' });
     });
 
     it('refunds the stored partial cancellation amount for a stale order', async () => {
@@ -1915,7 +1915,7 @@ describe('ownerActions', () => {
       const result = await initiateRefund(ORDER_ID);
 
       expect(result.success).toBe(true);
-      expect(verification.spy).toHaveBeenCalledWith({ payment_status: 'refunded' }, { count: 'exact' });
+      expect(verification.spy).toHaveBeenCalledWith({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' });
       // and never back to 'paid':
       const allUpdates = [claim.update, verification.spy] as unknown as ReturnType<typeof vi.fn>[];
       const paidCalls = allUpdates.some(fn => {
@@ -2024,7 +2024,7 @@ describe('ownerActions', () => {
       expect(result.success).toBe(true);
       expect(rzpFactory.getRazorpayClient).toHaveBeenCalledWith('tenant-a');
       expect(verification.spy).toHaveBeenCalledWith(
-        { payment_status: 'refunded' },
+        { payment_status: 'refunded', refund_status: 'refunded' },
         { count: 'exact' }
       );
     });

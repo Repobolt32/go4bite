@@ -40,6 +40,12 @@ export interface CancellationRefund {
   foodGst: number;
 }
 
+/** Display-ready refund breakdown for the customer's pre-cancel confirmation. */
+export interface CancelRefundPreview extends CancellationRefund {
+  stage: CancelStage;
+  totalAmount: number;
+}
+
 export function computeCancellationRefund(input: CancellationRefundInput): CancellationRefund {
   const bill = computeBillMath({
     itemsSubtotal: input.itemsSubtotal,

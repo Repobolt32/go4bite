@@ -8,6 +8,7 @@ import Header from '@/components/Header';
 import OrderTracker from '@/components/OrderTracker';
 import TrackerSheet from '@/components/TrackerSheet';
 import type { OrderRecord } from '@/types/orders';
+import type { CancelRefundPreview } from '@/lib/cancellation';
 import { ReceiptText, ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { logger } from '@/lib/logger';
@@ -22,6 +23,7 @@ export default function SingleOrderPage() {
   const [riderLocation, setRiderLocation] = useState<RiderLocationResult | null>(null);
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
   const [freeWindowSeconds, setFreeWindowSeconds] = useState<number>(30);
+  const [cancelPreview, setCancelPreview] = useState<CancelRefundPreview | null>(null);
   const [bgPortalNode, setBgPortalNode] = useState<HTMLDivElement | null>(null);
 
   // BUG-03 fix: Use ref to avoid stale closure in polling callback.
@@ -50,6 +52,7 @@ export default function SingleOrderPage() {
         setRiderLocation(result.riderLocation);
         setEtaMinutes(result.order.eta_minutes ?? null);
         setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
+        setCancelPreview(result.cancelPreview ?? null);
         setLoadError(false);
         setLoading(false);
         return 'ok';
@@ -104,6 +107,7 @@ export default function SingleOrderPage() {
         setRiderLocation(result.riderLocation);
         setEtaMinutes(result.order.eta_minutes ?? null);
         setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
+        setCancelPreview(result.cancelPreview ?? null);
         if (
           result.order.order_status !== orderStatusRef.current ||
           result.order.payment_status !== paymentStatusRef.current
@@ -147,8 +151,21 @@ export default function SingleOrderPage() {
 
   const handleCancel = async (reason?: string) => {
     const res = await cancelOrder(order.id, reason);
-    if (res.success) {
-      setOrder((prev) => (prev ? { ...prev, order_status: 'cancelled', cancelled_by: 'customer' } : null));
+    if (res.success && 'data' in res && res.data) {
+      setCancelPreview(null);
+      setOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              order_status: 'cancelled',
+              cancelled_by: 'customer',
+              cancellation_stage:
+                res.data?.cancellation_stage ?? prev.cancellation_stage,
+              cancellation_refund_amount:
+                res.data?.cancellation_refund_amount ?? prev.cancellation_refund_amount,
+            }
+          : null
+      );
     }
     return res;
   };
@@ -216,6 +233,8 @@ export default function SingleOrderPage() {
             initialCancelReason={order.cancel_reason}
             initialCustomerHelpMessage={order.customer_help_message}
             initialPaymentStatus={order.payment_status}
+            initialRefundAmount={order.cancellation_refund_amount}
+            cancelPreview={cancelPreview}
             freeWindowSeconds={freeWindowSeconds}
             createdAt={order.created_at}
             serverNow={serverNow}

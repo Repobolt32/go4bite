@@ -93,7 +93,7 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
       // Reconcile the DB instead of leaving a manual mark stuck.
       const { error: reconcileError } = await supabaseAdmin
         .from('orders')
-        .update({ payment_status: 'refunded' }, { count: 'exact' })
+        .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
         .eq('id', orderId);
 
       if (!reconcileError) {
@@ -132,7 +132,7 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
 
     const { error: dbUpdateError } = await supabaseAdmin
       .from('orders')
-      .update({ payment_status: 'refunded' })
+      .update({ payment_status: 'refunded', refund_status: 'refunded' })
       .eq('id', orderId);
 
     if (dbUpdateError) {
@@ -155,7 +155,7 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
       if (newlyRefunded >= refundAmount) {
         const { error: refundError } = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'refunded' }, { count: 'exact' })
+          .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
           .eq('id', orderId)
           .in('payment_status', ['refund_processing', 'requires_refund', 'paid']);
         if (!refundError) {
@@ -181,6 +181,12 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
         logger.warn(`[executeRefund] Provider refunded only ${newlyRefunded} of ${refundAmount} paise for order ${orderId} — keeping requires_refund for the remainder.`);
         return { success: false, error: 'Partial refund recorded — the remaining amount will retry' };
       }
+
+      // No fee/tax cap: a thrown gross refund with nothing newly refunded is a
+      // transient provider/balance failure, not an unrefundable amount. Live
+      // proof (BUG-10 corrected): Razorpay rejected the gross amount while the
+      // merchant balance was low, then accepted the last paise once the balance
+      // recovered. Keep the row retryable; the next sweep resolves again.
       const { error: flagError } = await supabaseAdmin
         .from('orders')
         .update({ payment_status: 'requires_refund' }, { count: 'exact' })

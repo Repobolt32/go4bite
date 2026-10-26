@@ -291,6 +291,34 @@ export default function CancelledOrdersClient({ initialOrders }: CancelledOrders
                       </div>
                     </div>
 
+                    {order.cancellation_refund_amount != null && (
+                      <div className="col-span-2 flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
+                        <div>
+                          <span className="block text-[9px] font-black text-slate-400 uppercase tracking-wider mb-0.5">
+                            Refund Amount
+                            {order.cancellation_stage != null ? ` · Stage ${order.cancellation_stage}` : ''}
+                          </span>
+                          <span className="font-black text-slate-900">
+                            ₹{order.cancellation_refund_amount}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="block text-[9px] font-black text-slate-400 uppercase tracking-wider mb-0.5">
+                            Retained
+                          </span>
+                          <span className="font-bold text-slate-500">
+                            ₹
+                            {Math.max(
+                              0,
+                              Math.round(
+                                (Number(order.total_amount) - Number(order.cancellation_refund_amount)) * 100
+                              ) / 100
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Cancel Reason & Help Message */}
                     {(order.cancel_reason || order.customer_help_message) && (
                       <div className="space-y-2.5 bg-slate-50/70 border border-slate-100 p-3.5 rounded-2xl">

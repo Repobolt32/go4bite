@@ -8,7 +8,7 @@ import { isValidUUID } from '@/lib/validation';
 import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import { logger } from '@/lib/logger';
 import { rateLimit } from '@/lib/rateLimit';
-import { CANCEL_FREE_WINDOW_SECONDS } from '@/lib/cancellation';
+import { CANCEL_FREE_WINDOW_SECONDS, computeCancellationRefund, resolveCancelStage, type CancelRefundPreview } from '@/lib/cancellation';
 import { headers } from 'next/headers';
 
 // BUG-064 follow-up: rate limits are scoped per (client, order) so independent
@@ -38,8 +38,8 @@ function safeIso(ts: unknown): string | null {
 }
 
 /**
- * Authoritative "now" from the DB clock — the same clock that stamps
- * riders.location_updated_at — so writer and reader can never disagree.
+ * Authoritative "now" from the DB clock �?" the same clock that stamps
+ * riders.location_updated_at �?" so writer and reader can never disagree.
  * Falls back to the app clock if the db_now() function is unavailable.
  */
 async function dbServerNow(): Promise<string> {
@@ -51,6 +51,72 @@ async function dbServerNow(): Promise<string> {
     logger.warn('db_now() call failed, falling back to app clock:', err);
   }
   return new Date().toISOString();
+}
+
+const CANCELLABLE_STATUSES = [
+  'created',
+  'confirmed',
+  'preparing',
+  'ready',
+  'awaiting_pickup_otp',
+  'out_for_delivery',
+];
+
+/**
+ * Server-computed, display-ready refund breakdown for the cancel confirm panel.
+ * Uses the same stage + bill math as cancelOrder, so the amount the customer is
+ * shown before confirming is the amount the server will actually queue.
+ */
+async function buildCancelPreview(
+  order: OrderRecord,
+  nowIso: string
+): Promise<CancelRefundPreview | null> {
+  if (!CANCELLABLE_STATUSES.includes(order.order_status ?? '')) return null;
+
+  const nowMs = new Date(nowIso).getTime();
+  const stage = resolveCancelStage(
+    {
+      orderStatus: order.order_status,
+      riderId: order.rider_id ?? null,
+      createdAt: order.created_at ?? null,
+    },
+    Number.isFinite(nowMs) ? nowMs : Date.now()
+  );
+
+  let taxEnabled = false;
+  let gstRate = 0;
+  if (stage >= 2) {
+    const { data: profile } = await supabaseAdmin
+      .from('restaurant_profile')
+      .select('tax_enabled, gst_rate')
+      .eq('restaurant_id', order.restaurant_id ?? '')
+      .maybeSingle();
+    taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
+    gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
+  }
+
+  const itemsSubtotal = (order.items ?? []).reduce(
+    (sum, item) => sum + Number(item?.price ?? 0) * Number(item?.quantity ?? 0),
+    0
+  );
+
+  const refund = computeCancellationRefund({
+    stage,
+    itemsSubtotal,
+    discountAmount: Number(order.discount_amount ?? 0),
+    deliveryFee: Number(order.delivery_fee ?? 0),
+    totalAmount: Number(order.total_amount ?? 0),
+    taxEnabled,
+    gstRate,
+  });
+
+  return {
+    stage,
+    refundAmount: refund.refundAmount,
+    keptDeliveryFee: refund.keptDeliveryFee,
+    foodGst: refund.foodGst,
+    totalAmount: Number(order.total_amount ?? 0),
+  };
 }
 
 export async function getOrdersByPhone(phone: string): Promise<OrderSummary[]> {
@@ -217,6 +283,8 @@ export type OrderTrackingDataResult =
       riderLocation: RiderLocationResult | null;
       /** Env-derived free-cancel window (seconds) so the UI countdown matches the server. */
       freeWindowSeconds: number;
+      /** Exact refund/retention breakdown for the cancel confirm panel. */
+      cancelPreview: CancelRefundPreview | null;
     }
   | {
       success: false;
@@ -251,7 +319,7 @@ export async function getOrderTrackingData(
 
   const { data: orderRow, error: orderErr } = await supabaseAdmin
     .from('orders')
-    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at, route_polyline')
+    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, cancellation_stage, cancellation_refund_amount, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at, route_polyline, restaurant_id')
     .eq('id', orderId)
     .single();
 
@@ -295,5 +363,6 @@ export async function getOrderTrackingData(
     serverNow,
     riderLocation,
     freeWindowSeconds: CANCEL_FREE_WINDOW_SECONDS,
+    cancelPreview: await buildCancelPreview(orderRecord, serverNow),
   };
 }

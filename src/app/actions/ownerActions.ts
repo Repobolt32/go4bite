@@ -1350,7 +1350,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
       if (amountRefundedPaise > 0 && amountRefundedPaise >= entitlementPaise) {
         const recoveredRes = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'refunded' }, { count: 'exact' })
+          .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
           .eq('id', order.id);
         if (isVerifiedWrite(recoveredRes)) recovered++;
         else failed++;
@@ -1451,7 +1451,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
           // The entitlement is already fully refunded (or there is no residual).
           const autoRes = await supabaseAdmin
             .from('orders')
-            .update({ payment_status: 'refunded' }, { count: 'exact' })
+            .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
             .eq('id', order.id);
           if (isVerifiedWrite(autoRes)) autoRefunded++;
           else failed++;
@@ -1465,7 +1465,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
         const autoRes2 = await supabaseAdmin
           .from('orders')
-          .update({ payment_status: 'refunded' }, { count: 'exact' })
+          .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
           .eq('id', order.id);
         if (isVerifiedWrite(autoRes2)) autoRefunded++;
         else failed++;
@@ -1497,7 +1497,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
             // Provider accepted the refund despite the thrown error — close it.
             const closeRes = await supabaseAdmin
               .from('orders')
-              .update({ payment_status: 'refunded' }, { count: 'exact' })
+              .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
               .eq('id', order.id);
             if (isVerifiedWrite(closeRes)) {
               logger.log(`[recoverStuckRefunds] Provider confirmed ${newlyRefunded} paise refunded for order ${order.id} — marking refunded.`);
@@ -1505,6 +1505,48 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
               resolvedByProvider = true;
             } else {
               logger.error(`[recoverStuckRefunds] Provider confirmed refund but DB update failed for order ${order.id}.`);
+            }
+          } else {
+            // A failed gross refund is NOT proof that the amount is
+            // unrefundable (BUG-10 corrected): Razorpay rejected the gross
+            // amount while the merchant balance was low, then accepted the last
+            // paise once the balance recovered. Fees are not a refund cap, so
+            // keep the row retryable. Only an external/partial refund landing
+            // between fetch and failure leaves a legitimately smaller residual:
+            // refund it and close once the provider has paid the entitlement.
+            const amountRefundedTotal = Number(verifyPayment.amount_refunded ?? 0);
+            const providerRemaining = Math.max(0, Math.round(Number(verifyPayment.amount)) - amountRefundedTotal);
+            if (refundAmount > providerRemaining) {
+              let closed = providerRemaining <= 0;
+              if (!closed) {
+                try {
+                  await razorpay.payments.refund(order.razorpay_payment_id, {
+                    amount: providerRemaining,
+                    speed: 'normal',
+                  });
+                  closed = true;
+                } catch (topUpErr) {
+                  // Next sweep re-reads amount_refunded, so a lost top-up
+                  // response self-heals instead of double-refunding.
+                  logger.error(`[recoverStuckRefunds] Residual top-up refund failed for order ${order.id}:`, topUpErr);
+                }
+              }
+              if (closed) {
+                const alreadyCoveredPaise = Math.max(0, refundAmount - providerRemaining);
+                const closeRes = await supabaseAdmin
+                  .from('orders')
+                  .update({ payment_status: 'refunded', refund_status: 'refunded' }, { count: 'exact' })
+                  .eq('id', order.id);
+                if (isVerifiedWrite(closeRes)) {
+                  logger.warn(
+                    `[recoverStuckRefunds] order ${order.id}: refund closed — refunded the ${providerRemaining}p provider residual; ${alreadyCoveredPaise}p had already been refunded by the provider.`,
+                  );
+                  autoRefunded++;
+                  resolvedByProvider = true;
+                } else {
+                  logger.error(`[recoverStuckRefunds] Residual close-out DB update failed for order ${order.id}.`);
+                }
+              }
             }
           }
         } catch (verifyErr) {
