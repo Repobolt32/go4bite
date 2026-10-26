@@ -1002,7 +1002,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
 
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status, customer_phone, payment_status, payment_method, created_at, rider_id, total_amount, items, delivery_fee, discount_amount, restaurant_id, distance_km, batch_id')
+      .select('id, order_status, customer_phone, payment_status, payment_method, created_at, rider_id, total_amount, items, delivery_fee, discount_amount, restaurant_id, distance_km, batch_id, razorpay_payment_id, delivered_at')
       .eq('id', orderId)
       .single();
 
@@ -1033,12 +1033,22 @@ export async function cancelOrder(orderId: string, reason?: string) {
       };
     }
 
+    // F8: guard against cancel-after-delivery when `order_status` is stale.
+    // `delivered_at` is set only by the rider delivery-confirmation flow and is
+    // never cleared except by a cancel — making it reliable proof of delivery
+    // even when the status hasn't been flipped yet.
+    if (order.delivered_at) {
+      logger.warn(`[cancelOrder] FAILURE: Order ${orderId} already delivered (delivered_at=${order.delivered_at}) — cancel blocked.`);
+      return { success: false, error: 'This order has already been delivered and cannot be cancelled.' };
+    }
+
     if (!reason || reason.trim() === '') {
       logger.warn(`[cancelOrder] FAILURE: Cancel reason required for order ${orderId}`);
       return { success: false, error: 'Cancellation reason is required' };
     }
 
     const finalReason = reason.trim();
+
 
     // Resolve the stage first so stages 0-1 (which only use total_amount) do not
     // need a restaurant_profile lookup. Legacy test doubles often omit that
@@ -1087,17 +1097,38 @@ export async function cancelOrder(orderId: string, reason?: string) {
       // a late capture must inherit exactly this refund, never fall back to 0.
       cancellation_refund_amount: refundAmount,
     };
-    if (order.payment_status === 'paid') {
+    // BUG-4/BUG-5: one atomic decision for the money state, folded into the
+    // primary write. `requires_refund` only when a refund is actually owed
+    // (refundAmount > 0) — a ₹0-entitlement order stays in its current
+    // payment state instead of idling for a cron that will compute 0.
+    // A captured-but-pending payment (webhook delay) with a known payment id
+    // is flagged here too — a separate flip write can fail and strand the
+    // captured money (no sweep watches `pending`).
+    if (
+      refundAmount > 0 &&
+      order.payment_method !== 'cod' &&
+      (order.payment_status === 'paid' ||
+        (order.payment_status === 'pending' && !!order.razorpay_payment_id))
+    ) {
       updatePayload.payment_status = 'requires_refund';
     }
 
-    const { data: updatedOrder, error: updateError } = await supabaseAdmin
+    // F6/BUG-1: guard on rider_id too — a rider assigned between our SELECT
+    // and this UPDATE would shift the correct stage from 1→2 silently. If the
+    // rider_id changed, 0 rows match and we return a concurrency error so the
+    // customer retries with the correct stage-2 amount. PostgREST's `is.`
+    // filter only accepts null/true/false, so a set rider_id must use `eq`.
+    let guarded = supabaseAdmin
       .from('orders')
       .update(updatePayload)
       .eq('id', orderId)
-      .eq('order_status', order.order_status)
-      .select()
-      .single();
+      .eq('order_status', order.order_status);
+    guarded =
+      order.rider_id == null
+        ? guarded.is('rider_id', null)
+        : guarded.eq('rider_id', order.rider_id);
+
+    const { data: updatedOrder, error: updateError } = await guarded.select().single();
 
     if (updateError && updateError.code !== 'PGRST116') {
       logger.error(`[cancelOrder] FAILURE: DB update failed for order ${orderId}:`, updateError);
@@ -1108,11 +1139,11 @@ export async function cancelOrder(orderId: string, reason?: string) {
       return { success: false, error: 'Order status changed concurrently — please refresh.' };
     }
 
-    // A payment can be captured between the SELECT above and the guarded UPDATE.
-    // The guarded update's returned row is authoritative. The amount was already
-    // written above from the stage math, so this only moves the money state.
+    // A payment can be captured between the SELECT above and the guarded UPDATE
+    // (webhook race). The guarded update's returned row is authoritative; flag
+    // it only when a refund is actually owed (BUG-4).
     let flagFailed = false;
-    if (updatedOrder.payment_status === 'paid') {
+    if (refundAmount > 0 && updatedOrder.payment_status === 'paid') {
       const { error: flagError } = await supabaseAdmin
         .from('orders')
         .update({ payment_status: 'requires_refund' })
@@ -1126,6 +1157,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
 
     // Part C: a stage-3 cancellation (food already picked up) requires the
     // rider to bring it back. Mirror the admin path.
+    let returnLegFailed = false;
     if (stage === 3 && order.rider_id) {
       const distanceKm = Number(order.distance_km ?? 0);
       let returnLegEarning = 0;
@@ -1143,7 +1175,11 @@ export async function cancelOrder(orderId: string, reason?: string) {
         restaurant_id: order.restaurant_id ?? null,
       });
       if (returnError && returnError.code !== '23505') {
+        // F7: flag the failure so refundWarning can surface it to the caller.
+        // The cancel itself succeeds but the rider has no return leg —
+        // support must coordinate the pickup manually.
         logger.error('[cancelOrder] Return record creation failed during stage-3 cancellation:', returnError);
+        returnLegFailed = true;
       }
     }
 
@@ -1151,31 +1187,46 @@ export async function cancelOrder(orderId: string, reason?: string) {
     // sweep. Stages 1-3 refund their computed partial amount through the same
     // executor. Failure keeps the order cancelled + requires_refund so the
     // cron retries with the stored amount.
-    let refundWarning: string | undefined;
+    // BUG-6: warnings accumulate — a failed rider return leg AND a failed
+    // refund must BOTH reach the customer/support.
+    const warnings: string[] = [];
+    if (returnLegFailed) {
+      warnings.push('Rider return leg could not be created — please contact support to arrange food pickup.');
+    }
+
+    // moneyCaptured is derived from the DB-confirmed post-update row (the
+    // guarded update's return value), never from the stale in-memory snapshot.
     const moneyCaptured =
-      updatedOrder.payment_status === 'paid' || updatedOrder.payment_status === 'requires_refund';
+      updatedOrder.payment_status === 'paid' ||
+      updatedOrder.payment_status === 'requires_refund' ||
+      (updatedOrder.payment_status === 'pending' && !!updatedOrder.razorpay_payment_id);
     if (order.payment_method !== 'cod' && moneyCaptured && refundAmount > 0) {
       try {
         const refundRes = await executeRefund(orderId, refundAmount);
         if (!refundRes.success) {
           logger.error(`[cancelOrder] Immediate refund failed for order ${orderId}:`, refundRes.error);
-          refundWarning = flagFailed
-            ? 'Order cancelled but the refund queue could not be updated — please contact support.'
-            : `Order cancelled and refund flagged for retry: ${refundRes.error}`;
+          warnings.push(
+            flagFailed
+              ? 'Order cancelled but the refund queue could not be updated — please contact support.'
+              : `Order cancelled and refund flagged for retry: ${refundRes.error}`,
+          );
         }
       } catch (refundErr) {
         // The order is already cancelled; never turn that into a failed request.
         // requires_refund (when it was paid) lets the cron retry with the stored amount.
         logger.error(`[cancelOrder] Immediate refund threw for order ${orderId}:`, refundErr);
-        refundWarning = flagFailed
-          ? 'Order cancelled but the refund queue could not be updated — please contact support.'
-          : 'Order cancelled and refund flagged for retry.';
+        warnings.push(
+          flagFailed
+            ? 'Order cancelled but the refund queue could not be updated — please contact support.'
+            : 'Order cancelled and refund flagged for retry.',
+        );
       }
     } else {
       logger.log(
         `[cancelOrder] no-money cancel order=${orderId} stage=${stage} method=${order.payment_method} amount=${refundAmount}`,
       );
     }
+    const refundWarning = warnings.length > 0 ? warnings.join(' ') : undefined;
 
     logger.log(`[cancelOrder] SUCCESS: Order ${orderId} successfully cancelled by customer.`);
     return {

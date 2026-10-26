@@ -413,6 +413,9 @@ describe('Open Bugs Verification (T-006, T-010, T-011, T-012, T-015, T-019)', ()
               // before .select().single(); the chain must absorb both.
               const link: Record<string, unknown> = {};
               link.eq = vi.fn().mockReturnValue(link);
+              // BUG-1: the guarded cancel update also filters rider_id —
+              // `.is('rider_id', null)` for unassigned orders.
+              link.is = vi.fn().mockReturnValue(link);
               link.select = vi.fn().mockReturnValue({
                 single: vi.fn().mockResolvedValue({
                   data: { id: 'order-cancel-1', ...payload },

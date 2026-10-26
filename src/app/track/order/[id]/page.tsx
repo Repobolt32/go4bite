@@ -21,6 +21,7 @@ export default function SingleOrderPage() {
   const [serverNow, setServerNow] = useState<string | null>(null);
   const [riderLocation, setRiderLocation] = useState<RiderLocationResult | null>(null);
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
+  const [freeWindowSeconds, setFreeWindowSeconds] = useState<number>(30);
   const [bgPortalNode, setBgPortalNode] = useState<HTMLDivElement | null>(null);
 
   // BUG-03 fix: Use ref to avoid stale closure in polling callback.
@@ -32,6 +33,13 @@ export default function SingleOrderPage() {
     orderStatusRef.current = order?.order_status ?? null;
   }, [order?.order_status]);
 
+  // BUG-07: payment_status changes (requires_refund / refunded) must reach the
+  // tracker even when order_status is unchanged.
+  const paymentStatusRef = useRef<string | null>(null);
+  useEffect(() => {
+    paymentStatusRef.current = order?.payment_status ?? null;
+  }, [order?.payment_status]);
+
   const fetchOrder = useCallback(async (): Promise<'ok' | 'not_found' | 'server_error' | 'rate_limited'> => {
     if (!params.id) return 'not_found';
     try {
@@ -41,6 +49,7 @@ export default function SingleOrderPage() {
         setServerNow(result.serverNow);
         setRiderLocation(result.riderLocation);
         setEtaMinutes(result.order.eta_minutes ?? null);
+        setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
         setLoadError(false);
         setLoading(false);
         return 'ok';
@@ -94,7 +103,11 @@ export default function SingleOrderPage() {
         setServerNow(result.serverNow);
         setRiderLocation(result.riderLocation);
         setEtaMinutes(result.order.eta_minutes ?? null);
-        if (result.order.order_status !== orderStatusRef.current) {
+        setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
+        if (
+          result.order.order_status !== orderStatusRef.current ||
+          result.order.payment_status !== paymentStatusRef.current
+        ) {
           setOrder(result.order);
         }
         setLoading(false);
@@ -202,6 +215,8 @@ export default function SingleOrderPage() {
             initialCancelledBy={order.cancelled_by}
             initialCancelReason={order.cancel_reason}
             initialCustomerHelpMessage={order.customer_help_message}
+            initialPaymentStatus={order.payment_status}
+            freeWindowSeconds={freeWindowSeconds}
             createdAt={order.created_at}
             serverNow={serverNow}
             riderLocationProp={riderLocation && riderLocation.success ? riderLocation.location : null}

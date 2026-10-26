@@ -181,14 +181,21 @@ describe('Order Lifecycle State Machine Tests', () => {
         })
       );
     });
-    it('HUNT-C01: should transition payment_status to requires_refund when cancelling a paid order', async () => {
+    it('HUNT-C01: should transition payment_status to requires_refund when cancelling a paid order (refund owed)', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({
           data: {
             id: VALID_ORDER_ID,
             order_status: 'created',
             payment_status: 'paid',
+            payment_method: 'online',
             customer_phone: CUSTOMER_PHONE,
+            rider_id: null,
+            created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+            total_amount: 240,
+            items: [{ price: 200, quantity: 1 }],
+            delivery_fee: 40,
+            discount_amount: 0,
           },
           error: null,
         })
@@ -248,7 +255,7 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('BUG-014 race: flags requires_refund when payment lands between read and guarded cancel update', async () => {
       mocks.mockSingle
-        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'created', payment_status: 'pending', customer_phone: CUSTOMER_PHONE }, error: null })
+        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'created', payment_status: 'pending', payment_method: 'online', customer_phone: CUSTOMER_PHONE, rider_id: null, created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(), total_amount: 240, items: [{ price: 200, quantity: 1 }], delivery_fee: 40, discount_amount: 0 }, error: null })
         .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'cancelled', payment_status: 'paid', cancelled_by: 'customer' }, error: null });
 
       const result = await cancelOrder(VALID_ORDER_ID, 'Captured mid-cancel');

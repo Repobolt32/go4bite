@@ -99,6 +99,7 @@ type Chain = {
   eq: ReturnType<typeof vi.fn>;
   in: ReturnType<typeof vi.fn>;
   neq: ReturnType<typeof vi.fn>;
+  is: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
   insert: ReturnType<typeof vi.fn>;
   single: ReturnType<typeof vi.fn>;
@@ -116,6 +117,7 @@ function tableChain(table: string): Chain {
   q.select = vi.fn().mockReturnValue(q);
   q.eq = vi.fn().mockReturnValue(q);
   q.neq = vi.fn().mockReturnValue(q);
+  q.is = vi.fn().mockReturnValue(q);
   q.update = vi.fn().mockReturnValue(q);
   q.insert = vi.fn().mockReturnValue(q);
   if (table === 'menu_items') {

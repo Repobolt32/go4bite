@@ -8,6 +8,7 @@ import { isValidUUID } from '@/lib/validation';
 import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import { logger } from '@/lib/logger';
 import { rateLimit } from '@/lib/rateLimit';
+import { CANCEL_FREE_WINDOW_SECONDS } from '@/lib/cancellation';
 import { headers } from 'next/headers';
 
 // BUG-064 follow-up: rate limits are scoped per (client, order) so independent
@@ -214,6 +215,8 @@ export type OrderTrackingDataResult =
       order: OrderRecord;
       serverNow: string;
       riderLocation: RiderLocationResult | null;
+      /** Env-derived free-cancel window (seconds) so the UI countdown matches the server. */
+      freeWindowSeconds: number;
     }
   | {
       success: false;
@@ -291,5 +294,6 @@ export async function getOrderTrackingData(
     order: orderRecord,
     serverNow,
     riderLocation,
+    freeWindowSeconds: CANCEL_FREE_WINDOW_SECONDS,
   };
 }

@@ -208,7 +208,7 @@ describe('OrderTracker', () => {
     );
 
     expect(screen.getByText(/Cancel Order/i)).toBeInTheDocument();
-    expect(screen.getByText(/refund may be partial/i)).toBeInTheDocument();
+    expect(screen.getByText(/full refund/i)).toBeInTheDocument();
     expect(screen.getByText(/Call Restaurant/i)).toBeInTheDocument();
     expect(screen.getByText(/Call Restaurant/i).closest('a')).toHaveAttribute(
       'href',
@@ -222,7 +222,7 @@ describe('OrderTracker', () => {
     );
 
     expect(screen.getByText(/Cancel Order/i)).toBeInTheDocument();
-    expect(screen.getByText(/refund may be partial/i)).toBeInTheDocument();
+    expect(screen.getByText(/full refund/i)).toBeInTheDocument();
   });
 
   it('shows the delivery-return warning when the order is out for delivery', () => {
@@ -231,7 +231,7 @@ describe('OrderTracker', () => {
     );
 
     expect(screen.getByText(/Cancel Order/i)).toBeInTheDocument();
-    expect(screen.getByText(/rider is already on the way/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cancelling retains the delivery fee/i)).toBeInTheDocument();
   });
 
   it.each([
