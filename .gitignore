@@ -136,5 +136,7 @@ scripts/bin/
 *.tsbuildinfo
 
 .opencode/goals/state.json.sessions/
+.opencode/goals/state.json.lock
+.opencode/goals/state.json.lock.claims-v2/
 
 .worktrees/
