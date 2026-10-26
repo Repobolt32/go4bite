@@ -83,7 +83,7 @@ The user constraint is a hard gate. Every failure mode was walked; the plan has 
 ### Decisions made (with rationale)
 
 - **D1 — Field mask extended unconditionally** (even for `quoteDeliveryFee` pin-drop calls): free of charge, keeps one code path; the extra ~2–6 KB response per call is negligible and callers simply ignore the field.
-- **D2 — Store polyline via post-insert `UPDATE` in `createOrder`, NOT a migration that rewrites `create_order_with_items`.** The RPC has an explicit column list, so the naive approach is a full-function `CREATE OR REPLACE`. This repo has been bitten before: `docs/plans/parity-migrations-table.md:91` documents a parity port whose function rewrite **reverted the HUNT-004 total guard**. Rewriting a security-sensitive function (HUNT-004 guard + idempotency + tenant stamping + search_path pin + revoke/grant posture) to persist a non-critical enrichment field is a bad trade. The update is best-effort (failure → dispatch fallback already exists) and happens before the row is ever dispatched, so atomicity is irrelevant. **No migration is required** — `route_polyline` column already exists (`20261015120000_tracking_pipeline.sql`), `database.types.ts` already types it.
+- **D2 — Store polyline via post-insert `UPDATE` in `createOrder`, NOT a migration that rewrites `create_order_with_items`.** The RPC has an explicit column list, so the naive approach is a full-function `CREATE OR REPLACE`. This repo has been bitten before: the 2026-09-30 parity port documented a function rewrite that **reverted the HUNT-004 total guard**. Rewriting a security-sensitive function (HUNT-004 guard + idempotency + tenant stamping + search_path pin + revoke/grant posture) to persist a non-critical enrichment field is a bad trade. The update is best-effort (failure → dispatch fallback already exists) and happens before the row is ever dispatched, so atomicity is irrelevant. **No migration is required** — `route_polyline` column already exists (`20261015120000_tracking_pipeline.sql`), `database.types.ts` already types it.
 - **D3 — `route_fetched_at` stays `NULL` for checkout-stored polylines** (handoff acceptance): it is informational and only ever stamped by `ensureOrderRoutePolyline`; nothing reads it.
 - **D4 — Proximity-override path returns `polyline: null`** → no store → dispatch-time fallback fetch owns sub-22 m hops (rare, one call, unchanged from today).
 - **D5 — `getGoogleMapsTripRouteData`, matrix calls, `fetchRoutePolyline`, map-load counts: untouched.** Out of scope; `fetchRoutePolyline` remains the fallback.
@@ -101,7 +101,6 @@ The user constraint is a hard gate. Every failure mode was walked; the plan has 
 | `src/tests/unit/actions/distanceActions.test.ts` | add 2 tests | Field-mask + return-shape + proximity-null |
 | `src/tests/unit/actions/orderActions.test.ts` | add 2 tests | Store-on-create + skip-when-null |
 | `AGENTS.md` | add 1 safety rule | Process rule: no duplicate billable API calls |
-| `docs/plans/2026-10-15-google-route-redundancy-handoff.md` | status note | Mark resolved by this plan |
 
 ---
 
@@ -384,6 +383,8 @@ Paste the vitest summary line, lint/build exit codes, and the SQL row output int
 ---
 
 ### Task 4: Docs + process rule
+
+> **Post-audit note (2026-10-25):** the handoff referenced below was deleted as superseded by this plan. The steps are retained as the historical execution record.
 
 **Files:**
 - Modify: `docs/plans/2026-10-15-google-route-redundancy-handoff.md:3`

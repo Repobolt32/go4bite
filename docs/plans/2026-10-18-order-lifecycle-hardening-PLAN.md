@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-Copied verbatim from the SPEC (`docs/plans/2026-10-18-order-lifecycle-hardening-SPEC.md`). Every task implicitly includes these.
+These are the locked spec constraints (the separate SPEC file was merged here during the 2026-10-25 docs audit). Every task implicitly includes these.
 
 - Server Actions return `{ success, data?, error? }` and wrap every async body in `try/catch`.
 - Never use `any`. TypeScript strict.

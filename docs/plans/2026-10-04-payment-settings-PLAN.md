@@ -7,7 +7,7 @@
 **Architecture:** New `restaurant_payment_settings` table (RLS on, zero policies → service-role only) stores key id/secret/webhook secret per deployment tenant. `resolveRazorpayCredentials()` prefers DB rows over env vars (60s cache), so every consumer — checkout modal, webhook verify, refunds, cron — transparently uses dashboard keys. A new public, rate-limited `getPublicPaymentConfig()` tells checkout whether online pay is available and which public key to open the modal with.
 
 **Tech Stack:** Next.js 16 Server Actions · Supabase Postgres (RLS) · React 19 · Vitest 4 · Playwright 1.59 · Razorpay Node SDK 2.9.6
-**Reference docs:** `docs/RAZORPAY-RESEARCH.md` (Model A chosen, §107–109), `docs/SETTINGS-ARCHITECTURE.md`, `docs/handoff-t021-e2e-2026-10-03.md`
+**Reference docs:** `docs/RAZORPAY-RESEARCH.md` (Model A chosen, §107–109), `docs/SETTINGS-ARCHITECTURE.md`
 
 > **Code-writing note (user instruction: "NO CODE" for this planning pass):** no implementation code is reproduced here. Every task names exact files/lines, exact strings, and exact verification commands. Code appears only at execution time.
 
@@ -158,7 +158,7 @@ Recorded: user approved "do all whatever needed" → take the recommended revert
 
 ## Task 8: Split the unrelated E2E flake fixes (T-021) into their own commit
 
-The 4 modified specs (`cod-happy-path`, `failure-path-sweep`, `batch-posthoc-merge`, `razorpay-csp`) contain the 2026-10-03 flake work documented in `docs/handoff-t021-e2e-2026-10-03.md` (timeout bumps, `serial` mode, price-confirm handling) — unrelated to payment settings.
+The 4 modified specs (`cod-happy-path`, `failure-path-sweep`, `batch-posthoc-merge`, `razorpay-csp`) contain the 2026-10-03 flake work (timeout bumps, `serial` mode, price-confirm handling) — unrelated to payment settings.
 
 - [ ] **Step 1:** Commit them first, separately:
   `git add src/tests/e2e/ && git commit -m "test(e2e): apply T-021 flake fixes — serial sweep, timeout margins, price-confirm"`

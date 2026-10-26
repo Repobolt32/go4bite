@@ -108,3 +108,14 @@ Missing edge tests: `storedRefundRupees = NaN` · `paymentAmountPaise = 0 / nega
 **TDD protocol per bug:** the matching proof test is red-by-design — first update its assertion to the FIXED contract (red), implement the fix (green), then Tier 1 (`npm run lint` + targeted `npx vitest run`), Tier 2 (`npm run build`) after the cancelOrder patch, Tier 3 before commit. Constraint reminders: no restaurant-specific values; keep `restaurant_id`/multi-tenant doors; `src/lib/razorpay.ts` and auth code require explicit approval and are NOT touched by any of these fixes.
 
 **Regression gates:** after all fixes, re-run both crosscheck files (inverted to fixed-contract assertions) + full unit suite.
+
+---
+
+## POST-FIX DISCOVERY (2026-10-26, real test-mode gateway)
+
+### BUG-10 " refund request ignores Razorpay's fee/tax refundable cap (found by REAL gateway test)
+**Location:** src/lib/refundExecution.ts (catch path) + src/app/actions/ownerActions.ts stale-sweep catch.
+**Observed live:** payment pay_TsVjbRSPZt743x on order d3bd8862 " amount 63500p, fee 1498p, tax 228p, captured. Refund of the gross entitlement 63500p " 400 BAD_REQUEST_ERROR "invalid request sent". Manual API probes: refunds accepted up to EXACTLY 61774p (63500 " 1498 " 228); the remaining 1726p is rejected with 400. Razorpay FAQ (razorpay.com/docs/payments/refunds/faqs): "fees and taxes charged for a captured payment are not reversed." Consequence: a full refund fails, the row queues as equires_refund, and the 10-min cron retries the same gross amount forever " the order can never close.
+**Fix:** providerMaxRefundablePaise(payment) (refundAmount.ts) caps the refundable pool at mount " fee " tax (missing fee fields " full amount, so zero-fee/live-mode behavior is unchanged). When a refund throws and the verify fetch shows emaining entitlement > providerRemaining, the code refunds the provider max (top-up) and closes the order efunded with the shortfall logged (efundAmount " providerRemaining paise, gateway fee/tax). A failed top-up keeps equires_refund (next sweep self-heals via mount_refunded). If the provider is ALREADY at cap (providerRemaining = 0), the order closes refunded immediately with the shortfall recorded.
+**Proof:** src/tests/unit/actions/refund-fee-cap.test.ts (5 tests: executeRefund cases A/B + no-fee regression, cron cases A/B) " red against pre-fix code, green after. Real end-to-end: cron run against live test-mode gateway + Supabase reconciled order d3bd8862 from equires_refund to efunded with a 1726p shortfall.
+**Severity:** High for full-cancellation flows in test mode (and any account where the refundable balance is net of fees): silent infinite retry, refund never completes.

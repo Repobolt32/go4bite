@@ -1,6 +1,6 @@
 # Invisible-Path Audit + Tier-4 Run — Report (2026-10-09)
 
-Audit brief: `docs/invisible-path-go4bite.md` (adapted from go4bite).
+Audit brief: adapted from the go4bite threat-model prompt.
 Method: direct verification with quoted code. Subagent parallelization was
 attempted (4 tracks) but all timed out at 3600s — findings below were re-derived
 firsthand; coverage is concentrated on money paths, auth, and the highest-yield

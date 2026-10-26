@@ -17,7 +17,7 @@ Each session reads this plan fresh, executes only its task, verifies (Tier 1), c
 
 **Hard stop rule:** a session's goal objective must name exactly one task (e.g. "Execute Task 1 of docs/plans/2026-10-04-onboarding-tooling-PLAN.md"). Session is DONE when: that task's steps are committed, its Variation Criteria are checked, Tier 1 (lint + touched tests) is green. **STOP there — do not start the next task even if budget/time remains.** The next task belongs to the next session/goal.
 
-**Source of truth:** `docs/plans/2026-10-04-onboarding-tooling-HANDOFF.md` (4 tasks; Task 4 `clones.md` is **dropped — user tracks clones in their own sheet**).
+**Source of truth:** this plan (the original handoff was retired in the 2026-10-25 docs audit; Task 4 `clones.md` is **dropped — user tracks clones in their own sheet**).
 
 **Decisions locked with user:**
 - T2: new additive migration + manual `npx supabase db push` (approved).

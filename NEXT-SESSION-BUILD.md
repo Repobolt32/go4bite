@@ -67,5 +67,5 @@ Test via `release/win-unpacked/Resto Dashboard.exe` (no install needed) or run t
 ## Optional / later
 
 - Load `supabase/seed.sql` for a generic (non-E2E) menu.
-- Redeploy to Vercel (env var list in `docs/VERCEL-DEPLOY-REPORT.md`) → rider APK then works without the PC.
+- Redeploy to Vercel (env var list in `docs/DEPLOY-CHECKLIST.md`) → rider APK then works without the PC.
 - CI APK route exists (`build-apk.yml`, `workflow_dispatch`) but bakes the `localhost:3000` URL — needs a workflow edit (pass `CAPACITOR_SERVER_URL`) to be useful.
