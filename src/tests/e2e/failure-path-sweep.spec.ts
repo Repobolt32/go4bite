@@ -22,10 +22,26 @@ const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-leas
 // 1.6 held the toggle (T-027 remnant 3). Keep the sweep sequential.
 test.describe.configure({ mode: 'serial' });
 
+// P15: admin JWTs carry the server-side session epoch from
+// admin_session_state; a token without it stays at version 0 and is rejected
+// as soon as anyone logs out (epoch bump). Mirror cod-cancel-window.spec.ts.
 async function signAdminJWT(): Promise<string> {
+  let version = 0;
+  try {
+    const { data, error } = await supabase
+      .from('admin_session_state')
+      .select('token_version')
+      .eq('id', 'global')
+      .maybeSingle();
+    if (!error && data && typeof (data as { token_version?: unknown }).token_version === 'number') {
+      version = (data as { token_version: number }).token_version;
+    }
+  } catch {
+    version = 0;
+  }
   const encoder = new globalThis.TextEncoder();
   const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
+  return new SignJWT({ role: 'admin', token_version: version })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('24h')
     .sign(secret);
