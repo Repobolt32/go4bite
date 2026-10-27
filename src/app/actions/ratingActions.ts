@@ -115,7 +115,7 @@ export async function submitDishRatings(
 
     revalidatePath(`/track/order/${orderId}`);
     revalidatePath('/');
-    revalidatePath('/admin/ratings');
+    revalidatePath('/admin/menu');
     return { success: true };
   } catch (err) {
     logger.error('[submitDishRatings] CRITICAL:', err);

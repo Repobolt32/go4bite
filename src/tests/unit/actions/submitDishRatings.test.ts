@@ -105,6 +105,7 @@ describe('submitDishRatings', () => {
     await submitDishRatings(ORDER_ID, [{ menuItemId: ITEM_ID, rating: 5 }]);
     expect(reval.revalidatePath).toHaveBeenCalledWith('/');
     expect(reval.revalidatePath).toHaveBeenCalledWith(`/track/order/${ORDER_ID}`);
+    expect(reval.revalidatePath).toHaveBeenCalledWith('/admin/menu');
   });
 
   it('neutralizes markup in the stored comment', async () => {

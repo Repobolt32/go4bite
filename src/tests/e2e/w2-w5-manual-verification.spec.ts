@@ -1,7 +1,7 @@
 import { test, expect, type Browser } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { signAdminSession } from '../../lib/auth';
+import { mintAdminToken } from './authTokens';
 import { setCustomerSession } from './e2eSession';
 import * as dotenv from 'dotenv';
 dotenv.config();
@@ -61,10 +61,6 @@ function orderRow(overrides: Record<string, unknown>) {
     items: [{ name: 'E2E Thali', quantity: 1, price: 250 }],
     ...overrides,
   };
-}
-
-async function signAdminJWT(): Promise<string> {
-  return signAdminSession();
 }
 
 async function makeRider(key: string, phoneSuffix: string): Promise<SeedRider> {
@@ -329,7 +325,7 @@ test.describe.serial('W2-W5 manual verification', () => {
     page,
   }) => {
     test.setTimeout(90000);
-    const adminToken = await signAdminJWT();
+    const adminToken = await mintAdminToken();
     await page.context().addCookies([
       {
         name: 'admin_session',

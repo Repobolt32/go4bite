@@ -1,19 +1,23 @@
 import { supabase } from '@/lib/supabase';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import MenuManagementClient from '@/components/admin/MenuManagementClient';
+import { getDishRatingBreakdown } from '@/app/actions/ratingActions';
 import { CategoryData, MenuItem } from '@/types/menu';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminMenuPage() {
-  const { data: menuItems, error: menuError } = await supabase
-    .from('menu_items')
-    .select('*')
-    .order('name', { ascending: true });
-
-  const { data: categories, error: catError } = await supabase
-    .from('categories')
-    .select('*')
-    .order('display_order', { ascending: true });
+  const [
+    { data: menuItems, error: menuError },
+    { data: categories, error: catError },
+    breakdown,
+    { data: settings },
+  ] = await Promise.all([
+    supabase.from('menu_items').select('*').order('name', { ascending: true }),
+    supabase.from('categories').select('*').order('display_order', { ascending: true }),
+    getDishRatingBreakdown(),
+    supabaseAdmin.from('app_settings').select('rating_display_threshold').eq('id', 'global').maybeSingle(),
+  ]);
 
   if (menuError || catError) {
     const error = menuError || catError;
@@ -58,6 +62,8 @@ export default async function AdminMenuPage() {
             is_active: category.is_active ?? true,
           }))
         }
+        ratingBreakdown={breakdown.success ? breakdown.data ?? [] : []}
+        ratingThreshold={Number(settings?.rating_display_threshold ?? 3)}
       />
     </div>
   );

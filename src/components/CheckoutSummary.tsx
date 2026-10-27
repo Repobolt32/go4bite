@@ -8,9 +8,12 @@ import type { OfferResult } from '@/lib/offers';
 interface CheckoutSummaryProps {
   offerResult?: OfferResult;
   minOrderAmount?: number;
+  taxCfg?: { taxEnabled: boolean; gstRate: number };
 }
 
-export default function CheckoutSummary({ offerResult, minOrderAmount }: CheckoutSummaryProps) {
+import { computeBillMath } from '@/lib/billMath';
+
+export default function CheckoutSummary({ offerResult, minOrderAmount, taxCfg }: CheckoutSummaryProps) {
   const { items, totalPrice, removeFromCart, mounted } = useCart();
 
   if (!mounted) return (
@@ -35,37 +38,66 @@ export default function CheckoutSummary({ offerResult, minOrderAmount }: Checkou
     );
   }
 
+  const discount = offerResult?.discountAmount ?? 0;
+  const delivery = offerResult?.finalDeliveryFee ?? 0;
+  const rate = Number(taxCfg?.gstRate) > 0 ? Number(taxCfg?.gstRate) : 5;
+  const taxEnabled = Boolean(taxCfg?.taxEnabled);
+
+  const bill = computeBillMath({
+    itemsSubtotal: totalPrice,
+    discountAmount: discount,
+    deliveryFee: delivery,
+    taxEnabled,
+    gstRate: rate,
+  });
+  const payableTotal = bill.total;
+
   return (
     <div className="bg-white rounded-bento border border-gray-100 shadow-sm overflow-hidden">
       <CartItems items={items} onRemove={removeFromCart} />
       
       <div className="bg-gray-50 p-6 border-t border-gray-100 space-y-2">
-        {offerResult && offerResult.discountAmount > 0 && (
+        <div className="flex justify-between items-center text-sm text-gray-600">
+          <span>Subtotal</span>
+          <span>₹{totalPrice.toFixed(2)}</span>
+        </div>
+        {discount > 0 && (
           <div className="flex justify-between items-center text-sm">
             <span className="flex items-center gap-1.5 text-green-600 font-medium">
               <Tag size={14} />
               Discount
             </span>
-            <span className="text-green-600 font-bold">-Rs {offerResult.discountAmount}</span>
+            <span className="text-green-600 font-bold">-₹{discount.toFixed(2)}</span>
           </div>
         )}
-        {offerResult && offerResult.appliedOffers.some(o => o.type === 'free_delivery') && (
+        {taxEnabled && bill.taxTotal > 0 && (
+          <div className="flex justify-between items-center text-sm text-gray-600">
+            <span>GST ({rate}%)</span>
+            <span>₹{bill.taxTotal.toFixed(2)}</span>
+          </div>
+        )}
+        {offerResult && offerResult.appliedOffers.some(o => o.type === 'free_delivery') ? (
           <div className="flex justify-between items-center text-sm">
             <span className="flex items-center gap-1.5 text-green-600 font-medium">
               <Truck size={14} />
-              Free Delivery
+              Delivery
             </span>
-            <span className="text-green-600 font-bold">Applied</span>
+            <span className="text-green-600 font-bold">Free</span>
           </div>
-        )}
-        <div className="flex justify-between items-center">
-          <span className="font-bold uppercase tracking-widest text-xs text-gray-400">Total Payable</span>
+        ) : delivery > 0 ? (
+          <div className="flex justify-between items-center text-sm text-gray-600">
+            <span>Delivery</span>
+            <span>₹{delivery.toFixed(2)}</span>
+          </div>
+        ) : null}
+        <div className="flex justify-between items-center pt-2 border-t border-gray-200">
+          <span className="font-bold uppercase tracking-widest text-xs text-gray-400">Total</span>
           <div className="text-right">
-            {offerResult && offerResult.discountAmount > 0 && (
-              <span className="text-sm text-gray-400 line-through mr-2">Rs {totalPrice}</span>
+            {discount > 0 && (
+              <span className="text-sm text-gray-400 line-through mr-2">₹{totalPrice.toFixed(2)}</span>
             )}
             <span className="text-2xl font-black text-primary">
-              Rs {offerResult ? offerResult.finalTotal : totalPrice}
+              ₹{payableTotal.toFixed(2)}
             </span>
           </div>
         </div>

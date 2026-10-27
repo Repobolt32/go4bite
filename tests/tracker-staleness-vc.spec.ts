@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { signRiderSession } from '../src/lib/auth';
+import { mintRiderToken } from '../src/tests/e2e/authTokens';
 import { setCustomerSession } from '../src/tests/e2e/e2eSession';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -34,7 +34,7 @@ test.beforeAll(async () => {
   if (riderErr || !rider) throw new Error(`Failed to create test rider: ${riderErr?.message}`);
   testRiderId = rider.id;
 
-  riderToken = await signRiderSession({
+  riderToken = await mintRiderToken({
     id: rider.id,
     name: rider.name,
     phone: rider.phone,

@@ -19,6 +19,8 @@ export default function SingleOrderPage() {
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [expandSignal, setExpandSignal] = useState(0);
+  const [collapseSignal, setCollapseSignal] = useState(0);
   const [serverNow, setServerNow] = useState<string | null>(null);
   const [riderLocation, setRiderLocation] = useState<RiderLocationResult | null>(null);
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
@@ -192,6 +194,8 @@ export default function SingleOrderPage() {
   );
   const deliveryFee = order.delivery_fee ?? 0;
   const discountAmount = order.discount_amount ?? 0;
+  const taxAmount = Number(order.tax_amount ?? 0);
+  const taxRate = Number(order.tax_rate ?? 0);
 
   return (
     <div className="customer-type relative min-h-[100dvh] bg-gray-50 flex flex-col">
@@ -229,7 +233,11 @@ export default function SingleOrderPage() {
         </div>
       </div>
 
-      <TrackerSheet expandOnKey={order.order_status || 'created'}>
+      <TrackerSheet
+        expandOnKey={order.order_status || 'created'}
+        requestExpandSignal={expandSignal}
+        requestCollapseSignal={collapseSignal}
+      >
         <div className="px-4 pb-10 sm:px-6">
           <OrderTracker
             orderId={order.id}
@@ -257,6 +265,8 @@ export default function SingleOrderPage() {
             locationTsProp={riderLocation && riderLocation.success ? riderLocation.locationTs : null}
             disableInternalPolling={true}
             mapPortalNode={bgPortalNode}
+            onRequestExpandSheet={() => setExpandSignal((n) => n + 1)}
+            onRequestCollapseSheet={() => setCollapseSignal((n) => n + 1)}
             onCancel={handleCancel}
             onSendHelp={handleSendHelp}
           />
@@ -294,6 +304,12 @@ export default function SingleOrderPage() {
                 <div className="flex justify-between items-center text-emerald-500 font-bold">
                   <span>Discount</span>
                   <span>-Rs {discountAmount}</span>
+                </div>
+              )}
+              {taxAmount > 0 && (
+                <div className="flex justify-between items-center text-gray-400 font-bold" data-testid="tracking-gst-row">
+                  <span>GST ({taxRate}%)</span>
+                  <span>Rs {taxAmount.toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between items-center">

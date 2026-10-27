@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { signAdminSession, signRiderSession } from '../src/lib/auth';
+import { mintAdminToken, mintRiderToken } from '../src/tests/e2e/authTokens';
 import { setCustomerSession } from '../src/tests/e2e/e2eSession';
 
 // Verification criteria for plan 2026-10-14-cod-revenue-and-google-cost-cuts.
@@ -25,11 +25,11 @@ const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 async function signAdminToken(): Promise<string> {
-  return signAdminSession();
+  return mintAdminToken();
 }
 
 async function signRiderToken(): Promise<string> {
-  return signRiderSession({ id: riderId, name: `${TAG}_Rider`, phone: RIDER_PHONE });
+  return mintRiderToken({ id: riderId, name: `${TAG}_Rider`, phone: RIDER_PHONE });
 }
 
 async function seedOrder(

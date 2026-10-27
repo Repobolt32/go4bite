@@ -36,6 +36,10 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsTripRouteData: vi.fn(),
 }));
 
+vi.mock('@/lib/orderRoute', () => ({
+  ensureOrderRoutePolyline: vi.fn().mockResolvedValue(null),
+}));
+
 import {
   getOrdersForOwner,
   dispatchOrder,
@@ -156,36 +160,63 @@ describe('dispatchOrder offline refusal', () => {
   });
 
   it('should still allow a SOLO dispatch for an offline rider (documented asymmetry: E4 guards batched trips only)', async () => {
-    const updated = { id: ORDER_ID, order_status: 'out_for_delivery' };
-    mocks.mockFrom.mockReturnValue({
-      // Order fetch: solo, ready, offline rider (rider check skipped for solos).
-      select: () => ({
-        eq: () => ({
-          single: () =>
-            Promise.resolve({
-              data: {
-                id: ORDER_ID,
-                order_status: 'ready',
-                rider_id: RIDER_ID,
-                batch_id: null,
-              },
-              error: null,
+    // R-7: solo rider-assigned dispatch now lands awaiting_pickup_otp and issues OTP; offline guard still skipped for solos
+    const updated = { id: ORDER_ID, order_status: 'awaiting_pickup_otp', manual_dispatch: true };
+    let bulkPayload: Record<string, unknown> | null = null;
+    const otpUpserts: unknown[] = [];
+    let orderCall = 0;
+    mocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'order_pickup_otps') {
+        return {
+          upsert: (row: unknown) => {
+            otpUpserts.push(row);
+            return Promise.resolve({ error: null });
+          },
+        } as unknown as ReturnType<typeof mocks.mockFrom>;
+      }
+      if (table === 'orders') {
+        orderCall++;
+        if (orderCall === 1) {
+          return {
+            select: () => ({
+              eq: () => ({
+                single: () =>
+                  Promise.resolve({
+                    data: {
+                      id: ORDER_ID,
+                      order_status: 'ready',
+                      rider_id: RIDER_ID,
+                      batch_id: null,
+                    },
+                    error: null,
+                  }),
+              }),
             }),
-        }),
-      }),
-      update: () => ({
-        in: () => ({
-          eq: () => ({
-            select: () => Promise.resolve({ data: [updated], error: null }),
-          }),
-        }),
-      }),
+          } as unknown as ReturnType<typeof mocks.mockFrom>;
+        }
+        return {
+          update: (payload: unknown) => {
+            bulkPayload = payload as Record<string, unknown>;
+            return {
+              in: () => ({
+                eq: () => ({
+                  select: () => Promise.resolve({ data: [updated], error: null }),
+                }),
+              }),
+            };
+          },
+        } as unknown as ReturnType<typeof mocks.mockFrom>;
+      }
+      return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: null, error: null }) }) }) } as unknown as ReturnType<typeof mocks.mockFrom>;
     });
 
     const result = await dispatchOrder(ORDER_ID);
 
     expect(result.success).toBe(true);
     expect((result as { code?: string }).code).toBeUndefined();
+    expect(bulkPayload).toEqual(expect.objectContaining({ order_status: 'awaiting_pickup_otp', manual_dispatch: true }));
+    expect((bulkPayload as Record<string, unknown>).awaiting_pickup_otp_at).toBeTruthy();
+    expect(otpUpserts.length).toBe(1);
   });
 });
 

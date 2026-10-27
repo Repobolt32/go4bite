@@ -44,7 +44,8 @@ const dto = {
     { name: 'Chicken Chilli Dry', price: 399, quantity: 1 },
     { name: 'Butter Naan', price: 40, quantity: 2 },
   ],
-  itemsSubtotal: 479, discountAmount: 0, deliveryFee: 20, totalAmount: 499,
+  itemsSubtotal: 479, discountAmount: 0, deliveryFee: 20, totalAmount: 522.95,
+  taxAmount: 23.95, taxRate: 5,
   paymentMethod: 'online', paymentStatus: 'paid',
   restaurant: {
     name: 'Test Restaurant', address: '12 Test Street', city: 'Pune', state: 'Maharashtra',
@@ -163,7 +164,7 @@ describe('A. Razorpay payment line', () => {
   it('VC-10 money is untouched (grand total == total_amount)', () => {
     const p = makePrinterStub();
     buildBill(p, dto);
-    expect(p.calls.some((c) => c.includes('GRAND TOTAL') && c.includes('Rs. 499.00'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('GRAND TOTAL') && c.includes('Rs. 522.95'))).toBe(true);
   });
 
   it('VC-11 cancelled orders still refuse to print', async () => {
@@ -176,16 +177,16 @@ describe('A. Razorpay payment line', () => {
 
 describe('B. Checkout GST display', () => {
   it('VC-G1 taxes ON -> single merged GST line, no split on screen', () => {
-    render(<BillDetails itemsSubtotal={479} discountAmount={0} deliveryFee={20} totalAmount={499} taxEnabled gstRate={5} />);
-    expect(screen.getAllByText('GST (Govt. Taxes)')).toHaveLength(1);
-    expect(screen.getByText('₹22.81')).toBeInTheDocument();
+    render(<BillDetails itemsSubtotal={479} discountAmount={0} deliveryFee={20} taxEnabled gstRate={5} />);
+    expect(screen.getAllByText('GST (5%)')).toHaveLength(1);
+    expect(screen.getByText('₹23.95')).toBeInTheDocument();
     expect(screen.queryByText(/CGST/)).toBeNull();
     expect(screen.queryByText(/SGST/)).toBeNull();
   });
 
   it('VC-G2 taxes OFF -> no tax lines, totals unchanged', () => {
     render(<BillDetails itemsSubtotal={479} discountAmount={0} deliveryFee={20} totalAmount={499} taxEnabled={false} gstRate={5} />);
-    expect(screen.queryByText('GST (Govt. Taxes)')).toBeNull();
+    expect(screen.queryByText(/GST/)).toBeNull();
     expect(screen.queryByText('Taxable Value')).toBeNull();
     expect(screen.queryByText('Prices include GST')).toBeNull();
     expect(screen.getByText('Sub Total')).toBeInTheDocument();
@@ -194,19 +195,19 @@ describe('B. Checkout GST display', () => {
   });
 
   it('VC-G3 screen total == paper bill grand total (parity)', () => {
-    render(<BillDetails itemsSubtotal={479} discountAmount={0} deliveryFee={20} totalAmount={499} taxEnabled gstRate={5} />);
+    render(<BillDetails itemsSubtotal={479} discountAmount={0} deliveryFee={20} taxEnabled gstRate={5} />);
     const p = makePrinterStub();
     buildBill(p, dto);
     const billGrand = p.calls.find((c) => c.includes('GRAND TOTAL'));
-    expect(billGrand).toContain('Rs. 499.00');
-    expect(screen.getAllByText('₹499.00').length).toBeGreaterThanOrEqual(1);
+    expect(billGrand).toContain('Rs. 522.95');
+    expect(screen.getAllByText('₹522.95').length).toBeGreaterThanOrEqual(1);
   });
 
   it('VC-G4 paper bill keeps the statutory split', () => {
     const p = makePrinterStub();
     buildBill(p, dto);
     expect(p.calls.some((c) => c.includes('Taxable Value') && c.includes('479.00'))).toBe(true);
-    expect(p.calls.some((c) => c.includes('CGST 2.5%') && c.includes('11.41'))).toBe(true);
-    expect(p.calls.some((c) => c.includes('SGST 2.5%') && c.includes('11.40'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('CGST 2.5%') && c.includes('11.98'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('SGST 2.5%') && c.includes('11.97'))).toBe(true);
   });
 });

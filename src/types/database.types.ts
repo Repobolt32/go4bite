@@ -765,6 +765,8 @@ export type Database = {
           pickup_otp_verified_at: string | null
           cancellation_stage: number | null
           cancellation_refund_amount: number | null
+          tax_amount: number
+          tax_rate: number
         }
         Insert: {
           accepted_at?: string | null
@@ -823,6 +825,8 @@ export type Database = {
           pickup_otp_verified_at?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
+          tax_amount?: number
+          tax_rate?: number
         }
         Update: {
           accepted_at?: string | null
@@ -881,6 +885,8 @@ export type Database = {
           pickup_otp_verified_at?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
+          tax_amount?: number
+          tax_rate?: number
         }
         Relationships: [
           {

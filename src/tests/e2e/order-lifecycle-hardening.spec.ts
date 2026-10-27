@@ -1,12 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { SignJWT } from 'jose';
+import { mintAdminToken, mintRiderToken } from './authTokens';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseKey);
-const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
 const TIMESTAMP = Date.now().toString().slice(-6);
 const TEST_PREFIX = `E2E_LIFECYCLE_${TIMESTAMP}`;
@@ -14,22 +13,6 @@ const TEST_RIDER_PHONE = `9998${TIMESTAMP}`;
 
 let testRiderId: string;
 const createdOrderIds: string[] = [];
-
-async function signAdminJWT(): Promise<string> {
-  const secret = new globalThis.TextEncoder().encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
-    .sign(secret);
-}
-
-async function signRiderJWT(rider: { id: string; name: string; phone: string }): Promise<string> {
-  const secret = new globalThis.TextEncoder().encode(JWT_SECRET);
-  return new SignJWT({ id: rider.id, name: rider.name, phone: rider.phone, role: 'rider' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('7d')
-    .sign(secret);
-}
 
 async function seedOrder(override: Record<string, unknown>): Promise<string> {
   const { data, error } = await supabase
@@ -146,7 +129,7 @@ test.describe.serial('Order lifecycle hardening', () => {
     test.setTimeout(120000);
     const orderId = await seedOrder({ order_status: 'ready', rider_id: testRiderId, manual_dispatch: true });
 
-    const riderToken = await signRiderJWT({
+    const riderToken = await mintRiderToken({
       id: testRiderId,
       name: `${TEST_PREFIX}_Rider`,
       phone: TEST_RIDER_PHONE,
@@ -175,7 +158,7 @@ test.describe.serial('Order lifecycle hardening', () => {
     // VC-2.4a: the DB only stores a hash, so read the code from the owner
     // panel (decrypted server-side for display) instead of `otp_code`.
     const adminPage = await context.newPage();
-    const adminToken = await signAdminJWT();
+    const adminToken = await mintAdminToken();
     await context.addCookies([
       { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
     ]);
@@ -222,7 +205,7 @@ test.describe.serial('Order lifecycle hardening', () => {
     });
     if (returnErr) throw new Error(`Failed to seed return: ${returnErr.message}`);
 
-    const riderToken = await signRiderJWT({
+    const riderToken = await mintRiderToken({
       id: testRiderId,
       name: `${TEST_PREFIX}_Rider`,
       phone: TEST_RIDER_PHONE,

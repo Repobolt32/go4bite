@@ -89,6 +89,9 @@ async function main() {
   'supabase/migrations/20261023000001_default_privileges_deny.sql',
   'supabase/migrations/20261023000002_admin_session_epoch.sql',
   'supabase/migrations/20261023000003_cron_heartbeats.sql',
+  'supabase/migrations/20261026000000_order_refunded_amount.sql',
+  'supabase/migrations/20261026100000_return_handback_otp.sql',
+  'supabase/migrations/20261027000000_orders_tax_amount.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

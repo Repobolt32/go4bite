@@ -35,7 +35,7 @@ export async function getOrderForPrint(orderId: string) {
   try {
     const { data: order, error } = await supabaseAdmin
       .from('orders')
-      .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, discount_amount, delivery_fee, payment_method, payment_status, order_status, created_at')
+      .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, discount_amount, delivery_fee, payment_method, payment_status, order_status, created_at, tax_amount, tax_rate')
       .eq('id', orderId)
       .maybeSingle();
 
@@ -81,6 +81,8 @@ export async function getOrderForPrint(orderId: string) {
       discountAmount: Number(order.discount_amount ?? 0),
       deliveryFee: Number(order.delivery_fee ?? 0),
       totalAmount: Number(order.total_amount ?? 0),
+      taxAmount: order.tax_amount != null ? Number(order.tax_amount) : undefined,
+      taxRate: order.tax_rate != null ? Number(order.tax_rate) : undefined,
       paymentMethod: order.payment_method ?? 'online',
       paymentStatus: order.payment_status ?? 'pending',
       restaurant: {

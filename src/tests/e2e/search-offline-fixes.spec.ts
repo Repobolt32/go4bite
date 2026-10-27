@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { signAdminSession } from '../../lib/auth';
+import { mintAdminToken } from './authTokens';
 
 // E2E verification for the two owner-dashboard fixes branched off
 // batch/post-hoc-merge (fix/owner-search-offline-dispatch):
@@ -47,12 +47,8 @@ function baseOrder(key: string, extra: Record<string, unknown>) {
   };
 }
 
-async function signAdminJWT(): Promise<string> {
-  return signAdminSession();
-}
-
 async function ownerPage(page: Page, q: string): Promise<void> {
-  const adminToken = await signAdminJWT();
+  const adminToken = await mintAdminToken();
   await page.context().addCookies([
     {
       name: 'admin_session',

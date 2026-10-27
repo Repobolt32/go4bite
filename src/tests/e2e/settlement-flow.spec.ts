@@ -1,11 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { SignJWT } from 'jose';
+import { mintAdminToken } from './authTokens';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseKey);
-const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
 const TEST_PREFIX = 'E2E_SETTLE';
 const RUN_TAG = Date.now().toString().slice(-6);
@@ -13,15 +12,6 @@ const TEST_RIDER_PHONE = `9998${RUN_TAG}`;
 const TEST_RIDER_USERNAME = `${TEST_PREFIX}_user_${RUN_TAG}`;
 
 let testRiderId: string;
-
-async function signAdminJWT(): Promise<string> {
-  const encoder = new globalThis.TextEncoder();
-  const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
-    .sign(secret);
-}
 
 test.beforeAll(async () => {
   const hashedPassword = await (await import('bcryptjs')).default.hash('testpass', 10);
@@ -83,7 +73,7 @@ test.afterAll(async () => {
 
 test.describe('Settlement Feature', () => {
   test('should render admin orders page with RiderPayoutsPanel', async ({ page }) => {
-    const adminToken = await signAdminJWT();
+    const adminToken = await mintAdminToken();
     await page.context().addCookies([
       { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
     ]);
@@ -116,7 +106,7 @@ test.describe('Settlement Feature', () => {
   });
 
   test('should render settlements page', async ({ page }) => {
-    const adminToken = await signAdminJWT();
+    const adminToken = await mintAdminToken();
     await page.context().addCookies([
       { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
     ]);

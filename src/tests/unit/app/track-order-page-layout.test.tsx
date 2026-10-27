@@ -145,4 +145,39 @@ describe('Track order page — map background + sheet layout', () => {
     expect(statusHeading.closest('header')).not.toBeNull();
     expect(screen.queryByLabelText('Track Order')).not.toBeInTheDocument();
   });
+
+  it('GST-16: renders stored GST row when tax_amount > 0', async () => {
+    mocks.getOrderTrackingData.mockResolvedValue({
+      success: true,
+      order: { ...baseOrder, tax_amount: 16, tax_rate: 5, total_amount: 381 },
+      serverNow: new Date().toISOString(),
+      riderLocation: null,
+    });
+
+    await act(async () => {
+      render(<SingleOrderPage />);
+    });
+
+    const gstRow = await screen.findByTestId('tracking-gst-row');
+    expect(gstRow).toBeInTheDocument();
+    expect(gstRow.textContent).toContain('GST (5%)');
+    expect(gstRow.textContent).toContain('Rs 16.00');
+    expect(screen.getByText('Rs 381')).toBeInTheDocument();
+  });
+
+  it('GST-17: does not render GST row for legacy order with tax_amount = 0', async () => {
+    mocks.getOrderTrackingData.mockResolvedValue({
+      success: true,
+      order: { ...baseOrder, tax_amount: 0, tax_rate: 0, total_amount: 280 },
+      serverNow: new Date().toISOString(),
+      riderLocation: null,
+    });
+
+    await act(async () => {
+      render(<SingleOrderPage />);
+    });
+
+    await screen.findByText('Order Summary');
+    expect(screen.queryByTestId('tracking-gst-row')).not.toBeInTheDocument();
+  });
 });

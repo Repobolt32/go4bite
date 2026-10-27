@@ -6,27 +6,30 @@ function computeBillMath({ itemsSubtotal, discountAmount, deliveryFee, totalAmou
   const subtotal = round2(itemsSubtotal);
   const discount = round2(discountAmount || 0);
   const delivery = round2(deliveryFee || 0);
-  const grand = round2(totalAmount);
   const taxable = round2(subtotal - discount);
   const rate = Number(gstRate) > 0 ? Number(gstRate) : 5;
 
   if (!taxEnabled) {
+    const total = round2(taxable + delivery);
+    const roundOff = totalAmount == null ? 0 : round2(round2(totalAmount) - total);
     return {
       taxable,
       base: taxable,
       cgst: 0,
       sgst: 0,
       taxTotal: 0,
-      roundOff: round2(grand - (taxable + delivery)),
+      total,
+      roundOff,
     };
   }
 
-  const taxTotal = round2((taxable * rate) / (100 + rate));
+  const taxTotal = round2((taxable * rate) / 100);
   const cgst = round2(taxTotal / 2);
   const sgst = round2(taxTotal - cgst);
-  const base = round2(taxable - taxTotal);
-  const roundOff = round2(grand - (base + taxTotal + delivery));
-  return { taxable, base, cgst, sgst, taxTotal, roundOff };
+  const base = taxable;
+  const total = round2(base + taxTotal + delivery);
+  const roundOff = totalAmount == null ? 0 : round2(round2(totalAmount) - total);
+  return { taxable, base, cgst, sgst, taxTotal, total, roundOff };
 }
 
 module.exports = { computeBillMath, round2 };

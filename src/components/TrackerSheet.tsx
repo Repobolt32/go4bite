@@ -13,15 +13,45 @@ const EXPAND_RATIO = 0.88;
 export default function TrackerSheet({
   children,
   expandOnKey = null,
+  requestExpandSignal,
+  requestCollapseSignal,
 }: {
   children: ReactNode;
   expandOnKey?: string | null;
+  requestExpandSignal?: number;
+  requestCollapseSignal?: number;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [viewportH, setViewportH] = useState(0);
   const controls = useDragControls();
   const lastExpandKey = useRef<string | null>(null);
+  const lastSignalRef = useRef(requestExpandSignal);
+  const lastCollapseSignalRef = useRef(requestCollapseSignal);
   const suppressNextClick = useRef(false);
+
+  useEffect(() => {
+    if (requestExpandSignal === undefined) return;
+    if (lastSignalRef.current === undefined) {
+      lastSignalRef.current = requestExpandSignal;
+      return;
+    }
+    if (requestExpandSignal !== lastSignalRef.current) {
+      lastSignalRef.current = requestExpandSignal;
+      setExpanded(true);
+    }
+  }, [requestExpandSignal]);
+
+  useEffect(() => {
+    if (requestCollapseSignal === undefined) return;
+    if (lastCollapseSignalRef.current === undefined) {
+      lastCollapseSignalRef.current = requestCollapseSignal;
+      return;
+    }
+    if (requestCollapseSignal !== lastCollapseSignalRef.current) {
+      lastCollapseSignalRef.current = requestCollapseSignal;
+      setExpanded(false);
+    }
+  }, [requestCollapseSignal]);
 
   const measure = useCallback(() => {
     setViewportH(window.innerHeight);

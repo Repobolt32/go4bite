@@ -115,12 +115,13 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
     render(<CheckoutForm />);
 
     await waitFor(() => {
-      expect(screen.getByText('GST (Govt. Taxes)')).toBeInTheDocument();
+      expect(screen.getByText('GST (5%)')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('₹22.81')).toBeInTheDocument();
+    expect(screen.getByText('₹23.95')).toBeInTheDocument();
     expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
-    expect(screen.getByText('Prices include GST')).toBeInTheDocument();
+    expect(screen.getByText('GST is added at checkout')).toBeInTheDocument();
+    expect(screen.queryByText('Prices include GST')).toBeNull();
   });
 
   it('VC-3 (off): omits tax rows and GST microcopy when tax_enabled is false', async () => {
@@ -136,8 +137,9 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
       expect(screen.getByText('Bill Details')).toBeInTheDocument();
     });
 
-    expect(screen.queryByText('GST (Govt. Taxes)')).toBeNull();
+    expect(screen.queryByText(/GST/)).toBeNull();
     expect(screen.queryByText('Prices include GST')).toBeNull();
+    expect(screen.queryByText('GST is added at checkout')).toBeNull();
     expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
   });
 
@@ -194,7 +196,9 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
       itemsSubtotal: 479,
       discountAmount: 0,
       deliveryFee: 20,
-      totalAmount: 499,
+      totalAmount: 522.95,
+      taxAmount: 23.95,
+      taxRate: 5,
       paymentMethod: 'online',
       paymentStatus: 'paid',
       restaurant: {
@@ -211,11 +215,11 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
 
     const billGrandTotalLine = printer.calls.find((c) => c.includes('GRAND TOTAL'));
     expect(billGrandTotalLine).toBeDefined();
-    expect(billGrandTotalLine).toContain('Rs. 499.00');
+    expect(billGrandTotalLine).toContain('Rs. 522.95');
 
-    // On-screen total check (both summary header and grand total row display ₹499.00)
+    // On-screen total check (both summary header and grand total row display ₹522.95)
     await waitFor(() => {
-      const screenTotals = screen.getAllByText('₹499.00');
+      const screenTotals = screen.getAllByText('₹522.95');
       expect(screenTotals.length).toBeGreaterThanOrEqual(1);
     });
   });

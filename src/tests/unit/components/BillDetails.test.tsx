@@ -10,7 +10,7 @@ describe('BillDetails', () => {
         itemsSubtotal={479}
         discountAmount={0}
         deliveryFee={20}
-        totalAmount={499}
+        totalAmount={522.95}
         taxEnabled={true}
         gstRate={5}
       />
@@ -19,11 +19,13 @@ describe('BillDetails', () => {
     expect(screen.getByTestId('bill-details')).toBeInTheDocument();
     expect(screen.getByText('Bill Details')).toBeInTheDocument();
     expect(screen.getByText('Sub Total')).toBeInTheDocument();
-    expect(screen.getByText('GST (Govt. Taxes)')).toBeInTheDocument();
-    expect(screen.getByText('₹22.81')).toBeInTheDocument();
+    expect(screen.getByText('GST (5%)')).toBeInTheDocument();
+    expect(screen.getByText('₹23.95')).toBeInTheDocument();
     expect(screen.getByText('Delivery Fee')).toBeInTheDocument();
-    expect(screen.getByText('Prices include GST')).toBeInTheDocument();
+    expect(screen.getByText('GST is added at checkout')).toBeInTheDocument();
+    expect(screen.queryByText('Prices include GST')).toBeNull();
     expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
+    expect(screen.getAllByText('₹522.95').length).toBeGreaterThanOrEqual(1);
   });
 
   it('omits tax rows and microcopy when taxEnabled is false', () => {
@@ -38,10 +40,12 @@ describe('BillDetails', () => {
       />
     );
 
-    expect(screen.queryByText('GST (Govt. Taxes)')).toBeNull();
+    expect(screen.queryByText(/GST/)).toBeNull();
     expect(screen.queryByText('Prices include GST')).toBeNull();
+    expect(screen.queryByText('GST is added at checkout')).toBeNull();
     expect(screen.getByText('Sub Total')).toBeInTheDocument();
     expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
+    expect(screen.getAllByText('₹499.00').length).toBeGreaterThanOrEqual(1);
   });
 
   it('renders discount row when discountAmount > 0', () => {
@@ -50,7 +54,7 @@ describe('BillDetails', () => {
         itemsSubtotal={399}
         discountAmount={49}
         deliveryFee={20}
-        totalAmount={370}
+        totalAmount={387.5}
         taxEnabled={true}
         gstRate={5}
       />
@@ -58,7 +62,8 @@ describe('BillDetails', () => {
 
     expect(screen.getByText('Discount')).toBeInTheDocument();
     expect(screen.getByText('-₹49.00')).toBeInTheDocument();
-    expect(screen.getByText('GST (Govt. Taxes)')).toBeInTheDocument();
-    expect(screen.getByText('₹16.67')).toBeInTheDocument();
+    expect(screen.getByText('GST (5%)')).toBeInTheDocument();
+    expect(screen.getByText('₹17.50')).toBeInTheDocument();
+    expect(screen.getAllByText('₹387.50').length).toBeGreaterThanOrEqual(1);
   });
 });

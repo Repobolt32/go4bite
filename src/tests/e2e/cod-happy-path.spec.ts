@@ -1,12 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { SignJWT } from 'jose';
+import { mintAdminToken, mintRiderToken } from './authTokens';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseKey);
-const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
 
 const TIMESTAMP = Date.now().toString().slice(-6);
 const TEST_PREFIX = `E2E_COD_${TIMESTAMP}`;
@@ -20,24 +19,6 @@ async function cleanupTestData() {
     await supabase.from('order_items').delete().eq('order_id', testOrderId);
     await supabase.from('orders').delete().eq('id', testOrderId);
   }
-}
-
-async function signAdminJWT(): Promise<string> {
-  const encoder = new globalThis.TextEncoder();
-  const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
-    .sign(secret);
-}
-
-async function signRiderJWT(rider: { id: string; name: string; phone: string }): Promise<string> {
-  const encoder = new globalThis.TextEncoder();
-  const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ id: rider.id, name: rider.name, phone: rider.phone, role: 'rider' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('7d')
-    .sign(secret);
 }
 
 test.beforeAll(async () => {
@@ -166,7 +147,7 @@ test.describe('COD Happy Path', () => {
 
     // === STEP 2: Owner accepts order ===
     // Inject admin cookie to bypass login form
-    const adminToken = await signAdminJWT();
+    const adminToken = await mintAdminToken();
     await context.addCookies([
       { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
     ]);
@@ -196,7 +177,7 @@ test.describe('COD Happy Path', () => {
     // === STEP 3: Rider accepts order via broadcast ===
     // BUG-011 (c): the rider session hydrates from the httpOnly cookie alone
     // (set via addCookies). Nothing session-related is written to localStorage.
-    const riderToken = await signRiderJWT({
+    const riderToken = await mintRiderToken({
       id: testRiderId,
       name: `${TEST_PREFIX}_Rider`,
       phone: TEST_RIDER_PHONE,

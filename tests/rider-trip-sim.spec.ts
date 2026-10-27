@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 import fs from 'fs';
-import { signRiderSession } from '../src/lib/auth';
+import { mintRiderToken } from '../src/tests/e2e/authTokens';
 import { setCustomerSession } from '../src/tests/e2e/e2eSession';
 
 // Independent verification: simulate a full rider delivery trip against the
@@ -129,7 +129,7 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
     tripId = await seedOrder(tripName, 'out_for_delivery', true);
     offerId = await seedOrder(offerName, 'preparing', false);
 
-    const riderToken = await signRiderSession({ id: riderId, name: riderName, phone });
+    const riderToken = await mintRiderToken({ id: riderId, name: riderName, phone });
 
     const riderCtx = await browser.newContext({
       baseURL: TARGET,

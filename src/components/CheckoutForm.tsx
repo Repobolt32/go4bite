@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Phone, User, MapPin, CreditCard, Loader2, Navigation, Tag, RefreshCw, AlertTriangle } from 'lucide-react';
 import Script from 'next/script';
 import BillDetails from '@/components/BillDetails';
+import { computeBillMath } from '@/lib/billMath';
 import { getCheckoutIdempotencyKey, clearCheckoutIdempotencyKey } from '@/lib/checkoutIdempotency';
 import { RazorpayPaymentCallback, RazorpayOptions, RazorpayErrorResponse } from '@/types/payment';
 import { calculateDeliveryFee } from '@/lib/pricing';
@@ -85,7 +86,13 @@ interface GoogleMarkerInstance {
   setMap: (map: GoogleMapInstance | null) => void;
 }
 
-export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (result: OfferResult) => void }) {
+export default function CheckoutForm({
+  onOffersApplied,
+  onTaxConfigChange,
+}: {
+  onOffersApplied?: (result: OfferResult) => void;
+  onTaxConfigChange?: (cfg: { taxEnabled: boolean; gstRate: number }) => void;
+}) {
   const router = useRouter();
   const { items, totalPrice, clearCart, mounted } = useCart();
   const [loading, setLoading] = useState(false);
@@ -185,13 +192,16 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     let cancelled = false;
     getPublicCheckoutConfig()
       .then((res) => {
-        if (!cancelled && res.success && res.data) setTaxCfg(res.data);
+        if (!cancelled && res.success && res.data) {
+          setTaxCfg(res.data);
+          onTaxConfigChange?.(res.data);
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [onTaxConfigChange]);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -339,6 +349,15 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
   }, [fetchOffers]);
 
   const offerResult = useMemo(() => applyOffers(totalPrice, deliveryFee, activeOffers), [totalPrice, deliveryFee, activeOffers]);
+
+  const bill = useMemo(() => computeBillMath({
+    itemsSubtotal: totalPrice,
+    discountAmount: offerResult.discountAmount,
+    deliveryFee: offerResult.finalDeliveryFee,
+    taxEnabled: taxCfg.taxEnabled,
+    gstRate: taxCfg.gstRate,
+  }), [totalPrice, offerResult.discountAmount, offerResult.finalDeliveryFee, taxCfg.taxEnabled, taxCfg.gstRate]);
+  const payableTotal = bill.total;
 
   useEffect(() => {
     onOffersApplied?.(offerResult);
@@ -599,7 +618,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
     customer_phone: formData.phone,
     delivery_address: formData.address,
     items: items,
-    total_amount: totalPrice + deliveryFee,
+    total_amount: payableTotal,
     payment_method: paymentMethod,
     lat: formData.lat!,
     lng: formData.lng!,
@@ -615,7 +634,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       items: [...items]
         .map((item) => [item.id, item.quantity] as const)
         .sort((a, b) => a[0].localeCompare(b[0])),
-      total: totalPrice + deliveryFee,
+      total: payableTotal,
       address: formData.address,
       lat: formData.lat ?? null,
       lng: formData.lng ?? null,
@@ -847,8 +866,8 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         throw new Error(quote.error || 'Failed to confirm order total');
       }
       const quotedTotal = Number(quote.data.total_amount);
-      if (consentRef.current !== quotedTotal && Math.abs(quotedTotal - offerResult.finalTotal) > 0.005) {
-        setPriceConfirm({ displayed: offerResult.finalTotal, server: quotedTotal, orderId: null, cod: true });
+      if (consentRef.current !== quotedTotal && Math.abs(quotedTotal - payableTotal) > 0.005) {
+        setPriceConfirm({ displayed: payableTotal, server: quotedTotal, orderId: null, cod: true });
         return;
       }
 
@@ -861,8 +880,8 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       }
       // TOCTOU defense: request can drift between quote and create.
       const serverTotal = Number((result.data as { total_amount: number }).total_amount);
-      if (consentRef.current !== serverTotal && Math.abs(serverTotal - offerResult.finalTotal) > 0.005) {
-        setPriceConfirm({ displayed: offerResult.finalTotal, server: serverTotal, orderId: result.data.id, cod: true });
+      if (consentRef.current !== serverTotal && Math.abs(serverTotal - payableTotal) > 0.005) {
+        setPriceConfirm({ displayed: payableTotal, server: serverTotal, orderId: result.data.id, cod: true });
         return;
       }
 
@@ -915,7 +934,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
       }
 
       console.log('[CheckoutForm] STEP 1: Calling createOrder...');
-      const cartKey = JSON.stringify({ items, total: totalPrice + deliveryFee, phone: formData.phone });
+      const cartKey = JSON.stringify({ items, total: payableTotal, phone: formData.phone });
       let orderId: string;
       let serverTotalFromCreate: number | null = null;
       if (pendingOrderRef.current && pendingOrderRef.current.cartKey === cartKey) {
@@ -928,8 +947,8 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
           throw new Error(quote.error || 'Failed to confirm order total');
         }
         const quotedTotal = Number(quote.data.total_amount);
-        if (consentRef.current !== quotedTotal && Math.abs(quotedTotal - offerResult.finalTotal) > 0.005) {
-          setPriceConfirm({ displayed: offerResult.finalTotal, server: quotedTotal, orderId: null, cod: false });
+        if (consentRef.current !== quotedTotal && Math.abs(quotedTotal - payableTotal) > 0.005) {
+          setPriceConfirm({ displayed: payableTotal, server: quotedTotal, orderId: null, cod: false });
           return false;
         }
 
@@ -947,11 +966,11 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
 
       console.log('[CheckoutForm] STEP 1 SUCCESS: Order ID', orderId);
       pendingOrderRef.current = { orderId, cartKey };
-      if (serverTotalFromCreate !== null && consentRef.current !== serverTotalFromCreate && Math.abs(serverTotalFromCreate - offerResult.finalTotal) > 0.005) {
-        setPriceConfirm({ displayed: offerResult.finalTotal, server: serverTotalFromCreate, orderId, cod: false });
+      if (serverTotalFromCreate !== null && consentRef.current !== serverTotalFromCreate && Math.abs(serverTotalFromCreate - payableTotal) > 0.005) {
+        setPriceConfirm({ displayed: payableTotal, server: serverTotalFromCreate, orderId, cod: false });
         return false;
       }
-      modalOpened = await openRazorpayFor(orderId, offerResult.finalTotal);
+      modalOpened = await openRazorpayFor(orderId, payableTotal);
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : 'An unexpected error occurred';
       console.error('[CheckoutForm] handleSubmit top-level error:', errorMessage);
@@ -1180,7 +1199,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
         itemsSubtotal={totalPrice}
         discountAmount={offerResult.discountAmount}
         deliveryFee={offerResult.finalDeliveryFee}
-        totalAmount={offerResult.finalTotal}
+        totalAmount={payableTotal}
         taxEnabled={taxCfg.taxEnabled}
         gstRate={taxCfg.gstRate}
       />
@@ -1219,7 +1238,7 @@ export default function CheckoutForm({ onOffersApplied }: { onOffersApplied?: (r
           ) : (
             <>
               <CreditCard size={24} />
-              Pay & Order • Rs {offerResult.finalTotal}
+              Pay & Order • Rs {payableTotal}
             </>
           )}
         </motion.button>

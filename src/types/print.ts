@@ -29,6 +29,8 @@ export interface PrintDTO {
   discountAmount: number;
   deliveryFee: number;
   totalAmount: number;
+  taxAmount?: number;
+  taxRate?: number;
   paymentMethod: string;
   paymentStatus: string; // 'paid' | 'pending' | 'failed' | 'requires_refund' | 'refunded'
   restaurant: PrintRestaurant;

@@ -86,6 +86,8 @@ export default function OrderTracker({
   mapPortalNode,
   onCancel,
   onSendHelp,
+  onRequestExpandSheet,
+  onRequestCollapseSheet,
 }: {
   orderId: string;
   initialStatus: string;
@@ -125,6 +127,8 @@ export default function OrderTracker({
     data?: { cancellation_stage?: number | null; cancellation_refund_amount?: number | null };
   }>;
   onSendHelp?: (message: string) => Promise<{ success: boolean; error?: string }>;
+  onRequestExpandSheet?: () => void;
+  onRequestCollapseSheet?: () => void;
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [riderPhone, setRiderPhone] = useState(initialRiderPhone);
@@ -359,6 +363,21 @@ export default function OrderTracker({
 
   const mapLayerContent = (
     <div className="absolute inset-0 pointer-events-none">
+      {canRenderMap && onCancel && CANCELLABLE_STATUSES.includes(status) && !showCancelConfirm && (
+        <button
+          type="button"
+          data-testid="floating-cancel-button"
+          aria-label="Cancel Order"
+          onClick={() => {
+            onRefreshPreview?.();
+            setShowCancelConfirm(true);
+            onRequestExpandSheet?.();
+          }}
+          className="pointer-events-auto absolute top-56 left-4 z-20 min-h-[44px] min-w-[44px] px-4 py-2.5 bg-red-600 text-white border border-red-700/20 rounded-2xl shadow-lg hover:bg-red-700 active:scale-95 transition-all flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wider font-mono"
+        >
+          Cancel Order
+        </button>
+      )}
       {canRenderMap && (
         <div className="absolute inset-0 pointer-events-auto">
           <LiveRiderMap
@@ -789,6 +808,7 @@ export default function OrderTracker({
                           setShowCancelConfirm(false);
                           setCancelInputReason('');
                           setCancelError(null);
+                          onRequestCollapseSheet?.();
                         }}
                         disabled={isCancelling}
                         className="px-6 py-3 bg-white border border-slate-200 text-slate-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all font-mono"

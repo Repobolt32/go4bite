@@ -40,7 +40,7 @@ vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-let registeredCallbacks: Array<(payload: Record<string, unknown>) => void> = [];
+const registeredCallbacks: Array<(payload: Record<string, unknown>) => void> = [];
 
 vi.mock('@/lib/supabase', () => ({
   supabase: {
@@ -282,52 +282,6 @@ describe('OrderTracker', () => {
     expect(container.textContent).not.toContain('9876543210');
     expect(container.textContent).not.toContain(['98765', '43210'].join(' '));
     expect(screen.queryByText(/Need immediate support\? Call Restaurant/i)).not.toBeInTheDocument();
-  });
-
-  it.skip('throttles rapid realtime updates but applies the final update trailing edge [SKIP BUG-021: Realtime throttling removed; polling only]', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(1000);
-    registeredCallbacks = [];
-
-    render(<OrderTracker orderId="123" initialStatus="confirmed" />);
-
-    expect(screen.getByTestId('tracker-step-confirmed').getAttribute('data-step-status')).toBe('current');
-
-    expect(registeredCallbacks.length).toBeGreaterThan(0);
-    const callback = registeredCallbacks[0];
-
-    // Trigger update 1: status -> preparing (leading call immediately executed at time=1000)
-    act(() => {
-      callback({ new: { order_status: 'preparing' } });
-    });
-
-    // Status should be preparing now (immediate execution for first/leading call when reset)
-    expect(screen.getByTestId('tracker-step-preparing').getAttribute('data-step-status')).toBe('current');
-
-    // Trigger update 2: status -> ready (throttled at time=1100)
-    act(() => {
-      vi.setSystemTime(1100);
-      callback({ new: { order_status: 'ready' } });
-    });
-
-    // Trigger update 3: status -> out_for_delivery (throttled and overwrites update 2 at time=1200)
-    act(() => {
-      vi.setSystemTime(1200);
-      callback({ new: { order_status: 'out_for_delivery' } });
-    });
-
-    // Still preparing because updates 2 and 3 are throttled
-    expect(screen.getByTestId('tracker-step-preparing').getAttribute('data-step-status')).toBe('current');
-
-    // Advance time by 500ms to trigger the trailing edge call (time goes to 1700)
-    await act(async () => {
-      await vi.advanceTimersByTime(500);
-    });
-
-    // Now status should be out_for_delivery (the trailing update was executed)
-    expect(screen.getByTestId('tracker-step-out_for_delivery').getAttribute('data-step-status')).toBe('current');
-
-    vi.useRealTimers();
   });
 
   it('F14: keeps polling when the first lookup returns null (rider assigned late)', async () => {

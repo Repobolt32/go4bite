@@ -7,7 +7,7 @@ interface Props {
   itemsSubtotal: number;
   discountAmount: number;
   deliveryFee: number;
-  totalAmount: number;
+  totalAmount?: number | null;
   taxEnabled: boolean;
   gstRate: number;
 }
@@ -29,18 +29,18 @@ export default function BillDetails({
           <Receipt size={18} className="text-primary" />
           Bill Details
         </span>
-        <span className="text-lg font-black">₹{totalAmount.toFixed(2)}</span>
+        <span className="text-lg font-black">₹{m.total.toFixed(2)}</span>
       </summary>
       <div className="px-4 sm:px-6 pb-4 space-y-2 text-sm font-bold text-slate-600">
         <Row label="Sub Total" value={rupee(round2(itemsSubtotal))} />
         {discountAmount > 0 && <Row label="Discount" value={`-${rupee(discountAmount)}`} green />}
-        {taxEnabled && m.taxTotal > 0 && <Row label="GST (Govt. Taxes)" value={rupee(m.taxTotal)} />}
+        {taxEnabled && m.taxTotal > 0 && <Row label={`GST (${gstRate}%)`} value={rupee(m.taxTotal)} />}
         {deliveryFee > 0 && <Row label="Delivery Fee" value={rupee(deliveryFee)} />}
         {m.roundOff !== 0 && <Row label="Round off" value={`${m.roundOff > 0 ? '+' : '-'}${rupee(m.roundOff)}`} />}
-        {taxEnabled && <p className="text-[11px] font-medium text-slate-400">Prices include GST</p>}
+        {taxEnabled && <p className="text-[11px] font-medium text-slate-400">GST is added at checkout</p>}
         <div className="border-t-2 border-slate-100 pt-3 flex justify-between text-lg font-black text-gray-900">
           <span>GRAND TOTAL</span>
-          <span>₹{totalAmount.toFixed(2)}</span>
+          <span>₹{m.total.toFixed(2)}</span>
         </div>
       </div>
     </details>

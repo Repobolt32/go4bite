@@ -1,7 +1,7 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { SignJWT } from 'jose';
 import { ensureE2EMenu } from './e2eMenuSeed';
+import { mintAdminToken } from './authTokens';
 
 /**
  * Failure-path E2E sweep (mock-only, no fixes) â€” failure-path-test-plan.md.
@@ -13,23 +13,12 @@ import { ensureE2EMenu } from './e2eMenuSeed';
  * (1.4 lives in failure-path-sweep-14.spec.ts: it needs a keyless server.)
  */
 
-const JWT_SECRET = process.env.JWT_SECRET || 'placeholder-jwt-secret-key-at-least-32-chars-long';
-
 // This file mutates GLOBAL state (app_settings.delivery_enabled in 1.5/1.6,
 // a menu price in 4.4). fullyParallel would run those toggles in one worker
 // while sibling tests locate/verify/checkout in another — observed in the
 // 2026-10-03 full run: 2.5a/2.5b/7.1/7.2 all died on "delivery is off" while
 // 1.6 held the toggle (T-027 remnant 3). Keep the sweep sequential.
 test.describe.configure({ mode: 'serial' });
-
-async function signAdminJWT(): Promise<string> {
-  const encoder = new globalThis.TextEncoder();
-  const secret = encoder.encode(JWT_SECRET);
-  return new SignJWT({ role: 'admin' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
-    .sign(secret);
-}
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -139,7 +128,7 @@ async function cartCount(page: Page): Promise<number> {
 }
 
 async function loginAdmin(context: BrowserContext) {
-  const token = await signAdminJWT();
+  const token = await mintAdminToken();
   await context.addCookies([
     { name: 'admin_session', value: token, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
   ]);

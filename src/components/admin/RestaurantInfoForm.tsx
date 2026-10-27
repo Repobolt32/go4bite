@@ -277,16 +277,21 @@ export default function RestaurantInfoForm() {
             />
           </label>
 
-          <label className="flex items-center gap-2 text-sm font-bold text-gray-700">
-            <input
-              type="checkbox"
-              checked={taxEnabled}
-              onChange={(e) => setTaxEnabled(e.target.checked)}
-              aria-label="Show GST on bills"
-              className="h-4 w-4 rounded border-gray-300"
-            />
-            Show GST on bills
-          </label>
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-sm font-bold text-gray-700">
+              <input
+                type="checkbox"
+                checked={taxEnabled}
+                onChange={(e) => setTaxEnabled(e.target.checked)}
+                aria-label="Add GST at checkout"
+                className="h-4 w-4 rounded border-gray-300"
+              />
+              Add GST at checkout
+            </label>
+            <p className="text-xs text-slate-500">
+              GST is charged on top of menu prices at checkout. Changes to rate or status affect new orders only.
+            </p>
+          </div>
 
           <label className="block text-xs font-bold uppercase text-slate-500">
             GST rate % <span className="normal-case font-medium">(used for the printed tax split)</span>

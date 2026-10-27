@@ -26,7 +26,7 @@ import {
 } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import { applyOffers } from '@/lib/offers';
-import { toPaise, fromPaise } from '@/lib/billMath';
+import { toPaise, fromPaise, computeBillMath } from '@/lib/billMath';
 import { getLicenseState } from '@/lib/license';
 import { computeOrderCancellation, resolveCancelStage } from '@/lib/cancellation';
 import {
@@ -139,20 +139,53 @@ type ComputedOrderPricing =
       appliedOffers: ReturnType<typeof applyOffers>['appliedOffers'];
       priceMap: Map<string, number>;
       nameMap: Map<string, string>;
+      taxAmount: number;
+      taxRate: number;
+      taxEnabled: boolean;
     };
 
-async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPricing> {
+async function computeOrderPricing(
+  input: OrderInput,
+  restaurantId?: string | null
+): Promise<ComputedOrderPricing> {
+  let resolvedRestaurantId = restaurantId;
+  if (resolvedRestaurantId === undefined) {
+    try {
+      resolvedRestaurantId = await getDeploymentTenantId();
+    } catch {
+      resolvedRestaurantId = null;
+    }
+  }
+
   // Fetch actual menu item prices from DB to prevent client-side price tampering
   const menuItemIds = input.items.map(item => item.id);
 
-  // One round trip instead of four: these reads are independent (validation
+  const profilePromise = resolvedRestaurantId
+    ? supabaseAdmin
+        .from('restaurant_profile')
+        .select('tax_enabled, gst_rate')
+        .eq('restaurant_id', resolvedRestaurantId)
+        .maybeSingle()
+    : Promise.resolve({ data: null, error: null });
+
+  // One round trip instead of five: these reads are independent (validation
   // order below is unchanged) so they are fetched concurrently.
-  const [menuRes, offersRes, settingsRes, appSettingsRes] = await Promise.all([
+  const [menuRes, offersRes, settingsRes, appSettingsRes, profileRes] = await Promise.all([
     supabaseAdmin.from('menu_items').select('id, price, name').eq('is_available', true).in('id', menuItemIds),
     supabaseAdmin.from('offers').select('*').eq('active', true),
     supabaseAdmin.from('restaurant_settings').select('min_order_amount, open_time, close_time').eq('id', 1).single(),
     supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius').eq('id', 'global').single(),
+    profilePromise,
   ]);
+
+  const { data: profile, error: profileError } = profileRes;
+  if (profileError) {
+    logger.error('[computeOrderPricing] restaurant_profile read error:', profileError);
+    return { ok: false, error: 'Failed to read tax configuration' };
+  }
+
+  const taxEnabled = profile?.tax_enabled === true;
+  const gstRate = taxEnabled ? (Number(profile?.gst_rate) > 0 ? Number(profile?.gst_rate) : 5) : 0;
 
   const { data: menuItems, error: menuError } = menuRes;
 
@@ -285,9 +318,16 @@ async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPric
   const offerResult = applyOffers(serverTotal, deliveryFee, validOffers);
   const discountAmount = offerResult.discountAmount;
   deliveryFee = offerResult.finalDeliveryFee;
-  // VC-3.5: normalise the payable total to integer paise once, so the stored
-  // amount (rupees) and every downstream paise derivation share one rounding.
-  const finalTotal = fromPaise(toPaise(offerResult.finalTotal));
+
+  const bill = computeBillMath({
+    itemsSubtotal: serverTotal,
+    discountAmount,
+    deliveryFee,
+    taxEnabled,
+    gstRate,
+  });
+
+  const finalTotal = fromPaise(toPaise(bill.total));
 
   return {
     ok: true,
@@ -300,11 +340,24 @@ async function computeOrderPricing(input: OrderInput): Promise<ComputedOrderPric
     appliedOffers: offerResult.appliedOffers,
     priceMap,
     nameMap,
+    taxAmount: bill.taxTotal,
+    taxRate: taxEnabled ? gstRate : 0,
+    taxEnabled,
   };
 }
 
 export type QuoteResult =
-  | { success: true; data: { total_amount: number; delivery_fee: number; distance_km: number; discount_amount: number } }
+  | {
+      success: true;
+      data: {
+        total_amount: number;
+        delivery_fee: number;
+        distance_km: number;
+        discount_amount: number;
+        tax_amount?: number;
+        tax_rate?: number;
+      };
+    }
   | { success: false; error: string };
 
 /**
@@ -340,8 +393,15 @@ export async function quoteOrder(input: OrderInput): Promise<QuoteResult> {
     return { success: false, error: 'Too many price checks from this network. Please try again in 1 minute.' };
   }
 
+  let restaurantId: string | null = null;
   try {
-    const pricing = await computeOrderPricing(input);
+    restaurantId = await getDeploymentTenantId();
+  } catch {
+    restaurantId = null;
+  }
+
+  try {
+    const pricing = await computeOrderPricing(input, restaurantId);
     if (!pricing.ok) return { success: false, error: pricing.error };
     return {
       success: true,
@@ -350,6 +410,8 @@ export async function quoteOrder(input: OrderInput): Promise<QuoteResult> {
         delivery_fee: pricing.deliveryFee,
         distance_km: pricing.distanceKm,
         discount_amount: pricing.discountAmount,
+        tax_amount: pricing.taxAmount,
+        tax_rate: pricing.taxRate,
       },
     };
   } catch (err) {
@@ -478,6 +540,8 @@ export async function createOrder(input: OrderInput) {
       delivery_address: sanitizedAddress,
       items: normalizedItems,
       total_amount: pricing.serverTotal,
+      tax_amount: pricing.taxAmount,
+      tax_rate: pricing.taxRate,
       payment_method: input.payment_method || 'online',
       payment_status: 'pending',
       order_status: input.payment_method === 'cod' ? 'confirmed' : 'created',
@@ -1003,7 +1067,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
 
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status, customer_phone, payment_status, payment_method, created_at, rider_id, total_amount, items, delivery_fee, discount_amount, restaurant_id, distance_km, batch_id, razorpay_payment_id, delivered_at')
+      .select('id, order_status, customer_phone, payment_status, payment_method, created_at, rider_id, total_amount, items, delivery_fee, discount_amount, restaurant_id, distance_km, batch_id, razorpay_payment_id, delivered_at, tax_amount, tax_rate')
       .eq('id', orderId)
       .single();
 
@@ -1060,16 +1124,28 @@ export async function cancelOrder(orderId: string, reason?: string) {
       createdAt: order.created_at ?? null,
     });
 
+    const storedTaxAmount = Number(order.tax_amount ?? 0);
+    const storedTaxRate = Number(order.tax_rate ?? 0);
+
+    let taxMode: 'exclusive' | 'inclusive' = 'exclusive';
     let taxEnabled = false;
     let gstRate = 0;
-    if (stage >= 2) {
-      const { data: profile } = await supabaseAdmin
-        .from('restaurant_profile')
-        .select('tax_enabled, gst_rate')
-        .eq('restaurant_id', order.restaurant_id ?? '')
-        .maybeSingle();
-      taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
-      gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
+
+    if (storedTaxAmount > 0) {
+      taxMode = 'exclusive';
+      taxEnabled = true;
+      gstRate = storedTaxRate > 0 ? storedTaxRate : 5;
+    } else {
+      taxMode = 'inclusive';
+      if (stage >= 2) {
+        const { data: profile } = await supabaseAdmin
+          .from('restaurant_profile')
+          .select('tax_enabled, gst_rate')
+          .eq('restaurant_id', order.restaurant_id ?? '')
+          .maybeSingle();
+        taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
+        gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
+      }
     }
 
     const cancellation = computeOrderCancellation({
@@ -1083,6 +1159,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
       taxEnabled,
       gstRate,
       stage,
+      taxMode,
     });
     const refundAmount = cancellation.refundAmount;
 

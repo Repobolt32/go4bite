@@ -117,4 +117,49 @@ describe('getCancelPreview', () => {
     const res = await getCancelPreview(ORDER_ID);
     expect(res.success).toBe(false);
   });
+
+  it('uses stored tax in exclusive mode and refunds food+GST for stage 2 without querying profile', async () => {
+    stubDb({
+      items: [{ name: 'Thali', quantity: 1, price: 200 }],
+      total_amount: 250,
+      delivery_fee: 40,
+      tax_amount: 10,
+      tax_rate: 5,
+    });
+    const res = await getCancelPreview(ORDER_ID);
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data).toEqual({
+      stage: 2,
+      refundAmount: 210,
+      keptDeliveryFee: 40,
+      foodGst: 10,
+      totalAmount: 250,
+    });
+    const profileCalls = mocks.from.mock.calls.filter((t: string) => t === 'restaurant_profile');
+    expect(profileCalls.length).toBe(0);
+  });
+
+  it('uses stored tax in exclusive mode and refunds food excl GST for stage 3 without querying profile', async () => {
+    stubDb({
+      items: [{ name: 'Thali', quantity: 1, price: 200 }],
+      total_amount: 250,
+      delivery_fee: 40,
+      tax_amount: 10,
+      tax_rate: 5,
+      order_status: 'out_for_delivery',
+    });
+    const res = await getCancelPreview(ORDER_ID);
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data).toEqual({
+      stage: 3,
+      refundAmount: 200,
+      keptDeliveryFee: 40,
+      foodGst: 10,
+      totalAmount: 250,
+    });
+    const profileCalls = mocks.from.mock.calls.filter((t: string) => t === 'restaurant_profile');
+    expect(profileCalls.length).toBe(0);
+  });
 });

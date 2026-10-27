@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Browser } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
-import { signAdminSession } from '../../lib/auth';
+import { mintAdminToken } from './authTokens';
 
 // E2E business-logic verification for the owner-side post-hoc batch merge
 // (BATCH-NIGHTLY-PROMPT.md B1-B5). Real browser + real DB + real Maps route
@@ -87,10 +87,6 @@ function seedOrderDef(
     friendly_id: `${TAG}-${key}`,
     items: [{ name: 'E2E Thali', quantity: 1, price: 250 }],
   };
-}
-
-async function signAdminJWT(): Promise<string> {
-  return signAdminSession();
 }
 
 async function makeRider(key: string, phoneSuffix: string): Promise<SeedRider> {
@@ -203,7 +199,7 @@ test.afterAll(async () => {
 });
 
 async function ownerPage(page: Page, q: string): Promise<void> {
-  const adminToken = await signAdminJWT();
+  const adminToken = await mintAdminToken();
   await page.context().addCookies([
     {
       name: 'admin_session',

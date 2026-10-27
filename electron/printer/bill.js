@@ -17,8 +17,16 @@ function paymentLine(dto) {
 function buildBill(printer, dto) {
   const r = dto.restaurant || {};
   const items = Array.isArray(dto.items) ? dto.items : [];
-  const taxed = !!r.taxEnabled;
-  const rate = Number(r.gstRate) > 0 ? Number(r.gstRate) : 5;
+  const taxed =
+    dto.taxAmount !== undefined && dto.taxAmount !== null
+      ? Number(dto.taxAmount) > 0
+      : !!r.taxEnabled;
+  const rate =
+    dto.taxRate !== undefined && dto.taxRate !== null && Number(dto.taxRate) > 0
+      ? Number(dto.taxRate)
+      : Number(r.gstRate) > 0
+        ? Number(r.gstRate)
+        : 5;
   const math = computeBillMath({
     itemsSubtotal: dto.itemsSubtotal,
     discountAmount: dto.discountAmount,

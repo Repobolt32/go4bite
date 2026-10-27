@@ -46,7 +46,9 @@ const dto = {
   itemsSubtotal: 479,
   discountAmount: 0,
   deliveryFee: 20,
-  totalAmount: 499,
+  totalAmount: 522.95,
+  taxAmount: 23.95,
+  taxRate: 5,
   paymentMethod: 'online',
   paymentStatus: 'paid',
   restaurant: {
@@ -57,20 +59,22 @@ const dto = {
   },
 };
 
-describe('computeBillMath (inclusive GST)', () => {
-  it('splits 479 taxable into base 456.19 + tax 22.81 (cgst 11.41 / sgst 11.40)', () => {
-    const m = computeBillMath({ itemsSubtotal: 479, discountAmount: 0, deliveryFee: 20, totalAmount: 499, taxEnabled: true });
-    expect(m.taxTotal).toBe(22.81);
-    expect(m.cgst).toBe(11.41);
-    expect(m.sgst).toBe(11.4);
-    expect(m.base).toBe(456.19);
+describe('computeBillMath (exclusive GST)', () => {
+  it('adds 5% tax to 479 taxable -> tax 23.95 (cgst 11.98 / sgst 11.97), total 522.95', () => {
+    const m = computeBillMath({ itemsSubtotal: 479, discountAmount: 0, deliveryFee: 20, totalAmount: 522.95, taxEnabled: true });
+    expect(m.taxTotal).toBe(23.95);
+    expect(m.cgst).toBe(11.98);
+    expect(m.sgst).toBe(11.97);
+    expect(m.base).toBe(479);
+    expect(m.total).toBe(522.95);
     expect(m.roundOff).toBe(0);
   });
 
-  it('applies discount before tax', () => {
-    const m = computeBillMath({ itemsSubtotal: 399, discountAmount: 49, deliveryFee: 20, totalAmount: 370, taxEnabled: true });
+  it('applies discount before tax (350 after discount: tax 17.50)', () => {
+    const m = computeBillMath({ itemsSubtotal: 399, discountAmount: 49, deliveryFee: 20, totalAmount: 387.5, taxEnabled: true });
     expect(m.taxable).toBe(350);
-    expect(m.taxTotal).toBe(16.67);
+    expect(m.taxTotal).toBe(17.5);
+    expect(m.total).toBe(387.5);
     expect(m.roundOff).toBe(0);
   });
 
@@ -78,15 +82,17 @@ describe('computeBillMath (inclusive GST)', () => {
     const m = computeBillMath({ itemsSubtotal: 479, discountAmount: 0, deliveryFee: 20, totalAmount: 499, taxEnabled: false });
     expect(m.taxTotal).toBe(0);
     expect(m.base).toBe(479);
+    expect(m.total).toBe(499);
     expect(m.roundOff).toBe(0);
   });
 
-  it('splits inclusive tax at a custom rate (12% -> 112 = 100 + 6 + 6)', () => {
-    const m = computeBillMath({ itemsSubtotal: 112, discountAmount: 0, deliveryFee: 0, totalAmount: 112, taxEnabled: true, gstRate: 12 });
-    expect(m.taxTotal).toBe(12);
-    expect(m.cgst).toBe(6);
-    expect(m.sgst).toBe(6);
-    expect(m.base).toBe(100);
+  it('calculates exclusive tax at a custom rate (12% -> 112 = 13.44 tax)', () => {
+    const m = computeBillMath({ itemsSubtotal: 112, discountAmount: 0, deliveryFee: 0, totalAmount: 125.44, taxEnabled: true, gstRate: 12 });
+    expect(m.taxTotal).toBe(13.44);
+    expect(m.cgst).toBe(6.72);
+    expect(m.sgst).toBe(6.72);
+    expect(m.base).toBe(112);
+    expect(m.total).toBe(125.44);
   });
 });
 
@@ -114,9 +120,9 @@ describe('buildBill', () => {
     expect(p.calls.some((c) => c.includes('1 x Chicken Chilli Dry'))).toBe(true);
     expect(p.calls.some((c) => c.includes('2 x Butter Naan'))).toBe(true);
     expect(p.calls.some((c) => c.includes('Taxable Value') && c.includes('479.00'))).toBe(true);
-    expect(p.calls.some((c) => c.includes('CGST 2.5%') && c.includes('11.41'))).toBe(true);
-    expect(p.calls.some((c) => c.includes('SGST 2.5%') && c.includes('11.40'))).toBe(true);
-    expect(p.calls.some((c) => c.includes('GRAND TOTAL') && c.includes('Rs. 499.00'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('CGST 2.5%') && c.includes('11.98'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('SGST 2.5%') && c.includes('11.97'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('GRAND TOTAL') && c.includes('Rs. 522.95'))).toBe(true);
     expect(p.calls).toContain('println:Paid Online');
     expect(p.calls.some((c) => c.includes('Thanks & Visit Again'))).toBe(true);
     expect(p.calls).toContain('cut');
@@ -141,10 +147,31 @@ describe('buildBill', () => {
 
   it('prints a plain RECEIPT with no tax rows when taxEnabled is false', () => {
     const p = makePrinterStub();
-    buildBill(p, { ...dto, restaurant: { ...dto.restaurant, taxEnabled: false } });
+    buildBill(p, { ...dto, taxAmount: undefined, restaurant: { ...dto.restaurant, taxEnabled: false } });
     expect(p.calls).toContain('println:RECEIPT');
     expect(p.calls.some((c) => c.includes('CGST'))).toBe(false);
     expect(p.calls.some((c) => c.includes('Taxable Value'))).toBe(false);
+  });
+
+  it('prints a plain RECEIPT with no tax rows for legacy orders with taxAmount = 0 even if profile taxEnabled is true (GST-19)', () => {
+    const p = makePrinterStub();
+    buildBill(p, { ...dto, taxAmount: 0, taxRate: 0, totalAmount: 499 });
+    expect(p.calls).toContain('println:RECEIPT');
+    expect(p.calls.some((c) => c.includes('CGST'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('Taxable Value'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('GRAND TOTAL') && c.includes('Rs. 499.00'))).toBe(true);
+  });
+
+  it('uses stored taxRate instead of profile rate if admin changed rate later (GST-25)', () => {
+    const p = makePrinterStub();
+    buildBill(p, {
+      ...dto,
+      taxAmount: 23.95,
+      taxRate: 5,
+      restaurant: { ...dto.restaurant, gstRate: 18 },
+    });
+    expect(p.calls.some((c) => c.includes('CGST 2.5%') && c.includes('11.98'))).toBe(true);
+    expect(p.calls.some((c) => c.includes('SGST 2.5%') && c.includes('11.97'))).toBe(true);
   });
 
   it('uses the profile footer and omits GSTIN/FSSAI lines when empty', () => {

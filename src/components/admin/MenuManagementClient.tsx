@@ -37,13 +37,19 @@ import { canOptimizeImageSrc } from '@/lib/imageOptimization';
 import MenuItemFormModal, { MenuFormState } from './MenuItemFormModal';
 import PriceEditCell from './PriceEditCell';
 import CategoryFormModal from './CategoryFormModal';
+import DishRatingsPanel from './DishRatingsPanel';
+import type { DishRatingBreakdownRow } from '@/types/ratings';
 
 export default function MenuManagementClient({
   initialItems,
-  categories
+  categories,
+  ratingBreakdown = [],
+  ratingThreshold = 3,
 }: {
   initialItems: MenuItem[];
   categories: CategoryData[];
+  ratingBreakdown?: DishRatingBreakdownRow[];
+  ratingThreshold?: number;
 }) {
   const { push } = useToast();
   const [items, setItems] = useState<MenuItem[]>(initialItems);
@@ -394,6 +400,11 @@ export default function MenuManagementClient({
           </div>
         </div>
       </div>
+
+      {/* Ratings Section */}
+      <section id="ratings" className="space-y-4">
+        <DishRatingsPanel rows={ratingBreakdown} threshold={ratingThreshold} />
+      </section>
 
       {displayCategories.map((cat) => (
         <section key={cat.id} className="space-y-6">

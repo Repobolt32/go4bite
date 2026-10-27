@@ -198,4 +198,32 @@ describe('updateOrderStatus stage-aware refund', () => {
     expect(orderReturnInsert).toHaveBeenCalled();
     expect(returnOtpMocks.mockEnsureReturnOtp).toHaveBeenCalledWith(VALID_ORDER);
   });
+
+  it('uses stored tax in exclusive mode and refunds food excl GST (200) for stage-3 without profile query', async () => {
+    mocks.mockFrom
+      .mockReturnValueOnce(
+        orderRead({
+          order_status: 'out_for_delivery',
+          payment_status: 'paid',
+          payment_method: 'online',
+          batch_id: null,
+          rider_id: null,
+          total_amount: 250,
+          items: [{ price: 200, quantity: 1 }],
+          delivery_fee: 40,
+          discount_amount: 0,
+          restaurant_id: 't1',
+          distance_km: 3,
+          tax_amount: 10,
+          tax_rate: 5,
+        }),
+      )
+      .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }))
+      .mockReturnValueOnce(flagUpdate());
+
+    const result = await updateOrderStatus(VALID_ORDER, 'cancelled', 'customer walk-off');
+
+    expect(result.success).toBe(true);
+    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 200);
+  });
 });

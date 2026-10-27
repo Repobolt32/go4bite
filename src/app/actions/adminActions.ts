@@ -111,7 +111,7 @@ export async function updateOrderStatus(
 
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('order_status, payment_status, payment_method, batch_id, rider_id, created_at, total_amount, items, delivery_fee, discount_amount, restaurant_id, distance_km')
+    .select('order_status, payment_status, payment_method, batch_id, rider_id, created_at, total_amount, items, delivery_fee, discount_amount, restaurant_id, distance_km, tax_amount, tax_rate')
     .eq('id', orderId)
     .single();
 
@@ -156,11 +156,27 @@ export async function updateOrderStatus(
     // HUNT-001: a cancelled order must never retain a delivery timestamp.
     updateData.delivered_at = null;
 
-    const { data: profile } = await supabaseAdmin
-      .from('restaurant_profile')
-      .select('tax_enabled, gst_rate')
-      .eq('restaurant_id', (order as { restaurant_id?: string | null }).restaurant_id ?? '')
-      .maybeSingle();
+    const storedTaxAmount = Number((order as { tax_amount?: number | null }).tax_amount ?? 0);
+    const storedTaxRate = Number((order as { tax_rate?: number | null }).tax_rate ?? 0);
+
+    let taxMode: 'exclusive' | 'inclusive' = 'exclusive';
+    let taxEnabled = false;
+    let gstRate = 0;
+
+    if (storedTaxAmount > 0) {
+      taxMode = 'exclusive';
+      taxEnabled = true;
+      gstRate = storedTaxRate > 0 ? storedTaxRate : 5;
+    } else {
+      taxMode = 'inclusive';
+      const { data: profile } = await supabaseAdmin
+        .from('restaurant_profile')
+        .select('tax_enabled, gst_rate')
+        .eq('restaurant_id', (order as { restaurant_id?: string | null }).restaurant_id ?? '')
+        .maybeSingle();
+      taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
+      gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
+    }
 
     const cancellation = computeOrderCancellation({
       orderStatus: currentStatus,
@@ -170,8 +186,9 @@ export async function updateOrderStatus(
       discountAmount: Number((order as { discount_amount?: number | null }).discount_amount ?? 0),
       deliveryFee: Number((order as { delivery_fee?: number | null }).delivery_fee ?? 0),
       totalAmount: Number((order as { total_amount?: number | null }).total_amount ?? 0),
-      taxEnabled: Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled),
-      gstRate: Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0),
+      taxEnabled,
+      gstRate,
+      taxMode,
     });
     cancelStage = cancellation.stage;
     refundAmount = cancellation.refundAmount;

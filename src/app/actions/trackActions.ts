@@ -84,16 +84,28 @@ async function buildCancelPreview(
     Number.isFinite(nowMs) ? nowMs : Date.now()
   );
 
+  const storedTaxAmount = Number(order.tax_amount ?? 0);
+  const storedTaxRate = Number(order.tax_rate ?? 0);
+
+  let taxMode: 'exclusive' | 'inclusive' = 'exclusive';
   let taxEnabled = false;
   let gstRate = 0;
-  if (stage >= 2 && order.restaurant_id) {
-    const { data: profile } = await supabaseAdmin
-      .from('restaurant_profile')
-      .select('tax_enabled, gst_rate')
-      .eq('restaurant_id', order.restaurant_id)
-      .maybeSingle();
-    taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
-    gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
+
+  if (storedTaxAmount > 0) {
+    taxMode = 'exclusive';
+    taxEnabled = true;
+    gstRate = storedTaxRate > 0 ? storedTaxRate : 5;
+  } else {
+    taxMode = 'inclusive';
+    if (stage >= 2 && order.restaurant_id) {
+      const { data: profile } = await supabaseAdmin
+        .from('restaurant_profile')
+        .select('tax_enabled, gst_rate')
+        .eq('restaurant_id', order.restaurant_id)
+        .maybeSingle();
+      taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
+      gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
+    }
   }
 
   const itemsSubtotal = (order.items ?? []).reduce(
@@ -109,6 +121,7 @@ async function buildCancelPreview(
     totalAmount: Number(order.total_amount ?? 0),
     taxEnabled,
     gstRate,
+    taxMode,
   });
 
   return {
@@ -139,7 +152,7 @@ export async function getCancelPreview(orderId: string): Promise<CancelPreviewRe
   try {
     const { data: orderRow, error } = await supabaseAdmin
       .from('orders')
-      .select('id, items, total_amount, payment_method, payment_status, order_status, rider_id, created_at, delivery_fee, discount_amount, restaurant_id')
+      .select('id, items, total_amount, payment_method, payment_status, order_status, rider_id, created_at, delivery_fee, discount_amount, restaurant_id, tax_amount, tax_rate')
       .eq('id', orderId)
       .single();
     if (error || !orderRow) return { success: false, error: 'Order not found' };
@@ -230,7 +243,7 @@ export async function getOrderById(id: string): Promise<OrderLookupResult> {
 
   const { data, error } = await supabaseAdmin
     .from('orders')
-    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at, route_polyline')
+    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at, route_polyline, tax_amount, tax_rate')
     .eq('id', id)
     .single();
 
@@ -350,7 +363,7 @@ export async function getOrderTrackingData(
 
   const { data: orderRow, error: orderErr } = await supabaseAdmin
     .from('orders')
-    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, cancellation_stage, cancellation_refund_amount, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at, route_polyline, restaurant_id')
+    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, cancellation_stage, cancellation_refund_amount, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at, route_polyline, restaurant_id, tax_amount, tax_rate')
     .eq('id', orderId)
     .single();
 
