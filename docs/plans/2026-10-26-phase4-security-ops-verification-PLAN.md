@@ -1,4 +1,4 @@
-﻿# Phase 4 â€” Security / Ops Verification Runbook (VC-1.1â€¦VC-OPEN-2, P6/P8/P21)
+# Phase 4 â€” Security / Ops Verification Runbook (VC-1.1â€¦VC-OPEN-2, P6/P8/P21)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
