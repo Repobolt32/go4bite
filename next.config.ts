@@ -64,6 +64,7 @@ const nextConfig: NextConfig = {
       'ref/**',
       '*.log',
       '*.txt',
+      '.env*',
     ],
   },
   experimental: {
