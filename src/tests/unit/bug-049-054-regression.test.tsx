@@ -103,11 +103,9 @@ describe('BUG-049 OrderTracker poll interval leak', () => {
     const intervalsCreated = setIntervalSpy.mock.calls.length;
     const clears = clearIntervalSpy.mock.calls.length;
 
-    // After fix, no interval should leak. Either no interval created after cancel, or it was cleared.
-    // Before fix, interval is created and not cleared -> setInterval called, clear not called for it.
-    if (intervalsCreated > 0) {
-      expect(clears).toBeGreaterThanOrEqual(intervalsCreated);
-    }
+    // The pending fetch resolves after unmount. Every interval created during
+    // the mounted lifetime must be cleared; a leaked poll interval is BUG-049.
+    expect(clears).toBe(intervalsCreated);
 
     // Also ensure polling does not continue after unmount
     mockGetRiderLocation.mockClear();

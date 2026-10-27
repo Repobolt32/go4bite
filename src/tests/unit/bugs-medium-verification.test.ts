@@ -113,20 +113,4 @@ describe('BUG-18: Menu Images Use External Unsplash URLs', () => {
     expect(fs.existsSync(placeholderPath)).toBe(true);
   });
 
-  it('no local food images exist yet — DB still has external URLs', () => {
-    const imagesDir = path.resolve(process.cwd(), 'public/images');
-    const images = fs.readdirSync(imagesDir);
-    // Only food-placeholder.svg is the system image; no individual food images
-    const foodImages = images.filter(f => f !== 'food-placeholder.svg');
-    expect(foodImages).toHaveLength(0);
-  });
-
-  it('MenuItemCard test covers external image URLs (allowlist-aware)', () => {
-    const testPath = path.resolve(process.cwd(), 'src/components/MenuItemCard.test.tsx');
-    const content = fs.readFileSync(testPath, 'utf-8');
-    expect(content).toMatch(/unsplash/i);
-    expect(content).not.toContain('uses default placeholder for external URLs');
-    expect(content).toContain('displays allowlisted external URLs via Next.js optimizer (unoptimized=false)');
-    expect(content).toContain('non-allowlisted external host renders unoptimized (direct src)');
-  });
 });

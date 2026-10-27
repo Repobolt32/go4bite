@@ -18,9 +18,13 @@ Restaurant ordering template (clone-per-restaurant): customer menu/checkout, adm
 |---------|---------|
 | `npm run dev` | Start dev server |
 | `npm run build` | Production build |
-| `npm run test` | Unit tests (Vitest) |
-| `npx playwright test` | E2E tests |
 | `npm run lint` | ESLint + type checking |
+| `npm run test` | Unit tests (Vitest, ~2,650 tests / ~5.5 min) |
+| `npm run test:integration` | DB integration tests (needs test Supabase; nightly) |
+| `npm run test:e2e:smoke` | Critical E2E smoke (6 specs / 15 tests, ~5 min) |
+| `npx playwright test` | Full E2E (87 tests / 29 files; nightly/pre-deploy) |
+| `npm run verify:static` | Template/safety static gates |
+| `npm run verify:predeploy` | Lint + unit + build + full E2E |
 
 ## Intelligent Routing (MANDATORY)
 
@@ -43,7 +47,7 @@ Restaurant ordering template (clone-per-restaurant): customer menu/checkout, adm
 1. **Classify silently** — detect domain from keywords
 2. **Load skills** — use `skill` tool to load matching skills
 3. **Apply principles** — follow the loaded skill's rules
-4. **Verify** — run `npm run build && npm run test` before claiming done
+4. **Verify** — run the matching tier below before claiming done
 
 ### Socratic Gate (Complex Work)
 
@@ -96,18 +100,50 @@ that proves the change.**
 | Tier | When | Run This | Cost |
 |------|------|----------|------|
 | 1 — Targeted | Any code change | `npm run lint` + `npx vitest run <touched test files>` | seconds |
-| 2 — Component | Logic/behavior change | Tier 1 + `npm run build` | ~2-3 min |
-| 3 — Milestone | Pre-commit of a batch, after merging fixes, session end | `npm run lint && npm run test && npm run build` | ~3-5 min |
-| 4 — Pre-deploy | Before release / pushing main | `npm run verify:predeploy` (lint + full unit + build + full E2E) or `python .opencode/scripts/checklist.py` | ~15 min |
+| 2 — Component | Logic/behavior change | Tier 1 + `npm run build` | ~3 min |
+| 3 — Milestone | Pre-commit of a batch, after merging fixes, session end | `npm run lint && npm run verify:static && npm run test && npm run build` | ~7 min |
+| 4 — Pre-deploy | Before release / pushing main | `npm run verify:static && npm run verify:predeploy` (+ `npm run test:integration` when a test DB is configured) or `python .opencode/scripts/checklist.py` | ~30 min |
 
-E2E tier: use `npm run test:e2e:smoke` (6 critical specs / 15 tests — cart,
-COD happy+cancel, blocked-order, owner-rider, razorpay CSP) for routine checks;
-full `npx playwright test` (62 tests) only at tier 4. Debugging a flake? Re-run
-the single spec with `--workers=1`.
+E2E tier: `npm run test:e2e:smoke` runs 6 critical specs / 15 tests (~5 min) —
+cart, COD happy+cancel, blocked-order, owner-rider, Razorpay CSP — and is the
+PR gate. Full `npx playwright test` is 87 tests / 29 files and runs nightly or
+pre-deploy; it keeps the `e2e-serial-global` dependency because those specs
+mutate shared DB state. Debugging a flake? Re-run the single spec with
+`--workers=1`.
 
 **Rule: "Done" means the tier above passed — no regressions. Not "I think it
 works." Skipping tiers silently is the only sin; the full suite is not required
 for a 5-line change.
+
+## CI Gates
+
+`.github/workflows/ci.yml` is the enforcement layer:
+
+- `quality` on every PR/push — `npm ci`, lint, `verify:static`, unit, build
+  (placeholder env). Make this a required check in branch protection.
+- `smoke` on PR when `vars.E2E_ENABLED=true` — dedicated test Supabase only,
+  never production.
+- `integration` nightly when `vars.INTEGRATION_ENABLED=true` — fails if the
+  suite silently skipped because the DB was not configured.
+
+A green local run is not a gate unless CI enforces it. Do not merge with a red
+`quality` or `smoke` job.
+
+## Test Integrity
+
+- Test behavior, not source text. Do not add tests that `readFileSync` a
+  component or migration and regex it; durable invariants belong in
+  `scripts/check-static-gates.mjs` or ESLint.
+- No test-of-test assertions and no meta-tests that break on normal product
+  changes.
+- No bare `test.skip` in unit tests. DB-gated skips must be explicit and must
+  fail CI when the DB is expected; irreversible integration rows stay documented.
+- Mock-only assertions (`toHaveBeenCalled`) are not sufficient for money, auth,
+  refund, or order-state paths; assert outputs and DB payloads.
+- Tests must be deterministic: fake timers, no arbitrary `waitForTimeout` in
+  E2E; use web-first assertions/`expect.poll`.
+- Keep the pyramid: many fast unit tests, fewer integration, few E2E. Add E2E
+  only for critical user flows with no lower-level coverage.
 
 ## Anti-Patterns (Do NOT Do)
 
@@ -117,6 +153,9 @@ for a 5-line change.
 - Don't claim "done" without verification
 - Don't batch multiple unrelated changes
 - Don't skip skill loading for complex tasks
+- Don't add source-string/meta tests or assert on another test file
+- Don't leave skipped tests without a documented, tracked reason
+- Don't make E2E the only coverage for business logic
 
 ## Workflow
 
