@@ -63,7 +63,7 @@ Expected: no match inside `.next/` for secret *values*; key *names* may appear o
 
 (Adjust to the actual `security_scan.py` CLI contract â€” read it first; if it lacks `--fail-on-match`, add the flag or use `&& ! grep -q MATCH` semantics.)
 - [x] **Step 2: Verify locally** that the same two commands exit 0 on a clean tree and exit 1 when a dummy `sk_test_` string is planted in a scratch file.
-- [ ] **Evidence:** link the first green CI run + the local negative test.
+- [x] **Evidence:** [Security Scan run 40465714600](https://github.com/Repobolt32/go4bite/actions/runs/40465714600) green on `fd1b196` (repo scan, build, build-output scan, env-audit all pass); local canary on clean export: exit 0 -> plant `sk_test_canary` -> exit 1 CRITICAL -> remove -> exit 0. First run 40465561014 failed at `npm ci` (electron-printer Linux prebuilt 404); workflow now uses `npm ci --ignore-scripts` (Electron-only dep, not used by the web build).
 
 ### Task 3: VC-4.5 â€” anon RLS/RPC probe
 

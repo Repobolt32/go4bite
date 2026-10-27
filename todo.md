@@ -189,7 +189,10 @@ evidence log remain in git history (`git show 7216990:todo.md`).
   `security_scan.py --scan-type secrets --fail-on-match`, build, artifact `rg`
   scan, env-audit tests). Local negative/positive: canary `sk_test_canary` in
   `src/app/scan-canary.tmp.ts` → exit 1 CRITICAL; removed → exit 0 SECURE.
-  CI green run: PENDING — needs a branch push (approval gate).
+  CI green: run 40465714600 (head fd1b196) PASSED — repo scan, build,
+  build-output scan, env-audit. First run 40465561014 failed `npm ci`
+  (electron-printer Linux prebuilt 404); workflow now installs with
+  `npm ci --ignore-scripts` (Electron-only dep, unused by the web build).
 - [x] **VC-4.5** Anon-key RLS/RPC probe.
   2026-10-27: `node scripts/test_db_probes.mjs` exit 0. Anon EXECUTE false for
   `settle_rider_week`, `force_close_stale_returns`, `deliver_order`;
