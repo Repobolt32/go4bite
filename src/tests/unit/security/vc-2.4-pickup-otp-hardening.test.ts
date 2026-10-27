@@ -38,7 +38,7 @@ vi.mock('@/lib/validation', () => ({
 vi.mock('@/lib/supabaseAdmin', () => ({ supabaseAdmin: { from: mocks.from } }));
 
 import { markArrivedAtRestaurant, verifyPickupOtp } from '@/app/actions/riderActions.server';
-import { decryptPickupOtp, hashPickupOtp } from '@/lib/pickupOtp';
+import { decryptPickupOtp, hashPickupOtp, PICKUP_OTP_LENGTH } from '@/lib/pickupOtp';
 import { _store } from '@/lib/rateLimit';
 
 const future = () => new Date(Date.now() + 60_000).toISOString();
@@ -96,7 +96,8 @@ describe('VC-2.4a pickup OTP storage', () => {
 
     const row = mocks.otpsUpsert.mock.calls[0][0] as { otp_code: string; otp_code_enc: string };
     const plaintext = decryptPickupOtp(row.otp_code_enc);
-    expect(plaintext).toMatch(/^\d{6}$/);
+    expect(plaintext).toMatch(/^\d+$/);
+    expect(plaintext).toHaveLength(PICKUP_OTP_LENGTH);
     expect(row.otp_code).not.toBe(plaintext);
     expect(row.otp_code).toMatch(/^[0-9a-f]{64}$/);
     expect(row.otp_code).toBe(hashPickupOtp(plaintext as string, ORDER));
