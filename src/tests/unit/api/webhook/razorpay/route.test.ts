@@ -100,14 +100,24 @@ describe('razorpay webhook', () => {
     return { mockSingle, mockSelect, mockEqSelect, mockUpdate, mockEq, mockIn, mockNeq };
   };
 
-  it('should return 500 if webhook secret not configured', async () => {
+  it('should return 503 if webhook secret not configured', async () => {
     delete process.env.RAZORPAY_WEBHOOK_SECRET;
 
     const res = await POST(createRequest({}));
     const body = await res.json();
 
-    expect(res.status).toBe(500);
-    expect(body.error).toBe('Webhook secret not configured');
+    expect(res.status).toBe(503);
+    expect(body.error).toMatch(/Webhook secret not configured/);
+  });
+
+  it('should return 503 when tenant/credential resolution fails', async () => {
+    credMocks.resolveRazorpayCredentials.mockRejectedValueOnce(new Error('tenant mismatch'));
+
+    const res = await POST(createRequest({}));
+    const body = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(body.error).toMatch(/Webhook configuration unavailable/);
   });
 
   it('should return 400 if signature header missing', async () => {

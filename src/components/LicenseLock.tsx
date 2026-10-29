@@ -2,7 +2,26 @@
 
 import { restaurant } from '../../config/restaurant';
 
-export default function LicenseLock() {
+export default function LicenseLock({ variant = 'page' }: { variant?: 'page' | 'banner' }) {
+  if (variant === 'banner') {
+    return (
+      <div role="alert" className="customer-type bg-neutral-950 px-6 py-4 text-center text-white">
+        <p className="text-sm font-bold">{restaurant.name} is not accepting online orders right now.</p>
+        <p className="mt-1 text-xs text-neutral-400">
+          You can browse the menu, but checkout is paused. Please call us to place an order.
+        </p>
+        {restaurant.phone ? (
+          <a
+            href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
+            className="mt-3 inline-flex rounded-full bg-white px-4 py-2 text-xs font-bold text-black"
+          >
+            Call {restaurant.phone}
+          </a>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="customer-type min-h-screen flex flex-col items-center justify-center px-6 text-center bg-neutral-950 text-white">
       <h1 className="text-2xl font-bold">{restaurant.name} is temporarily unavailable</h1>

@@ -87,14 +87,20 @@ interface GoogleMarkerInstance {
 }
 
 export default function CheckoutForm({
+  restoCoords,
   onOffersApplied,
   onTaxConfigChange,
 }: {
+  restoCoords?: { lat: number; lng: number } | null;
   onOffersApplied?: (result: OfferResult) => void;
   onTaxConfigChange?: (cfg: { taxEnabled: boolean; gstRate: number }) => void;
 }) {
   const router = useRouter();
   const { items, totalPrice, clearCart, mounted } = useCart();
+  const restoCoordsRef = useRef(restoCoords);
+  useEffect(() => {
+    restoCoordsRef.current = restoCoords;
+  }, [restoCoords]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSubmittingRef = useRef(false);
@@ -329,7 +335,7 @@ export default function CheckoutForm({
               setDeliveryFee(calculateDeliveryFee(matched.distanceKm));
             } else if (cached.lat !== null && cached.lng !== null) {
               try {
-                const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+                const { lat: restoLat, lng: restoLng } = (restoCoordsRef.current ?? getRestoCoordinates());
                 const est = estimateRoadRoute(
                   { lat: restoLat, lng: restoLng },
                   { lat: cached.lat, lng: cached.lng }
@@ -373,7 +379,7 @@ export default function CheckoutForm({
     } catch (err) {
       console.error('[CheckoutForm] server quote failed, falling back to estimate:', err);
     }
-    const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+    const { lat: restoLat, lng: restoLng } = (restoCoordsRef.current ?? getRestoCoordinates());
     return estimateRoadRoute({ lat: restoLat, lng: restoLng }, { lat, lng }).distanceKm;
   }, []);
 
@@ -567,7 +573,7 @@ export default function CheckoutForm({
                 tryGeolocation(false);
               } else {
                 try {
-                  const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+                  const { lat: restoLat, lng: restoLng } = (restoCoordsRef.current ?? getRestoCoordinates());
                   // Denied fix: NEVER adopt coords the user did not provide.
                   // Offer the restaurant area as a map preview for a manual
                   // pin drop; submit stays disabled until the pin is dragged.
@@ -595,7 +601,7 @@ export default function CheckoutForm({
         // Geolocation unsupported: dead-end error replaced with a manual
         // map-pin fallback centered on the restaurant area.
         try {
-          const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+          const { lat: restoLat, lng: restoLng } = (restoCoordsRef.current ?? getRestoCoordinates());
           setMapPreview({ lat: restoLat, lng: restoLng });
         } catch {
           // Preview unavailable; the empty container still invites an address.
@@ -674,7 +680,7 @@ export default function CheckoutForm({
       else throw new Error(res.error);
     } catch {
       try {
-        const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
+        const { lat: restoLat, lng: restoLng } = (restoCoordsRef.current ?? getRestoCoordinates());
         distanceKm = estimateRoadRoute({ lat: restoLat, lng: restoLng }, { lat: formData.lat!, lng: formData.lng! }).distanceKm;
       } catch (err) {
         console.error('[CheckoutForm] save-address estimate fallback failed:', err);
@@ -1176,13 +1182,27 @@ export default function CheckoutForm({
             Sandbox Mode
           </div>
         )}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4 text-primary bg-primary/5 p-4 rounded-2xl border-2 border-primary/20">
-          <CreditCard size={24} strokeWidth={3} className="shrink-0" />
-          <div className="min-w-0">
-            <p className="text-xs font-black uppercase tracking-widest truncate sm:whitespace-normal">Secure Online Payment</p>
-            <p className="text-[9px] font-bold text-slate-500 uppercase tracking-tight break-words">Powered by Razorpay • Cards, UPI, Netbanking</p>
+        {paymentCfg.enabled ? (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 text-primary bg-primary/5 p-4 rounded-2xl border-2 border-primary/20">
+            <CreditCard size={24} strokeWidth={3} className="shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-widest truncate sm:whitespace-normal">Secure Online Payment</p>
+              <p className="text-[9px] font-bold text-slate-500 uppercase tracking-tight break-words">Powered by Razorpay • Cards, UPI, Netbanking</p>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 text-amber-800 bg-amber-50 p-4 rounded-2xl border-2 border-amber-200">
+            <AlertTriangle size={24} strokeWidth={3} className="shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-widest">Online payment is disabled</p>
+              <p className="text-[10px] font-bold tracking-tight break-words">
+                {COD_ENABLED
+                  ? 'Online payment is not configured for this restaurant. Pay with Cash on Delivery.'
+                  : 'Online ordering is currently unavailable. Please contact the restaurant.'}
+              </p>
+            </div>
+          </div>
+        )}
 
         {isTestMode && (
           <div className="mt-4 p-3 bg-amber-50 border border-amber-100 rounded-xl">

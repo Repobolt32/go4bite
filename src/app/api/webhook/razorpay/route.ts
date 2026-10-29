@@ -28,11 +28,17 @@ export async function POST(req: NextRequest) {
       ).webhookSecret;
     } catch (err) {
       logger.error('[Webhook] tenant/credential resolution failed:', err);
-      return NextResponse.json({ error: 'Webhook configuration unavailable' }, { status: 500 });
+      return NextResponse.json(
+        { error: 'Webhook configuration unavailable — check the restaurant tenant and Razorpay credentials.' },
+        { status: 503 }
+      );
     }
     if (!webhookSecret) {
       logger.error('[Webhook] RAZORPAY_WEBHOOK_SECRET is not configured');
-      return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 500 });
+      return NextResponse.json(
+        { error: 'Webhook secret not configured — set RAZORPAY_WEBHOOK_SECRET or save it in Payment settings.' },
+        { status: 503 }
+      );
     }
 
     if (!signature) {

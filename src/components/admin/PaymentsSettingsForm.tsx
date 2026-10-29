@@ -155,7 +155,12 @@ export default function PaymentsSettingsForm() {
             <p className="text-slate-500 text-xs uppercase tracking-wide font-bold">{sourceLabel}</p>
           </>
         ) : (
-          <p className="font-bold text-slate-500">No payment keys configured yet</p>
+          <>
+            <p className="font-bold text-slate-500">No payment keys configured yet</p>
+            <p className="text-xs text-amber-700 font-medium">
+              Online pay is disabled — customers can only use Cash on Delivery.
+            </p>
+          </>
         )}
       </div>
 

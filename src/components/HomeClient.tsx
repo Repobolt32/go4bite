@@ -68,12 +68,11 @@ export default function HomeClient({ initial }: HomeClientProps) {
     reconcileCart(allItemIds);
   }, [loaded, loading, activeCategory, allItemIds, reconcileCart]);
 
-  if (locked) return <LicenseLock />;
-
   return (
     <div className="customer-type min-h-screen bg-store-bg pb-40">
       <LiveOrderBanner />
       <Header variant={activeTab === 'home' ? 'dark' : 'light'} />
+      {locked && <LicenseLock variant="banner" />}
 
       <main>
         {activeTab === 'home' && (
