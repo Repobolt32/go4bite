@@ -140,3 +140,6 @@ scripts/bin/
 .opencode/goals/state.json.lock.claims-v2/
 
 .worktrees/
+
+# local agent config (never commit)
+.claude/
