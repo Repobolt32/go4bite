@@ -24,6 +24,17 @@ Manual fallback: `docs/clone-config.sql` + hand-editing `.env` still work.
 4. Verify label: aapt dump badging → `<Restaurant> Rider`; package stays `com.resto.rider` (spec D5).
 5. Sideload to the rider's phone; uninstall/reinstall if a previous restaurant's APK used the same package id.
 
+The APK is optional. Riders can use the browser at `/rider/login` on any phone; it
+supports the full delivery flow (offers, pickup OTP, delivery OTP, earnings). Push
+notifications are the only APK advantage. To enable them:
+
+1. Create a Firebase project and add an Android app with package `com.resto.rider`.
+2. Download `google-services.json` into `android/app/` (never commit it).
+3. Set `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` in the clone's env
+   (and Vercel) for server-side sends.
+4. Build the APK; browser-only riders receive no background push, so the admin
+   should keep the rider dashboard open or call the rider for new offers.
+
 ## Local development
 
 - `supabase init && supabase start` (Docker Desktop required) â†’ put local URL/keys in `.env.local`.

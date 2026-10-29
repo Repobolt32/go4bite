@@ -383,7 +383,7 @@ describe('riderActions', () => {
 
       expect(result.success).toBe(true);
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({ token_version: expect.any(Number) })
+        expect.objectContaining({ token_version: expect.any(Number), is_online: false })
       );
     });
 

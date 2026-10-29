@@ -110,6 +110,10 @@ const riderSession = {
 describe('RiderDashboardPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // A late async write from the previous test can land after afterEach ran;
+    // clear here too so state can never leak across tests.
+    localStorage.clear();
+    sessionStorage.clear();
     // BUG-011 (c): session hydrates from the httpOnly cookie via
     // getRiderSession() — never from localStorage.
     mocks.getRiderSession.mockResolvedValue({
@@ -226,7 +230,7 @@ describe('RiderDashboardPage', () => {
       fireEvent.click(logoutBtn);
     });
 
-    expect(mockPush).toHaveBeenCalledWith('/rider/login');
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/rider/login'));
     // Token never lived in localStorage to begin with.
     expect(localStorage.getItem('rider_session')).toBeNull();
   });
@@ -285,10 +289,11 @@ describe('RiderDashboardPage', () => {
     expect(mocks.setRiderOnline).not.toHaveBeenCalled();
 
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    await act(async () => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    // The resume listener attaches in an effect that depends on the hydrated
+    // rider+token, which can commit a tick after `terminal-view` first appears.
+    // Retry the dispatch until it is observed rather than sleeping.
     await waitFor(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
       expect(mocks.setRiderOnline).toHaveBeenCalledWith(
         expect.any(String),
         riderSession.id,
@@ -308,13 +313,17 @@ describe('RiderDashboardPage', () => {
       fireEvent.click(logoutBtn);
     });
 
-    // Offline write lands (token may already be refreshed — match any).
-    expect(mocks.setRiderOnline).toHaveBeenCalledWith(
-      expect.any(String),
-      riderSession.id,
-      false,
-    );
-    expect(mockPush).toHaveBeenCalledWith('/rider/login');
+    // Offline write lands (token may already be refreshed — match any). The
+    // handler awaits location tracking teardown first, so poll rather than
+    // assuming the click's microtask chain already finished.
+    await waitFor(() => {
+      expect(mocks.setRiderOnline).toHaveBeenCalledWith(
+        expect.any(String),
+        riderSession.id,
+        false,
+      );
+      expect(mockPush).toHaveBeenCalledWith('/rider/login');
+    });
   });
 
   // ─── Transient-failure tolerance (VC6 / RD-6) ───────────────────

@@ -173,7 +173,7 @@ export async function logoutRider(riderId: string, sessionToken?: string) {
   }
   const { error } = await supabaseAdmin
     .from('riders')
-    .update({ token_version: Date.now() })
+    .update({ token_version: Date.now(), is_online: false })
     .eq('id', riderId);
   if (error) {
     logger.error('Failed to bump token_version on logout:', error);
