@@ -1,4 +1,4 @@
-﻿// @vitest-environment node
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const fsMocks = vi.hoisted(() => ({
@@ -20,6 +20,8 @@ const clientMocks = vi.hoisted(() => ({
 vi.mock('@supabase/supabase-js', () => ({
   createClient: vi.fn(() => ({ from: vi.fn(() => clientMocks) })),
 }));
+
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
 import { provisionRestaurant } from '@/app/actions/onboardingActions';
 

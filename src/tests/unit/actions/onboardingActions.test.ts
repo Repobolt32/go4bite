@@ -19,6 +19,8 @@ vi.mock('@supabase/supabase-js', () => ({
   createClient: vi.fn(() => ({ from: vi.fn(() => clientMocks) })),
 }));
 
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+
 import { provisionRestaurant } from '@/app/actions/onboardingActions';
 
 const input = {

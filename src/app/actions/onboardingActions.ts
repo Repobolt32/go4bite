@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@supabase/supabase-js';
+import { revalidatePath } from 'next/cache';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -113,6 +114,9 @@ export async function provisionRestaurant(
     } else {
       menuItems = existing.data.length;
     }
+    // Seeded (or confirmed) menu — drop any cached home payload so the first
+    // customer visit after setup never serves an empty/prev-clone menu.
+    revalidatePath('/');
 
     // 7. central license registration
     const central = createClient(licenseUrl, centralKey, { auth: { persistSession: false } });

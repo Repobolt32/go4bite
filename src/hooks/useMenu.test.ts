@@ -141,4 +141,11 @@ describe('useMenu', () => {
     expect(result.current.menuItems).toHaveLength(2);
     expect(menuItemsQueryCount).toBe(1);
   });
+
+  it('skips all Supabase queries when disabled (server supplied the data)', () => {
+    renderHook(() => useMenu('All', { enabled: false }));
+
+    expect(menuItemsQueryCount).toBe(0);
+    expect(categoriesQueryCount).toBe(0);
+  });
 });

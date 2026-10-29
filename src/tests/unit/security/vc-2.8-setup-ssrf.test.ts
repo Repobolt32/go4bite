@@ -1,4 +1,4 @@
-﻿// @vitest-environment node
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const fsMocks = vi.hoisted(() => ({
@@ -24,6 +24,8 @@ vi.mock('@supabase/supabase-js', () => ({
     };
   },
 }));
+
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
 import { provisionRestaurant } from '@/app/actions/onboardingActions';
 import { verifySetupToken } from '@/lib/setupGate';

@@ -20,7 +20,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock('@/hooks/useMenu', () => ({
-  useMenu: () => ({ menuItems: h.menuItems, categories: ['Main Course', 'Rice'], loading: false, loaded: true }),
+  useMenu: () => ({ menuItems: h.menuItems, categories: ['Main Course', 'Rice'], loading: false, loaded: true, allItemIds: [] }),
 }));
 
 vi.mock('@/hooks/useCart', () => ({ useCart: () => h.cart }));
@@ -42,7 +42,7 @@ vi.mock('../../../../config/restaurant', () => ({
   },
 }));
 
-import Home from '@/app/page';
+import Home from '@/components/HomeClient';
 
 describe('customer tab shell', () => {
   beforeEach(() => {
@@ -52,14 +52,14 @@ describe('customer tab shell', () => {
   });
 
   it('defaults to the Home feed with the Home tab active', () => {
-    render(<Home />);
+    render(<Home initial={null} />);
     expect(screen.getByRole('heading', { name: 'Highly Ordered' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /home/i })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('main')).toBeInTheDocument();
   });
 
   it('switches to the Menu view and Cart view', () => {
-    render(<Home />);
+    render(<Home initial={null} />);
     fireEvent.click(screen.getByRole('button', { name: /^menu$/i }));
     expect(screen.getAllByRole('button', { name: 'Main Course' }).length).toBeGreaterThanOrEqual(1);
 
@@ -70,18 +70,18 @@ describe('customer tab shell', () => {
   it('shows the checkout bar once the cart has items', () => {
     h.cart.totalItems = 1;
     h.cart.totalPrice = 350;
-    render(<Home />);
+    render(<Home initial={null} />);
     expect(screen.getByRole('link', { name: /checkout/i })).toHaveAttribute('href', '/checkout');
   });
 
   it('shows the Hero on the home tab and its CTA switches to the Menu tab', () => {
-    render(<Home />);
+    render(<Home initial={null} />);
     fireEvent.click(screen.getByRole('button', { name: /explore menu/i }));
     expect(screen.getAllByRole('button', { name: 'Main Course' }).length).toBeGreaterThanOrEqual(1);
   });
 
   it('home tab: hero is flush under a light-on-dark logo and reduced headline', () => {
-    render(<Home />);
+    render(<Home initial={null} />);
 
     expect(screen.getByText('Resto').className).toContain('text-white');
 
@@ -98,7 +98,7 @@ describe('customer tab shell', () => {
   });
 
   it('menu and cart tabs: header goes dark-on-light and content clears the header', () => {
-    render(<Home />);
+    render(<Home initial={null} />);
 
     fireEvent.click(screen.getByRole('button', { name: /^menu$/i }));
     expect(screen.getByText('Resto').className).toContain('text-gray-900');

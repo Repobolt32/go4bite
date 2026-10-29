@@ -6,7 +6,12 @@ import { Category, MenuItem } from '@/types/menu';
 import { validateMenuItems, validateCategories } from '@/lib/menuValidation';
 import { logger } from '@/lib/logger';
 
-export const useMenu = (category: Category | 'All') => {
+interface UseMenuOptions {
+  /** When false (server already supplied menu data), skip both Supabase fetches. */
+  enabled?: boolean;
+}
+
+export const useMenu = (category: Category | 'All', { enabled = true }: UseMenuOptions = {}) => {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   // Every fetched item id, INCLUDING unavailable ones — cart reconciliation
   // must only drop dishes that no longer exist, not dishes that are merely
@@ -22,6 +27,7 @@ export const useMenu = (category: Category | 'All') => {
 
   // Fetch categories once on mount
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
 
     const fetchCategories = async () => {
@@ -65,10 +71,12 @@ export const useMenu = (category: Category | 'All') => {
     fetchCategories();
 
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `enabled` is constant per mount (source gate: empty deps)
   }, []);
 
   // Fetch menu items when category changes or categories finish loading
   useEffect(() => {
+    if (!enabled) return;
     // T-034: Defer initial menu fetch until categories are loaded so category names
     // resolve on first paint without an empty-map fallback or content->skeleton flicker.
     // BUG-058: Guard specific category queries until categoryMap is populated.
@@ -129,6 +137,7 @@ export const useMenu = (category: Category | 'All') => {
     fetchMenuItems();
 
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `enabled` is constant per mount (source gate: deps pinned)
   }, [category, categoryMap, categoriesLoaded]);
 
   return { menuItems, categories, loading, loaded, allItemIds };

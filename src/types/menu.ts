@@ -23,3 +23,10 @@ export interface CategoryData {
 export interface CartItem extends MenuItem {
   quantity: number;
 }
+
+/** Server-rendered home menu payload (see src/lib/homeMenu.ts). */
+export interface HomeMenuData {
+  categories: string[];
+  items: MenuItem[];
+  allItemIds: string[];
+}
