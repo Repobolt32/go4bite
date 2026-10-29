@@ -52,6 +52,7 @@ export function validateOnboardingInput(input: unknown): string[] {
   if (!i.phone || !PHONE_RE.test(i.phone)) errs.push('phone');
   if (typeof i.lat !== 'number' || i.lat < -90 || i.lat > 90) errs.push('lat');
   if (typeof i.lng !== 'number' || i.lng < -180 || i.lng > 180) errs.push('lng');
+  if (i.lat === 0 && i.lng === 0) errs.push('location');
   if (typeof i.radiusKm !== 'number' || i.radiusKm < 1 || i.radiusKm > 50) errs.push('radiusKm');
   if (typeof i.trialDays !== 'number' || i.trialDays < 1 || i.trialDays > 90) errs.push('trialDays');
   if (i.adminPassword !== undefined && i.adminPassword.length < 8) errs.push('adminPassword');
@@ -65,6 +66,8 @@ export function validateOnboardingInput(input: unknown): string[] {
   }
   if (!i.supabasePublishableKey) errs.push('supabasePublishableKey');
   if (!i.supabaseSecretKey) errs.push('supabaseSecretKey');
+  if (!i.mapsKey) errs.push('mapsKey');
+  if (!i.browserMapsKey) errs.push('browserMapsKey');
   if (i.deployUrl) {
     try {
       if (new URL(i.deployUrl).protocol !== 'https:') errs.push('deployUrl');

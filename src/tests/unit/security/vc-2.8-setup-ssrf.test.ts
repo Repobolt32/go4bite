@@ -49,6 +49,8 @@ describe('VC-2.8: Setup SSRF & Timing-safe Token', () => {
     supabaseUrl: 'https://valid-proj.supabase.co',
     supabasePublishableKey: 'pub',
     supabaseSecretKey: 'sec',
+    mapsKey: 'server-maps-key',
+    browserMapsKey: 'browser-maps-key',
   };
 
   beforeEach(() => {

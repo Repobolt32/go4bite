@@ -15,6 +15,9 @@ function fillMinimalForm() {
   fireEvent.change(screen.getByLabelText(/phone/i), { target: { value: '+919812345678' } });
   fireEvent.change(screen.getByLabelText(/address/i), { target: { value: '12 MG Road, Pune' } });
   fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'owner@spicegarden.in' } });
+  // Maps keys are required since T-6 (Supabase fields already have defaults).
+  fireEvent.change(screen.getByLabelText(/google maps server key/i), { target: { value: 'maps-server-key' } });
+  fireEvent.change(screen.getByLabelText(/google maps browser key/i), { target: { value: 'maps-browser-key' } });
   // latitude/longitude via MapPinPicker fallback
   fireEvent.change(screen.getByLabelText(/latitude/i), { target: { value: '18.52' } });
   fireEvent.change(screen.getByLabelText(/longitude/i), { target: { value: '73.85' } });

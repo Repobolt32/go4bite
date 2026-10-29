@@ -29,6 +29,7 @@ const input = {
   address: '12 MG Road, Pune', email: 'owner@spicegarden.in',
   adminPassword: 'correct-horse-battery', supabaseUrl: 'https://abc.supabase.co',
   supabasePublishableKey: 'pub', supabaseSecretKey: 'sec',
+  mapsKey: 'server-maps-key', browserMapsKey: 'browser-maps-key',
 };
 
 let saved: Record<string, string | undefined>;

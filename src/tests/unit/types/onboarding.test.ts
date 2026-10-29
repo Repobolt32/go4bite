@@ -7,6 +7,7 @@ const valid = {
   address: '12 MG Road, Pune', email: 'owner@spicegarden.in',
   adminPassword: 'correct-horse-battery', supabaseUrl: 'https://abc.supabase.co',
   supabasePublishableKey: 'pub', supabaseSecretKey: 'sec',
+  mapsKey: 'server-maps-key', browserMapsKey: 'browser-maps-key',
 };
 
 describe('validateOnboardingInput', () => {
@@ -33,6 +34,12 @@ describe('validateOnboardingInput', () => {
     expect(validateOnboardingInput({ ...valid, email: 'not-an-email' })).toContain('email'));
   it('rejects missing name', () =>
     expect(validateOnboardingInput({ ...valid, name: '' })).toContain('name'));
+  it('rejects missing Maps keys', () => {
+    expect(validateOnboardingInput({ ...valid, mapsKey: undefined })).toContain('mapsKey');
+    expect(validateOnboardingInput({ ...valid, browserMapsKey: undefined })).toContain('browserMapsKey');
+  });
+  it('rejects the unset 0,0 location', () =>
+    expect(validateOnboardingInput({ ...valid, lat: 0, lng: 0 })).toContain('location'));
 });
 
 describe('slugifyResto', () => {

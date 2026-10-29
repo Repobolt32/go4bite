@@ -58,6 +58,8 @@ describe('VC-1.4: Onboarding JSON on disk must not contain credentials', () => {
       supabaseUrl: 'https://test-proj.supabase.co',
       supabasePublishableKey: 'sb_pub_secret_candidate_1',
       supabaseSecretKey: 'sb_secret_service_role_key_2',
+      mapsKey: 'server-maps-key',
+      browserMapsKey: 'browser-maps-key',
     };
 
     const res = await provisionRestaurant(input, 'secure-setup-token-123');
