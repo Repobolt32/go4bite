@@ -29,27 +29,26 @@ export interface MonthlyUsageData {
   istDaysInMonth: number;
 }
 
+export interface MonthlyUsageResult {
+  success: boolean;
+  data?: MonthlyUsageData;
+  error?: string;
+}
+
 /**
  * Advisory usage meter for the owner dashboard. NEVER gates order
  * placement — orderActions must never import this module (enforced by
  * src/tests/unit/actions/quota-no-gate.test.ts). Any failure returns
  * { success: false } so the UI renders nothing.
  */
-export async function getMonthlyUsage(): Promise<{
-  success: boolean;
-  data?: MonthlyUsageData;
-  error?: string;
-}> {
+export async function getMonthlyUsage(): Promise<MonthlyUsageResult> {
   try {
     const auth = await verifyAdminSession();
     if (!auth.success) return { success: false, error: auth.error ?? 'Unauthorized' };
 
-    const info = await getLicensePlanInfo();
-    if (!info) return { success: false, error: 'License unconfigured' };
-
     // P7: only delivered orders that kept their money are billable. Counting
     // cancelled/failed/refunded attempts overstates the plan statement.
-    const { count, error } = await supabaseAdmin
+    const countPromise = supabaseAdmin
       .from('orders')
       .select('id', { count: 'exact', head: true })
       .is('deleted_at', null)
@@ -57,6 +56,9 @@ export async function getMonthlyUsage(): Promise<{
       .neq('payment_status', 'refunded')
       .neq('payment_status', 'requires_refund')
       .gte('created_at', getIstBillingMonthStart());
+    const [info, countResult] = await Promise.all([getLicensePlanInfo(), countPromise]);
+    if (!info) return { success: false, error: 'License unconfigured' };
+    const { count, error } = countResult;
     if (error || count === null) {
       logger.warn('[usage] monthly order count failed', { error });
       return { success: false, error: error?.message ?? 'Count unavailable' };

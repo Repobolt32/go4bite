@@ -293,4 +293,23 @@ describe('license', () => {
       errSpy.mockRestore();
     }
   });
+
+  it('getLicensePlanInfo caches plan info for 5 minutes', async () => {
+    mockRow({ plan_expiry: '2999-01-01', active: true, plan_id: 'starter', included_orders: 250 });
+    const { getLicensePlanInfo, resetLicenseCache } = await import('@/lib/license');
+    await getLicensePlanInfo();
+    await getLicensePlanInfo();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resetLicenseCache();
+    await getLicensePlanInfo();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('getLicensePlanInfo does not cache a locked plan', async () => {
+    mockRow({ plan_expiry: '2020-01-01', active: false });
+    const { getLicensePlanInfo } = await import('@/lib/license');
+    await getLicensePlanInfo();
+    await getLicensePlanInfo();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

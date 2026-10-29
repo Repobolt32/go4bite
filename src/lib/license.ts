@@ -4,6 +4,7 @@ export type LicenseState = 'unconfigured' | 'active' | 'grace' | 'locked' | 'fai
 
 const GRACE_DAYS = 3;
 const DEFAULT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const PLAN_CACHE_TTL_MS = 5 * 60 * 1000;
 /** A fail-open verdict is an outage guess, not a fact: re-check it soon. */
 const FAIL_OPEN_CACHE_TTL_MS = 60 * 1000;
 /**
@@ -33,6 +34,7 @@ interface CacheEntry {
 }
 
 let cache: CacheEntry | null = null;
+let planCache: { info: LicensePlanInfo | null; expiresAt: number } | null = null;
 
 function isConfigured(): boolean {
   return Boolean(
@@ -196,6 +198,7 @@ export async function getLicenseState(): Promise<LicenseState> {
 /** Test/reset hook. */
 export function resetLicenseCache(): void {
   cache = null;
+  planCache = null;
   lastAlertedState = null;
   failOpenSince = null;
 }
@@ -223,9 +226,10 @@ export interface LicensePlanInfo {
  * Missing plan fields = legacy license → treated as unlimited.
  */
 export async function getLicensePlanInfo(): Promise<LicensePlanInfo | null> {
+  if (planCache && planCache.expiresAt > Date.now()) return planCache.info;
   const { row, state } = await fetchLicenseRow();
   if (state === 'unconfigured') return null;
-  return {
+  const info: LicensePlanInfo = {
     state,
     planId: row?.plan_id ?? null,
     includedOrders: typeof row?.included_orders === 'number' ? row.included_orders : null,
@@ -234,4 +238,6 @@ export async function getLicensePlanInfo(): Promise<LicensePlanInfo | null> {
     priceINR: typeof row?.locked_price_inr === 'number' ? row.locked_price_inr : null,
     planExpiry: row?.plan_expiry ?? null,
   };
+  planCache = state === 'locked' ? null : { info, expiresAt: Date.now() + PLAN_CACHE_TTL_MS };
+  return info;
 }

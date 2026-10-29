@@ -1,14 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { getMonthlyUsage, type MonthlyUsageData } from '@/app/actions/usageActions';
+import { getMonthlyUsage, type MonthlyUsageData, type MonthlyUsageResult } from '@/app/actions/usageActions';
 import { getIstBillingMonthLabel } from '@/lib/plans';
 
-export default function PlanUsagePanel() {
-  const [usage, setUsage] = useState<MonthlyUsageData | null>(null);
-  const [failed, setFailed] = useState(false);
+interface PlanUsagePanelProps {
+  initial?: MonthlyUsageResult;
+}
+
+export default function PlanUsagePanel({ initial }: PlanUsagePanelProps) {
+  const [usage, setUsage] = useState<MonthlyUsageData | null>(initial?.success ? initial.data ?? null : null);
+  const [failed, setFailed] = useState(initial ? !initial.success : false);
 
   useEffect(() => {
+    if (initial) return;
     let live = true;
     getMonthlyUsage()
       .then((res) => {
@@ -22,7 +27,7 @@ export default function PlanUsagePanel() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [initial]);
 
   if (failed) {
     return (
