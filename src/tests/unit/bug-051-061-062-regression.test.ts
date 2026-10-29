@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const weekRangePath = join(process.cwd(), 'src/lib/weekRange.ts');
 const riderPayoutsPath = join(process.cwd(), 'src/components/owner/RiderPayoutsPanel.tsx');
-const trackPagePath = join(process.cwd(), 'src/app/track/[phone]/page.tsx');
+const trackPagePath = join(process.cwd(), 'src/components/track/RecentOrdersList.tsx');
 const cancelledPath = join(process.cwd(), 'src/components/admin/CancelledOrdersClient.tsx');
 const reportsPath = join(process.cwd(), 'src/components/admin/ReportsClient.tsx');
 const orderCardPath = join(process.cwd(), 'src/components/owner/OrderCard.tsx');
@@ -34,7 +34,7 @@ describe('BUG-051: SSR hydration mismatch - weekRange + locale dates', () => {
     expect(s).toMatch(/getCurrentWeekRange/);
   });
 
-  it('track/[phone]/page.tsx does not use bare toLocaleDateString without fixed locale/timezone', () => {
+  it('RecentOrdersList.tsx does not use bare toLocaleDateString without fixed locale/timezone', () => {
     const s = read(trackPagePath);
     const hasBare = /new Date\([^)]*\)\.toLocaleDateString\(\)/.test(s);
     expect(hasBare).toBe(false);

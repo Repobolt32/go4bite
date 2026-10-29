@@ -309,7 +309,11 @@ test.describe('COD Happy Path', () => {
     // Use Supabase admin client directly — rider server actions may not work with injected localStorage
     const { error: startErr } = await supabase
       .from('orders')
-      .update({ order_status: 'out_for_delivery', rider_started_at: new Date().toISOString() })
+      .update({
+        order_status: 'out_for_delivery',
+        rider_started_at: new Date().toISOString(),
+        pickup_otp_verified_at: new Date().toISOString(),
+      })
       .eq('id', testOrderId)
       .eq('rider_id', testRiderId);
     if (startErr) throw new Error(`Failed to start riding: ${startErr.message}`);

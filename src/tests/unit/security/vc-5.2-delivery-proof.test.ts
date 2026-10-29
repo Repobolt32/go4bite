@@ -107,6 +107,46 @@ describe('VC-5.2: delivery requires arrival + pickup proof', () => {
     expect(mocks.mockRpc).not.toHaveBeenCalled();
   });
 
+  it('treats an already-delivered order as success (retry after a lost response)', async () => {
+    queuedDb({
+      riders: [RIDER_ROW],
+      orders: [{
+        rider_id: RIDER_ID,
+        order_status: 'delivered',
+        rider_earning: 41,
+        lat: DEST.lat,
+        lng: DEST.lng,
+        pickup_otp_verified_at: '2026-10-19T10:00:00.000Z',
+      }],
+    });
+
+    const res = await markOrderAsDeliveredRider('token', ORDER_ID, RIDER_ID);
+
+    expect(res.success).toBe(true);
+    expect(mocks.mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('maps the untranslated deliver_order zero-row error to an actionable message', async () => {
+    queuedDb({
+      riders: [RIDER_ROW, { current_location: { lat: 24.7901, lng: 85.0101 } }],
+      orders: [{
+        rider_id: RIDER_ID,
+        order_status: 'out_for_delivery',
+        rider_earning: 41,
+        lat: DEST.lat,
+        lng: DEST.lng,
+        pickup_otp_verified_at: '2026-10-19T10:00:00.000Z',
+      }],
+    });
+    mocks.mockRpc.mockResolvedValueOnce({ error: { message: 'Order not found or delivery proof missing' } });
+
+    const res = await markOrderAsDeliveredRider('token', ORDER_ID, RIDER_ID);
+
+    expect(res.success).toBe(false);
+    expect(res.error).not.toBe('Order not found or delivery proof missing');
+    expect(res.error).toMatch(/refresh and try again/i);
+  });
+
   it('allows a genuine arrival (GPS within tolerance + verified pickup) to credit earnings', async () => {
     queuedDb({
       riders: [RIDER_ROW, { current_location: { lat: 24.7901, lng: 85.0101 } }],

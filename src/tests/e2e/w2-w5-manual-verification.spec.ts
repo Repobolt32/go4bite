@@ -51,7 +51,7 @@ const riders: Record<string, SeedRider> = {};
 const orderIds: Record<string, string> = {};
 
 function orderRow(overrides: Record<string, unknown>) {
-  return {
+  const row: Record<string, unknown> = {
     customer_name: `${TAG}_ORD`,
     customer_phone: PHONE_NORMAL,
     delivery_address: 'E2E Test Address, Test City',
@@ -61,6 +61,11 @@ function orderRow(overrides: Record<string, unknown>) {
     items: [{ name: 'E2E Thali', quantity: 1, price: 250 }],
     ...overrides,
   };
+  // VC-5.2 invariant: out_for_delivery requires recorded pickup proof.
+  if (row.order_status === 'out_for_delivery' && row.pickup_otp_verified_at == null) {
+    row.pickup_otp_verified_at = new Date().toISOString();
+  }
+  return row;
 }
 
 async function makeRider(key: string, phoneSuffix: string): Promise<SeedRider> {

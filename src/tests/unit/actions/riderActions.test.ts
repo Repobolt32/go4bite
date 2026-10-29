@@ -1285,183 +1285,46 @@ describe('riderActions', () => {
       expect(result.success).toBe(true);
     });
 
-    it('should update status to out_for_delivery on valid request', async () => {
+    it('VC-5.2: refuses ready -> out_for_delivery without a verified pickup code', async () => {
       mockRiderExists();
-      // 1st call: fetch order
-      mocks.mockFrom
-        .mockReturnValueOnce({
-          select: () => ({
-            eq: () => ({
-              single: () => Promise.resolve({
-                data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true },
-                error: null,
-              }),
+      mocks.mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            single: () => Promise.resolve({
+              data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true },
+              error: null,
             }),
           }),
-        })
-        // 2nd call: update order
-        .mockReturnValueOnce({
-          update: () => ({
-            eq: () => ({
-              eq: () => ({
-                in: () => ({
-                  eq: () => ({
-                    select: () => Promise.resolve({ data: [{ id: VALID_ORDER_ID }], error: null }),
-                  }),
-                }),
-              }),
-            }),
-          }),
-        });
-
-      const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
-
-      expect(result.success).toBe(true);
-      expect(revalidateMocks.revalidatePath).toHaveBeenCalledWith('/admin/orders');
-    });
-
-    it('should write presence + history through the shared writer when lat/lng are provided', async () => {
-      mockRiderExists();
-      mocks.mockFrom
-        // 1st call: fetch order
-        .mockReturnValueOnce({
-          select: () => ({
-            eq: () => ({
-              single: () => Promise.resolve({
-                data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true },
-                error: null,
-              }),
-            }),
-          }),
-        })
-        // 2nd call: update order status
-        .mockReturnValueOnce({
-          update: () => ({
-            eq: () => ({
-              eq: () => ({
-                in: () => ({
-                  eq: () => ({
-                    select: () => Promise.resolve({ data: [{ id: VALID_ORDER_ID }], error: null }),
-                  }),
-                }),
-              }),
-            }),
-          }),
-        });
-
-      const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID, 28.6139, 77.209);
-
-      expect(result.success).toBe(true);
-      expect(writeMocks.recordRiderLocation).toHaveBeenCalledWith(VALID_RIDER_ID, 28.6139, 77.209);
-      expect(mocks.mockFrom.mock.calls.map((c) => c[0])).toEqual(['riders', 'orders', 'orders']);
-      // Route ensuring is delegated to the shared helper (owner dispatch uses it too).
-      expect(routeMocks.ensureOrderRoutePolyline).toHaveBeenCalledWith(VALID_ORDER_ID);
-    });
-
-    it('ensures the road route once at trip start via the shared helper', async () => {
-      routeMocks.ensureOrderRoutePolyline.mockResolvedValueOnce('ENCODED_ROUTE');
-      mockRiderExists();
-      mocks.mockFrom
-        // 1st call: fetch order
-        .mockReturnValueOnce({
-          select: () => ({
-            eq: () => ({
-              single: () => Promise.resolve({
-                data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true, lat: 24.8, lng: 85.0 },
-                error: null,
-              }),
-            }),
-          }),
-        })
-        // 2nd call: update order status
-        .mockReturnValueOnce({
-          update: () => ({
-            eq: () => ({
-              eq: () => ({
-                in: () => ({
-                  eq: () => ({
-                    select: () => Promise.resolve({ data: [{ id: VALID_ORDER_ID }], error: null }),
-                  }),
-                }),
-              }),
-            }),
-          }),
-        });
-
-      const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
-
-      expect(result.success).toBe(true);
-      // Fetch + persist live in the shared helper (covered by orderRoute.test.ts);
-      // startRiding only needs to delegate exactly once for this order.
-      expect(routeMocks.ensureOrderRoutePolyline).toHaveBeenCalledWith(VALID_ORDER_ID);
-      expect(routeMocks.ensureOrderRoutePolyline).toHaveBeenCalledTimes(1);
-      expect(writeMocks.recordRiderLocation).not.toHaveBeenCalled();
-    });
-
-    it('should return error on DB update failure', async () => {
-      mockRiderExists();
-      mocks.mockFrom
-        .mockReturnValueOnce({
-          select: () => ({
-            eq: () => ({
-              single: () => Promise.resolve({
-                data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true },
-                error: null,
-              }),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          update: () => ({
-            eq: () => ({
-              eq: () => ({
-                in: () => ({
-                  eq: () => ({
-                    select: () => Promise.resolve({ data: null, error: { message: 'Update failed' } }),
-                  }),
-                }),
-              }),
-            }),
-          }),
-        });
+        }),
+      });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Update failed');
+      expect(result.error).toMatch(/pickup code/i);
+      // Must never write out_for_delivery without proof: only riders + orders reads happen.
+      expect(mocks.mockFrom.mock.calls.map((c) => c[0])).toEqual(['riders', 'orders']);
+      expect(revalidateMocks.revalidatePath).not.toHaveBeenCalled();
     });
 
-    it('BUG-012: should fail when the update matches zero rows (order flipped mid-race)', async () => {
+    it('VC-5.2: refuses preparing -> out_for_delivery without a verified pickup code', async () => {
       mockRiderExists();
-      mocks.mockFrom
-        .mockReturnValueOnce({
-          select: () => ({
-            eq: () => ({
-              single: () => Promise.resolve({
-                data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true },
-                error: null,
-              }),
+      mocks.mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            single: () => Promise.resolve({
+              data: { rider_id: VALID_RIDER_ID, order_status: 'preparing', manual_dispatch: true },
+              error: null,
             }),
           }),
-        })
-        .mockReturnValueOnce({
-          update: () => ({
-            eq: () => ({
-              eq: () => ({
-                in: () => ({
-                  eq: () => ({
-                    select: () => Promise.resolve({ data: [], error: null }),
-                  }),
-                }),
-              }),
-            }),
-          }),
-        });
+        }),
+      });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/no longer eligible|state/i);
+      expect(result.error).toMatch(/pickup code/i);
+      expect(mocks.mockFrom.mock.calls.map((c) => c[0])).toEqual(['riders', 'orders']);
     });
   });
 

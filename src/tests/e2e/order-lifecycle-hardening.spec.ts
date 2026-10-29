@@ -15,25 +15,30 @@ let testRiderId: string;
 const createdOrderIds: string[] = [];
 
 async function seedOrder(override: Record<string, unknown>): Promise<string> {
+  const row: Record<string, unknown> = {
+    customer_name: `${TEST_PREFIX}_C`,
+    customer_phone: '9000000001',
+    delivery_address: '123 Lifecycle Lane, Test City',
+    items: [{ id: 'i1', name: 'Dish', price: 200, quantity: 1 }],
+    total_amount: 240,
+    delivery_fee: 40,
+    discount_amount: 0,
+    payment_method: 'cod',
+    payment_status: 'pending',
+    order_status: 'ready',
+    lat: 24.7975,
+    lng: 85.01,
+    distance_km: 3,
+    created_at: new Date().toISOString(),
+    ...override,
+  };
+  // VC-5.2 invariant: out_for_delivery requires recorded pickup proof.
+  if (row.order_status === 'out_for_delivery' && row.pickup_otp_verified_at == null) {
+    row.pickup_otp_verified_at = new Date().toISOString();
+  }
   const { data, error } = await supabase
     .from('orders')
-    .insert({
-      customer_name: `${TEST_PREFIX}_C`,
-      customer_phone: '9000000001',
-      delivery_address: '123 Lifecycle Lane, Test City',
-      items: [{ id: 'i1', name: 'Dish', price: 200, quantity: 1 }],
-      total_amount: 240,
-      delivery_fee: 40,
-      discount_amount: 0,
-      payment_method: 'cod',
-      payment_status: 'pending',
-      order_status: 'ready',
-      lat: 24.7975,
-      lng: 85.01,
-      distance_km: 3,
-      created_at: new Date().toISOString(),
-      ...override,
-    })
+    .insert(row)
     .select('id')
     .single();
   if (error || !data) throw new Error(`Failed to seed order: ${error?.message}`);

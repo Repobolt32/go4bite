@@ -33,6 +33,7 @@ describe('record_rider_location RPC (live DB)', () => {
         total_amount: 100,
         payment_method: 'cod',
         order_status: 'out_for_delivery',
+        pickup_otp_verified_at: new Date().toISOString(),
         rider_id: riderId,
         lat: 24.8,
         lng: 85.02,

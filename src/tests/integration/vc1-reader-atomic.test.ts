@@ -54,6 +54,7 @@ describe('VC1 — Reader never returns a mixed position/time pair (covers P2+P3)
         total_amount: 100,
         items: [{ name: 'Test Food', price: 100, quantity: 1 }],
         order_status: 'out_for_delivery',
+        pickup_otp_verified_at: new Date().toISOString(),
         rider_id: riderId,
       })
       .select('id')

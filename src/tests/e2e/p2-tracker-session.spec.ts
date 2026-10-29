@@ -81,6 +81,7 @@ test.describe('P2 order tracking requires the customer session', () => {
         total_amount: 100,
         items: [{ name: 'P2 Item', price: 100, quantity: 1, price_at_order: 100 }],
         order_status: 'out_for_delivery',
+        pickup_otp_verified_at: new Date().toISOString(),
         rider_id: riderId,
         lat: 24.7975,
         lng: 85.01,

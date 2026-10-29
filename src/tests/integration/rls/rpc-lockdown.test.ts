@@ -76,6 +76,7 @@ describe.skipIf(!isDBConfigured)('RPC lockdown: anon caller', () => {
         payment_method: 'cod',
         total_amount: 300,
         order_status: 'out_for_delivery',
+        pickup_otp_verified_at: new Date().toISOString(),
         rider_earning: 45,
         distance_km: 2.5,
         lat: 24.807,

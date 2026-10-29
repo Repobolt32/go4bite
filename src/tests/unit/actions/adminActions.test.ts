@@ -134,6 +134,25 @@ describe('adminActions', () => {
       expect(result.success).toBe(true);
     });
 
+    it('VC-5.2: stamps pickup proof when an admin forces out_for_delivery', async () => {
+      let captured: unknown;
+      mocks.mockFrom
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'ready', rider_id: null }, error: null }) }) }) })
+        .mockReturnValueOnce({
+          update: (payload: unknown) => {
+            captured = payload;
+            return { eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'pending' }, error: null }) }) }) }) };
+          },
+        });
+      const result = await updateOrderStatus(VALID_ORDER, 'out_for_delivery');
+      expect(result.success).toBe(true);
+      expect(captured).toEqual(expect.objectContaining({
+        order_status: 'out_for_delivery',
+        pickup_otp_verified_at: expect.any(String),
+        manual_dispatch: true,
+      }));
+    });
+
     it('should return error on DB failure during update', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid', payment_method: 'online' }, error: null }) }) }) })

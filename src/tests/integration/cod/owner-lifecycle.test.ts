@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { createOrder } from '@/app/actions/orderActions';
 import { acceptOrder, markFoodReady, dispatchOrder } from '@/app/actions/ownerActions';
-import { acceptOrder as riderAcceptOrder, startRiding, markOrderAsDeliveredRider } from '@/app/actions/riderActions';
+import { acceptOrder as riderAcceptOrder, verifyPickupOtp, markOrderAsDeliveredRider } from '@/app/actions/riderActions';
+import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 import bcrypt from 'bcryptjs';
@@ -190,20 +191,32 @@ describe('COD Integration: Owner Lifecycle', () => {
       .single();
 
     expect(dispatchedOrder?.manual_dispatch).toBe(true);
-    expect(dispatchedOrder?.order_status).toBe('out_for_delivery'); // status updated by dispatch
+    expect(dispatchedOrder?.order_status).toBe('awaiting_pickup_otp'); // OTP gate before delivery
 
-    // 6. Rider starts riding -> out_for_delivery
-    const startResult = await startRiding('mock-rider-token', testOrderId as string, testRiderId as string, 24.7975, 85.01);
+    // 6. Rider verifies the pickup code -> out_for_delivery + proof
+    const { data: otpRow } = await supabase
+      .from('order_pickup_otps')
+      .select('otp_code_enc')
+      .eq('order_id', testOrderId as string)
+      .single();
+    const code = decryptPickupOtp(otpRow?.otp_code_enc as string | null);
+    expect(code).toBeTruthy();
+
+    const startResult = await verifyPickupOtp('mock-rider-token', testOrderId as string, testRiderId as string, code as string);
     expect(startResult.success).toBe(true);
 
     const { data: outForDeliveryOrder } = await supabase
       .from('orders')
-      .select('order_status, rider_started_at')
+      .select('order_status, rider_started_at, pickup_otp_verified_at')
       .eq('id', testOrderId as string)
       .single();
 
     expect(outForDeliveryOrder?.order_status).toBe('out_for_delivery');
+    expect(outForDeliveryOrder?.pickup_otp_verified_at).toBeTruthy();
     expect(outForDeliveryOrder?.rider_started_at).toBeTruthy();
+
+    // deliver_order also requires the rider GPS at the drop location.
+    await supabase.from('riders').update({ current_location: { lat: 24.79, lng: 85.01 } }).eq('id', testRiderId as string);
 
     // 7. Rider marks delivered -> delivered
     const deliverResult = await markOrderAsDeliveredRider('mock-rider-token', testOrderId as string, testRiderId as string);

@@ -501,7 +501,7 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
   return { success: true, distanceKm, durationSeconds, earning, error: undefined };
 }
 
-export async function startRiding(sessionToken: string, orderId: string, riderId: string, latitude?: number, longitude?: number) {
+export async function startRiding(sessionToken: string, orderId: string, riderId: string, _latitude?: number, _longitude?: number) {
   if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
     return { success: false, error: 'Invalid order or rider ID' };
   }
@@ -517,7 +517,7 @@ export async function startRiding(sessionToken: string, orderId: string, riderId
 
   const { data: order } = await supabaseAdmin
     .from('orders')
-    .select('rider_id, order_status, manual_dispatch, lat, lng')
+    .select('rider_id, order_status')
     .eq('id', orderId)
     .single();
 
@@ -528,55 +528,13 @@ export async function startRiding(sessionToken: string, orderId: string, riderId
     return { success: true };
   }
 
-  const allowedStatuses = ['preparing', 'ready'];
-  if (order?.order_status && !allowedStatuses.includes(order.order_status)) {
-    return { success: false, error: `Cannot start riding order with status: ${order.order_status}` };
-  }
-
-  if (!order?.manual_dispatch) {
-    return { success: false, error: 'Waiting for restaurant handover' };
-  }
-
-  // Guarded update: detect 0-rows-matched (state flipped between read and write).
-  // Mirrors the acceptOrder FCFS guard — a silent success would leave rider
-  // state diverged from the DB (BUG-012).
-  const { data: startedRows, error } = await supabaseAdmin
-    .from('orders')
-    .update({
-      order_status: 'out_for_delivery',
-      rider_started_at: new Date().toISOString(),
-    })
-    .eq('id', orderId)
-    .eq('rider_id', riderId)
-    .in('order_status', ['preparing', 'ready'])
-    .eq('manual_dispatch', true)
-    .select();
-
-  if (error) return { success: false, error: error.message };
-  if (!startedRows || startedRows.length === 0) {
-    return { success: false, error: 'Order no longer eligible to start riding (state diverged)' };
-  }
-
-  // Layer 3: fetch the road route ONCE at trip start and store it with the order.
-  // Shared helper — owner manual dispatch calls the same one. Best-effort: if
-  // Google fails, the map falls back to a straight line and recordRiderLocation
-  // keeps staffing live ETAs via its straight-line fallback until a route exists.
-  await ensureOrderRoutePolyline(orderId);
-
-  // Layer 2: stamp rider presence + history + live trip fields through the single
-  // shared writer (same path real riders use).
-  if (latitude !== undefined && longitude !== undefined) {
-    try {
-      await recordRiderLocation(riderId, latitude, longitude);
-    } catch (err) {
-      logger.warn('startRiding: location stamp failed (non-fatal):', err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  revalidatePath('/admin/orders');
-  revalidatePath('/admin/reports');
-  revalidatePath(`/track/order/${orderId}`);
-  return { success: true };
+  // VC-5.2: out_for_delivery is only reachable through verifyPickupOtp, which
+  // records pickup_otp_verified_at (deliver_order refuses orders without it).
+  // Never flip the status here — a proof-less row becomes undeliverable.
+  return {
+    success: false,
+    error: 'Pickup code not verified — tap Arrived at restaurant and enter the pickup code',
+  };
 }
 
 export async function markArrivedAtRestaurant(sessionToken: string, orderId: string, riderId: string) {
@@ -801,6 +759,11 @@ export async function markOrderAsDeliveredRider(sessionToken: string, orderId: s
   if (order?.rider_id !== riderId) {
     return { success: false, error: 'Not your order' };
   }
+  // Retry-safe: a repeat tap after a lost success response must not look like
+  // a failure. deliver_order is status-guarded, so nothing is credited twice.
+  if (order?.order_status === 'delivered') {
+    return { success: true };
+  }
   if (order?.order_status !== 'out_for_delivery') {
     return { success: false, error: 'Order must be out for delivery' };
   }
@@ -865,7 +828,17 @@ export async function markOrderAsDeliveredRider(sessionToken: string, orderId: s
     p_rider_earning: order?.rider_earning || 41,
   });
 
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    // deliver_order reports every guard failure (wrong rider/status/proof) as
+    // one opaque message. Surface an actionable retry instead of the raw text.
+    const isStateRefusal = error.message === 'Order not found or delivery proof missing';
+    return {
+      success: false,
+      error: isStateRefusal
+        ? 'Delivery not recorded — order state or delivery proof changed. Refresh and try again.'
+        : error.message,
+    };
+  }
 
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');

@@ -48,6 +48,7 @@ test.beforeAll(async () => {
       payment_method: 'cod',
       total_amount: 200,
       order_status: 'out_for_delivery',
+      pickup_otp_verified_at: new Date().toISOString(),
       rider_id: testRiderId,
       rider_phone: rider.phone,
       rider_started_at: new Date().toISOString(),

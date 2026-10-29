@@ -1031,46 +1031,34 @@ describe('Order Lifecycle State Machine Tests', () => {
 
   // ─── 6. startRiding transitions ───────────────────────────────────
   describe('startRiding', () => {
-    it('should transition ready/preparing → out_for_delivery if manual_dispatch is true', async () => {
+    it('VC-5.2: never transitions ready → out_for_delivery without a verified pickup code', async () => {
       mocks.mockFrom
         .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true }, error: null }) }) }) }) // order select
-        .mockReturnValueOnce({ // update order
-          update: () => ({
-            eq: () => ({
-              eq: () => ({
-                in: () => ({
-                  eq: () => ({
-                    select: () => Promise.resolve({ data: [{ id: VALID_ORDER_ID }], error: null }),
-                  }),
-                }),
-              }),
-            }),
-          }),
-        });
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true }, error: null }) }) }) }); // order select
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
-      expect(result.success).toBe(true);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/pickup code/i);
     });
 
-    it('should reject if manual_dispatch is false/null', async () => {
+    it('should return the pickup-gate error while manual_dispatch is false/null', async () => {
       mocks.mockFrom
         .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: false }, error: null }) }) }) });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Waiting for restaurant handover');
+      expect(result.error).toMatch(/pickup code/i);
     });
 
-    it('should reject if order status is not ready or preparing', async () => {
+    it('should return the pickup-gate error for any other non-delivered status', async () => {
       mocks.mockFrom
         .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'created' }, error: null }) }) }) });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Cannot start riding order with status');
+      expect(result.error).toMatch(/pickup code/i);
     });
 
     it('should reject if order belongs to a different rider', async () => {

@@ -145,7 +145,19 @@ export async function updateOrderStatus(
     delivered_at?: string | null;
     cancellation_stage?: number;
     cancellation_refund_amount?: number;
+    pickup_otp_verified_at?: string;
+    manual_dispatch?: boolean;
+    manual_dispatch_note?: string;
   } = { order_status: status };
+
+  if (status === 'out_for_delivery') {
+    // VC-5.2: deliver_order refuses rows without pickup proof. An admin
+    // force-move is an audited handover, so stamp the bypass explicitly
+    // instead of creating an order the rider can never complete.
+    updateData.pickup_otp_verified_at = new Date().toISOString();
+    updateData.manual_dispatch = true;
+    updateData.manual_dispatch_note = 'Admin forced out-for-delivery: pickup verified in person';
+  }
 
   let cancelStage: CancelStage | null = null;
   let refundAmount = 0;

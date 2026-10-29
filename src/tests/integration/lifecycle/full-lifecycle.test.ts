@@ -7,7 +7,9 @@ import {
   acceptOrder as riderAcceptOrder,
   startRiding,
   markOrderAsDeliveredRider,
+  verifyPickupOtp,
 } from '@/app/actions/riderActions';
+import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { getOrdersByPhone } from '@/app/actions/trackActions';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
@@ -229,22 +231,39 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
     expect(result.success).toBe(false);
   }, 60000);
 
-  it('owner dispatches -> out_for_delivery + manual_dispatch', async () => {
+  it('owner dispatches -> awaiting_pickup_otp + manual_dispatch', async () => {
     const result = await dispatchOrder(orderId as string);
     expect(result.success).toBe(true);
 
     const { data: order } = await supabase.from('orders').select('order_status, manual_dispatch').eq('id', orderId as string).single();
-    expect(order?.order_status).toBe('out_for_delivery');
+    expect(order?.order_status).toBe('awaiting_pickup_otp');
     expect(order?.manual_dispatch).toBe(true);
   }, 30000);
 
-  it('rider starts riding (idempotent, already out_for_delivery)', async () => {
-    const result = await startRiding(riderAToken as string, orderId as string, riderAId as string, 24.7975, 85.01);
+  it('rider verifies the pickup code -> out_for_delivery + proof', async () => {
+    const { data: otpRow } = await supabase
+      .from('order_pickup_otps')
+      .select('otp_code_enc')
+      .eq('order_id', orderId as string)
+      .single();
+    const code = decryptPickupOtp(otpRow?.otp_code_enc as string | null);
+    expect(code).toBeTruthy();
+
+    const result = await verifyPickupOtp(riderAToken as string, orderId as string, riderAId as string, code as string);
     expect(result.success).toBe(true);
 
-    const { data: order } = await supabase.from('orders').select('order_status, rider_started_at').eq('id', orderId as string).single();
+    const { data: order } = await supabase.from('orders').select('order_status, rider_started_at, pickup_otp_verified_at').eq('id', orderId as string).single();
     expect(order?.order_status).toBe('out_for_delivery');
+    expect(order?.pickup_otp_verified_at).toBeTruthy();
     expect(order?.rider_started_at).toBeTruthy();
+
+    // deliver_order also requires the rider GPS at the drop location.
+    await supabase.from('riders').update({ current_location: { lat: 24.79, lng: 85.01 } }).eq('id', riderAId as string);
+  }, 30000);
+
+  it('startRiding stays idempotent once out_for_delivery', async () => {
+    const result = await startRiding(riderAToken as string, orderId as string, riderAId as string, 24.7975, 85.01);
+    expect(result.success).toBe(true);
   }, 30000);
 
   it('rider delivers -> delivered, stats settled', async () => {
