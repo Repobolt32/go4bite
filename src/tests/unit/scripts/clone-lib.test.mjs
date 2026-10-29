@@ -72,6 +72,14 @@ describe('composeCloneEnv', () => {
     expect(publicLine).toBe('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=');
     expect(out).not.toContain('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=server-key');
   });
+  it('enables COD for trial clones by default', () => {
+    const out = composeCloneEnv(base, input, { jwtSecret: 'j', cronSecret: 'c' });
+    expect(out).toContain('NEXT_PUBLIC_ENABLE_COD=true');
+  });
+  it('honours an explicit COD opt-out', () => {
+    const out = composeCloneEnv(base, { ...input, enableCod: false }, { jwtSecret: 'j', cronSecret: 'c' });
+    expect(out).toContain('NEXT_PUBLIC_ENABLE_COD=false');
+  });
 });
 
 describe('shouldSkipCopy', () => {
@@ -81,6 +89,7 @@ describe('shouldSkipCopy', () => {
     expect(shouldSkipCopy('.git')).toBe(true);
     expect(shouldSkipCopy('release')).toBe(true);
     expect(shouldSkipCopy('onboarding')).toBe(true);
+    expect(shouldSkipCopy('redirect-app')).toBe(true);
     expect(shouldSkipCopy('src')).toBe(false);
   });
 });

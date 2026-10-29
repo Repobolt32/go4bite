@@ -67,6 +67,7 @@ export function composeCloneEnv(baseContent, input, generated) {
   setLine(lines, 'SUPABASE_SECRET_KEY', input.supabaseSecretKey);
   setLine(lines, 'JWT_SECRET', generated.jwtSecret);
   setLine(lines, 'CRON_SECRET', generated.cronSecret);
+  setLine(lines, 'NEXT_PUBLIC_ENABLE_COD', input.enableCod === false ? 'false' : 'true');
   setLine(lines, 'CAPACITOR_SERVER_URL', input.deployUrl ?? '');
   setLine(lines, 'NEXT_PUBLIC_CAPACITOR_SERVER_URL', input.deployUrl ?? '');
   setLine(lines, 'ELECTRON_SERVER_URL', input.deployUrl ?? 'http://localhost:3000');
