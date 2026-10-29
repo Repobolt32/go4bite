@@ -17,7 +17,6 @@ import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
 import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import {
   isValidUUID,
-  getRestoCoordinates,
   isValidPhone,
   isValidAddress,
   isValidQuantity,
@@ -25,6 +24,7 @@ import {
   isWithinOperatingHours,
 } from '@/lib/validation';
 import { logger } from '@/lib/logger';
+import { getRestoCoordinatesFromDb } from '@/lib/restoLocation';
 import { applyOffers } from '@/lib/offers';
 import { toPaise, fromPaise, computeBillMath } from '@/lib/billMath';
 import { getLicenseState } from '@/lib/license';
@@ -267,7 +267,7 @@ async function computeOrderPricing(
 
   let restoCoords: { lat: number; lng: number };
   try {
-    restoCoords = getRestoCoordinates();
+    restoCoords = await getRestoCoordinatesFromDb();
   } catch {
     return { ok: false, error: 'Restaurant location not configured. Contact support.' };
   }

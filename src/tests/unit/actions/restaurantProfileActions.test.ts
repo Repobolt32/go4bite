@@ -26,6 +26,7 @@ vi.mock('@/lib/logger', () => ({
 import {
   getRestaurantProfile,
   saveRestaurantProfile,
+  saveRestaurantLocation,
   getPublicCheckoutConfig,
 } from '@/app/actions/restaurantProfileActions';
 import { revalidatePath } from 'next/cache';
@@ -467,5 +468,54 @@ describe('getPublicCheckoutConfig (VC-6)', () => {
       success: true,
       data: { taxEnabled: false, gstRate: 5 },
     });
+  });
+});
+
+describe('saveRestaurantLocation', () => {
+  it('returns Unauthorized and never touches db when session invalid', async () => {
+    authMocks.verifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+    const res = await saveRestaurantLocation({ lat: 12.9716, lng: 77.5946 });
+    expect(res).toEqual({ success: false, error: 'Unauthorized' });
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it('rejects zero and out-of-range coordinates', async () => {
+    expect((await saveRestaurantLocation({ lat: 0, lng: 0 })).success).toBe(false);
+    expect((await saveRestaurantLocation({ lat: 91, lng: 77.59 })).success).toBe(false);
+    expect((await saveRestaurantLocation({ lat: 12.97, lng: 181 })).success).toBe(false);
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it('upserts app_settings and syncs restaurants, then revalidates', async () => {
+    const appUpsert = vi.fn(async () => ({ error: null }));
+    const updateEq = vi.fn(async () => ({ error: null }));
+    const update = vi.fn(() => ({ eq: updateEq }));
+    db.from.mockImplementation((table: string) => {
+      if (table === 'app_settings') return { upsert: appUpsert };
+      if (table === 'restaurants') return { update };
+      throw new Error(`unexpected table ${table}`);
+    });
+
+    const res = await saveRestaurantLocation({ lat: 12.9716, lng: 77.5946 });
+
+    expect(res).toEqual({ success: true, data: { lat: 12.9716, lng: 77.5946 } });
+    expect(db.from).toHaveBeenCalledWith('app_settings');
+    expect(appUpsert).toHaveBeenCalledWith({ id: '1', resto_lat: 12.9716, resto_lng: 77.5946 });
+    expect(db.from).toHaveBeenCalledWith('restaurants');
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ latitude: 12.9716, longitude: 77.5946 })
+    );
+    expect(updateEq).toHaveBeenCalledWith('restaurant_id', 'tenant-1');
+    expect(revalidatePath).toHaveBeenCalledWith('/admin/settings');
+    expect(revalidatePath).toHaveBeenCalledWith('/');
+    expect(revalidatePath).toHaveBeenCalledWith('/checkout');
+  });
+
+  it('returns the db error when the app_settings upsert fails', async () => {
+    db.from.mockReturnValue({
+      upsert: vi.fn(async () => ({ error: { message: 'write failed' } })),
+    } as unknown as ReturnType<typeof db.from>);
+    const res = await saveRestaurantLocation({ lat: 12.9716, lng: 77.5946 });
+    expect(res).toEqual({ success: false, error: 'write failed' });
   });
 });

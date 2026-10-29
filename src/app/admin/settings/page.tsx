@@ -2,6 +2,8 @@ import { verifyAdminSession } from '@/lib/auth';
 import ChangePasswordForm from '@/components/admin/ChangePasswordForm';
 import PaymentsSettingsForm from '@/components/admin/PaymentsSettingsForm';
 import RestaurantInfoForm from '@/components/admin/RestaurantInfoForm';
+import LocationSettingsForm from '@/components/admin/LocationSettingsForm';
+import { getRestoCoordinatesFromDb } from '@/lib/restoLocation';
 import PrinterSettingsTab from '@/components/admin/PrinterSettingsTab';
 import OrderSettingsForm from '@/components/admin/OrderSettingsForm';
 import Link from 'next/link';
@@ -24,6 +26,7 @@ export default async function AdminSettingsPage({
     );
   }
 
+  const coords = await getRestoCoordinatesFromDb().catch(() => null);
   const params = await searchParams;
   const raw = params.tab;
   const activeTab = (['info', 'orders', 'payments', 'password', 'printer'].includes(raw as string) ? raw : 'info') as
@@ -105,7 +108,12 @@ export default async function AdminSettingsPage({
 
       <div className="h-px bg-slate-200" />
 
-      {activeTab === 'info' && <RestaurantInfoForm />}
+      {activeTab === 'info' && (
+        <>
+          <RestaurantInfoForm />
+          <LocationSettingsForm initial={coords} apiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY} />
+        </>
+      )}
       {activeTab === 'orders' && <OrderSettingsForm />}
       {activeTab === 'printer' && <PrinterSettingsTab />}
       {activeTab === 'payments' && <PaymentsSettingsForm />}

@@ -6,8 +6,12 @@ import { loadGoogleMaps } from '@/lib/googleMapsLoader';
 type LatLng = { lat: number; lng: number };
 
 export default function MapPinPicker({
-  apiKey, initial, onChange,
-}: { apiKey?: string; initial?: LatLng; onChange: (p: LatLng) => void }) {
+  apiKey, initial, onChange, theme = 'dark',
+}: { apiKey?: string; initial?: LatLng; onChange: (p: LatLng) => void; theme?: 'dark' | 'light' }) {
+  const isLight = theme === 'light';
+  const inputClasses = isLight
+    ? 'w-full mt-1 p-2 bg-white border border-gray-200 rounded-xl text-gray-900'
+    : 'w-full mt-1 p-2 bg-white/5 border border-white/10 rounded-xl text-white';
   const mapRef = useRef<HTMLDivElement>(null);
   const [manual, setManual] = useState<LatLng>(initial ?? { lat: 0, lng: 0 });
   const [error, setError] = useState('');
@@ -40,16 +44,16 @@ export default function MapPinPicker({
         <label className="text-xs font-bold uppercase text-gray-500">Latitude
           <input aria-label="Latitude" type="number" step="any" value={manual.lat}
             onChange={e => { const lat = Number(e.target.value); setManual({ ...manual, lat }); onChange({ ...manual, lat }); }}
-            className="w-full mt-1 p-2 bg-white/5 border border-white/10 rounded-xl text-white" />
+            className={inputClasses} />
         </label>
         <label className="text-xs font-bold uppercase text-gray-500">Longitude
           <input aria-label="Longitude" type="number" step="any" value={manual.lng}
             onChange={e => { const lng = Number(e.target.value); setManual({ ...manual, lng }); onChange({ ...manual, lng }); }}
-            className="w-full mt-1 p-2 bg-white/5 border border-white/10 rounded-xl text-white" />
+            className={inputClasses} />
         </label>
-        {error && <p className="col-span-2 text-red-400 text-xs">{error}</p>}
+        {error && <p className={`col-span-2 text-xs ${isLight ? 'text-red-500' : 'text-red-400'}`}>{error}</p>}
       </div>
     );
   }
-  return <div ref={mapRef} data-testid="map-pin" className="h-72 w-full rounded-2xl overflow-hidden border border-white/10" />;
+  return <div ref={mapRef} data-testid="map-pin" className={`h-72 w-full rounded-2xl overflow-hidden border ${isLight ? 'border-gray-200' : 'border-white/10'}`} />;
 }

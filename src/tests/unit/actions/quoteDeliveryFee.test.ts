@@ -7,6 +7,14 @@ const rateLimitState = vi.hoisted(() => ({ allow: true }));
 vi.mock('@/lib/rateLimit', () => ({
   rateLimit: vi.fn(() => ({ allowed: rateLimitState.allow, remaining: 59 })),
 }));
+// Coordinates now resolve DB-first (T-8); keep these tests focused on the
+// distance/fee path by pinning the resolved origin to the env coords.
+vi.mock('@/lib/restoLocation', () => ({
+  getRestoCoordinatesFromDb: vi.fn(async () => ({
+    lat: Number(process.env.NEXT_PUBLIC_RESTO_LAT),
+    lng: Number(process.env.NEXT_PUBLIC_RESTO_LNG),
+  })),
+}));
 
 let fetchMock: ReturnType<typeof vi.fn>;
 import { quoteDeliveryFee } from '@/app/actions/distanceActions';

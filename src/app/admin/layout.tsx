@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import AdminSearchBar from '@/components/admin/AdminSearchBar';
+import HealthBanner from '@/components/admin/HealthBanner';
 import { getTodayCancelledOrders } from '@/app/actions/adminActions';
 import { getConfirmedOrders, getAutoCompletedOrders, type AutoCompletedOrder } from '@/app/actions/ownerActions';
 import { Database } from '@/types/database.types';
@@ -457,6 +458,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
       </aside>
       <main className="flex-1 flex flex-col min-w-0 relative">
+        <HealthBanner />
         <header className="h-20 bg-white/80 backdrop-blur-md border-b border-slate-100 px-4 md:px-10 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-4">
             <button

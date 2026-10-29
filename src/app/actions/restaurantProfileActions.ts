@@ -8,6 +8,7 @@ import { getDeploymentTenantId } from '@/lib/razorpayCredentials';
 import { headers } from 'next/headers';
 import { getClientIp } from '@/lib/clientIp';
 import { rateLimit } from '@/lib/rateLimit';
+import { isValidLatLng } from '@/lib/validation';
 
 const MISSING_TABLE_MESSAGE =
   'Restaurant profile table missing \u2014 run `npx supabase db push` on this clone, then retry.';
@@ -330,6 +331,68 @@ export async function saveRestaurantProfile(input: {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to save restaurant profile';
     logger.error('saveRestaurantProfile failed:', err);
+    return { success: false, error: message };
+  }
+}
+
+export async function saveRestaurantLocation(input: { lat: number; lng: number }) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+
+  if (!isValidLatLng(input.lat, input.lng) || (input.lat === 0 && input.lng === 0)) {
+    return { success: false, error: 'Enter a valid restaurant latitude and longitude.' };
+  }
+
+  let tenantId: string | null;
+  try {
+    tenantId = await getDeploymentTenantId();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to resolve tenant';
+    logger.error('saveRestaurantLocation tenant resolution failed:', err);
+    return { success: false, error: message };
+  }
+
+  if (!tenantId) {
+    return {
+      success: false,
+      error: 'Restaurant is not configured. Set NEXT_PUBLIC_RESTO_ID and run docs/clone-config.sql step 3.',
+    };
+  }
+
+  try {
+    const { error } = await supabaseAdmin.from('app_settings').upsert({
+      id: '1',
+      resto_lat: input.lat,
+      resto_lng: input.lng,
+    });
+
+    if (error) {
+      logger.error('Failed to save restaurant location:', error);
+      return { success: false, error: error.message };
+    }
+
+    const { error: restaurantError } = await supabaseAdmin
+      .from('restaurants')
+      .update({
+        latitude: input.lat,
+        longitude: input.lng,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('restaurant_id', tenantId);
+
+    if (restaurantError) {
+      logger.error('Failed to sync restaurant location:', restaurantError);
+      return { success: false, error: restaurantError.message };
+    }
+
+    revalidatePath('/admin/settings');
+    revalidatePath('/');
+    revalidatePath('/checkout');
+
+    return { success: true, data: { lat: input.lat, lng: input.lng } };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to save restaurant location';
+    logger.error('saveRestaurantLocation failed:', err);
     return { success: false, error: message };
   }
 }
