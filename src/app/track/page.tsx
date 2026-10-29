@@ -3,11 +3,31 @@ import { verifyCustomerSession } from '@/lib/auth';
 import Header from '@/components/Header';
 import Link from 'next/link';
 import { ShoppingBag } from 'lucide-react';
+import { getRecentOrdersForSession } from '@/app/actions/trackActions';
+import RecentOrdersList from '@/components/track/RecentOrdersList';
+import TrackRecoveryForm from '@/components/track/TrackRecoveryForm';
+import { logger } from '@/lib/logger';
 
 export default async function TrackPage() {
   const result = await verifyCustomerSession();
   if (result.success && result.session?.phone) {
     redirect(`/track/${encodeURIComponent(result.session.phone)}`);
+  }
+
+  if (result.success && (result.session?.orderIds.length ?? 0) > 0) {
+    let orders: Awaited<ReturnType<typeof getRecentOrdersForSession>> = [];
+    try {
+      orders = await getRecentOrdersForSession();
+    } catch (err) {
+      logger.error('[TrackPage] getRecentOrdersForSession failed:', err);
+      orders = [];
+    }
+    return (
+      <div className="customer-type min-h-screen bg-gray-50 flex flex-col">
+        <Header variant="light" />
+        <RecentOrdersList orders={orders} />
+      </div>
+    );
   }
 
   return (
@@ -31,6 +51,8 @@ export default async function TrackPage() {
           >
             Browse Menu
           </Link>
+
+          <TrackRecoveryForm />
 
           <p className="mt-8 text-center text-xs font-bold text-gray-300 uppercase tracking-widest leading-relaxed">
             Real-time Updates • Live Delivery Status

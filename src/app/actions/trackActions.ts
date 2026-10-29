@@ -1,15 +1,15 @@
 "use server";
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { verifyCustomerSession } from '@/lib/auth';
+import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
 import type { OrderRecord, OrderSummary, OrderRow } from '@/types/orders';
 import { toOrderRecord, toOrderSummary } from '@/types/orders';
-import { isValidUUID } from '@/lib/validation';
+import { isValidUUID, isValidPhone } from '@/lib/validation';
 import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import { logger } from '@/lib/logger';
 import { rateLimit } from '@/lib/rateLimit';
 import { CANCEL_FREE_WINDOW_SECONDS, computeCancellationRefund, resolveCancelStage, type CancelRefundPreview } from '@/lib/cancellation';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 
 // BUG-064 follow-up: rate limits are scoped per (client, order) so independent
 // viewers of one shared tracking link never starve each other. The legacy
@@ -214,6 +214,104 @@ export async function getOrdersByPhone(phone: string): Promise<OrderSummary[]> {
     if (!isAActive && isBActive) return 1;
     return 0; // Maintain created_at order if both are same category
   });
+}
+
+export async function getRecentOrdersForSession(): Promise<OrderSummary[]> {
+  const auth = await verifyCustomerSession();
+  if (!auth.success || !auth.session) return [];
+  if (auth.session.orderIds.length === 0) return [];
+
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .select('id, friendly_id, order_status, total_amount, created_at, items')
+      .in('id', auth.session.orderIds)
+      .order('created_at', { ascending: false })
+      .limit(10);
+
+    if (error) {
+      logger.error('Error fetching orders:', error);
+      return [];
+    }
+
+    const activeStatuses = ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'created'];
+
+    return (data ?? []).map(toOrderSummary).sort((a, b) => {
+      const isAActive = activeStatuses.includes(a.order_status || '');
+      const isBActive = activeStatuses.includes(b.order_status || '');
+      if (isAActive && !isBActive) return -1;
+      if (!isAActive && isBActive) return 1;
+      return 0;
+    });
+  } catch (err) {
+    logger.error('Error fetching orders:', err);
+    return [];
+  }
+}
+
+export async function recoverOrdersByPhone(
+  phone: string
+): Promise<{ success: boolean; data?: OrderSummary[]; error?: string }> {
+  if (!isValidPhone(phone)) {
+    return { success: false, error: 'Invalid phone' };
+  }
+
+  const ip = await clientKey();
+  const ipLimit = rateLimit(`track_recover_ip_${ip}`, 5);
+  const phoneLimit = rateLimit(`track_recover_phone_${phone}`, 3);
+  if (!ipLimit.allowed || !phoneLimit.allowed) {
+    return { success: false, error: 'Too many attempts. Try again in a minute.' };
+  }
+
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .select('id, friendly_id, order_status, total_amount, created_at, items')
+      .eq('customer_phone', phone)
+      .order('created_at', { ascending: false })
+      .limit(5);
+
+    if (error) {
+      logger.error('Error fetching orders:', error);
+      return { success: false, error: 'Failed to load orders' };
+    }
+
+    if (!data || data.length === 0) {
+      return { success: true, data: [] };
+    }
+
+    const activeStatuses = ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'created'];
+    const orders = data.map(toOrderSummary).sort((a, b) => {
+      const isAActive = activeStatuses.includes(a.order_status || '');
+      const isBActive = activeStatuses.includes(b.order_status || '');
+      if (isAActive && !isBActive) return -1;
+      if (!isAActive && isBActive) return 1;
+      return 0;
+    });
+
+    const orderIds = [...new Set(orders.map((o) => o.id))];
+    try {
+      const token = await signCustomerSession('', orderIds, false);
+      const cookieStore = await cookies();
+      cookieStore.set('customer_session', token, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        maxAge: 60 * 60 * 24 * 7,
+        path: '/',
+      });
+    } catch (err) {
+      logger.error('[recoverOrdersByPhone] failed to mint session:', err);
+      return { success: false, error: 'Failed to load orders' };
+    }
+
+    logger.warn('[recoverOrdersByPhone] recovered orders', { count: orderIds.length });
+
+    return { success: true, data: orders };
+  } catch (err) {
+    logger.error('Error fetching orders:', err);
+    return { success: false, error: 'Failed to load orders' };
+  }
 }
 
 export type OrderLookupResult =
