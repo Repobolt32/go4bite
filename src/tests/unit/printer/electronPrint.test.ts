@@ -12,11 +12,15 @@ import bill from '../../../../electron/printer/bill.js';
 // @ts-ignore CJS module; `electron` require yields no `app` under vitest, which the
 // service tolerates (loadPrintConfig catches) — only non-printing branches are tested.
 import printService from '../../../../electron/printer/printReceipt.js';
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore CJS module consumed from electron/ (outside src)
+import format from '../../../../electron/printer/format.js';
 
 const { computeBillMath } = billMath;
 const { buildKOT } = kot;
 const { buildBill } = bill;
 const { testPrint, validateIp } = printService;
+const { row } = format;
 
 function makePrinterStub() {
   const calls: string[] = [];
@@ -183,6 +187,31 @@ describe('buildBill', () => {
     expect(p.calls.some((c) => c.includes('Visit Soon'))).toBe(true);
     expect(p.calls.some((c) => c.includes('GSTIN'))).toBe(false);
     expect(p.calls.some((c) => c.includes('FSSAI'))).toBe(false);
+  });
+});
+
+describe('width-aware layout', () => {
+  it('pads label/value rows to the configured width', () => {
+    expect(row('Sub Total', '479.00', 48)).toHaveLength(48);
+    expect(row('Sub Total', '479.00', 32)).toHaveLength(32);
+    expect(row('GRAND TOTAL', 'Rs. 522.95', 42)).toHaveLength(42);
+  });
+
+  it('keeps KOT item lines within 32 characters', () => {
+    const p = makePrinterStub();
+    buildKOT(p, dto, 32);
+    const item = p.calls.find((c) => c.includes('Chicken Chilli Dry'));
+    expect(item).toBeDefined();
+    expect(item!.replace('println:', '')).toHaveLength(32);
+  });
+
+  it('keeps bill item and total rows within 32 characters', () => {
+    const p = makePrinterStub();
+    buildBill(p, dto, 32);
+    const item = p.calls.find((c) => c.includes('1 x Chicken Chilli'));
+    const total = p.calls.find((c) => c.includes('GRAND TOTAL'));
+    expect(item!.replace('println:', '')).toHaveLength(32);
+    expect(total!.replace('println:', '')).toHaveLength(32);
   });
 });
 

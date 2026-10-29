@@ -8,9 +8,11 @@ function money(n) {
   return Number(n || 0).toFixed(2);
 }
 
-function row(label, value) {
-  const l = label.length > 36 ? label.slice(0, 36) : label.padEnd(36);
-  return `${l}${String(value).padStart(12)}`;
+function row(label, value, width = 48) {
+  const valueWidth = 12;
+  const labelWidth = Math.max(1, width - valueWidth);
+  const l = label.length > labelWidth ? label.slice(0, labelWidth) : label.padEnd(labelWidth);
+  return `${l}${String(value).padStart(valueWidth)}`;
 }
 
 module.exports = { formatDateTime, money, row };

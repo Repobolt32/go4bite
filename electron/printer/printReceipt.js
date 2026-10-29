@@ -9,18 +9,26 @@ function configPath() {
   return path.join(app.getPath('userData'), 'print-config.json');
 }
 
+const ALLOWED_WIDTHS = [32, 35, 42, 48];
+
+function normalizeCharsPerLine(value) {
+  const n = Number(value);
+  return ALLOWED_WIDTHS.includes(n) ? n : 48;
+}
+
 // Accepts a legacy string IP, a legacy { ip }, or the new connection object.
 function normalizePrintConfig(parsed) {
   if (!parsed) return null;
   if (typeof parsed === 'string') parsed = { ip: parsed };
   if (typeof parsed !== 'object') return null;
 
+  const charsPerLine = normalizeCharsPerLine(parsed.charsPerLine);
   if (parsed.connectionType === 'wired') {
     const printerName = String(parsed.printerName || '').trim();
-    return printerName ? { connectionType: 'wired', printerName } : null;
+    return printerName ? { connectionType: 'wired', printerName, charsPerLine } : null;
   }
   const ip = String(parsed.ip || '').trim();
-  return ip ? { connectionType: 'wireless', ip } : null;
+  return ip ? { connectionType: 'wireless', ip, charsPerLine } : null;
 }
 
 function loadPrintConfig() {
@@ -63,14 +71,14 @@ function makePrinter(cfg) {
     return new ThermalPrinter({
       type: PrinterTypes.EPSON,
       interface: `printer:${cfg.printerName}`,
-      width: 48,
+      width: cfg.charsPerLine,
       driver,
     });
   }
   return new ThermalPrinter({
     type: PrinterTypes.EPSON,
     interface: `tcp://${cfg.ip}:9100`,
-    width: 48,
+    width: cfg.charsPerLine,
     options: { timeout: 3000 },
   });
 }
@@ -94,8 +102,8 @@ async function printReceipt(kind, dto) {
   if (!cfg) return { ok: false, error: 'Printer not configured — choose a connection in Settings' };
   try {
     const printer = makePrinter(cfg);
-    if (kind === 'kot') buildKOT(printer, dto);
-    else buildBill(printer, dto);
+    if (kind === 'kot') buildKOT(printer, dto, cfg.charsPerLine);
+    else buildBill(printer, dto, cfg.charsPerLine);
     await printer.execute();
     return { ok: true };
   } catch (err) {
@@ -118,6 +126,7 @@ async function testPrint(configOrIp) {
     printer.println('PRINTER TEST');
     printer.bold(false);
     printer.println(cfg.connectionType === 'wired' ? `Printer: ${cfg.printerName}` : `IP: ${cfg.ip}`);
+    printer.println(`Width: ${cfg.charsPerLine} chars`);
     printer.cut();
     await printer.execute();
     return { ok: true };
@@ -127,5 +136,5 @@ async function testPrint(configOrIp) {
 }
 
 module.exports = {
-  printReceipt, testPrint, loadPrintConfig, savePrintConfig, validateIp, normalizePrintConfig, friendlyError,
+  printReceipt, testPrint, loadPrintConfig, savePrintConfig, validateIp, normalizePrintConfig, normalizeCharsPerLine, friendlyError,
 };

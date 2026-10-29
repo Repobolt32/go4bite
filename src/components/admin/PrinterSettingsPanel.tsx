@@ -9,7 +9,10 @@ interface PrintConfig {
   connectionType: ConnectionType;
   ip?: string;
   printerName?: string;
+  charsPerLine: number;
 }
+
+const WIDTH_OPTIONS = [32, 35, 42, 48] as const;
 
 interface PrintApi {
   getPrintConfig: () => Promise<PrintConfig | null>;
@@ -22,6 +25,7 @@ export default function PrinterSettingsPanel() {
   const [connectionType, setConnectionType] = useState<ConnectionType>('wireless');
   const [ip, setIp] = useState('');
   const [printerName, setPrinterName] = useState('');
+  const [charsPerLine, setCharsPerLine] = useState<number>(48);
   const [visible, setVisible] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -36,6 +40,9 @@ export default function PrinterSettingsPanel() {
         setConnectionType(cfg.connectionType === 'wired' ? 'wired' : 'wireless');
         if (cfg.ip) setIp(cfg.ip);
         if (cfg.printerName) setPrinterName(cfg.printerName);
+        if (WIDTH_OPTIONS.includes(cfg.charsPerLine as (typeof WIDTH_OPTIONS)[number])) {
+          setCharsPerLine(cfg.charsPerLine);
+        }
       })
       .catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : 'Failed to load printer settings';
@@ -49,8 +56,8 @@ export default function PrinterSettingsPanel() {
   const api = () => (window as unknown as { electronAPI: PrintApi }).electronAPI;
   const buildConfig = (): PrintConfig =>
     connectionType === 'wired'
-      ? { connectionType: 'wired', printerName: printerName.trim() }
-      : { connectionType: 'wireless', ip: ip.trim() };
+      ? { connectionType: 'wired', printerName: printerName.trim(), charsPerLine }
+      : { connectionType: 'wireless', ip: ip.trim(), charsPerLine };
   const ready = connectionType === 'wired' ? printerName.trim().length > 0 : ip.trim().length > 0;
 
   const save = async () => {
@@ -132,6 +139,18 @@ export default function PrinterSettingsPanel() {
           </p>
         </>
       )}
+
+      <label className="mt-4 block text-sm font-bold text-gray-700" htmlFor="printer-width">Characters per line</label>
+      <select
+        id="printer-width"
+        value={charsPerLine}
+        onChange={(e) => setCharsPerLine(Number(e.target.value))}
+        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
+      >
+        {WIDTH_OPTIONS.map((width) => (
+          <option key={width} value={width}>{width} characters</option>
+        ))}
+      </select>
 
       <div className="mt-4 flex gap-2">
         <button

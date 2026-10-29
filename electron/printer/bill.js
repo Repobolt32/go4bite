@@ -1,12 +1,14 @@
 const { formatDateTime, money, row } = require('./format');
 const { computeBillMath } = require('./billMath');
 
-function itemLine(item) {
+function itemLine(item, width = 48) {
+  const amountWidth = 11;
+  const leftWidth = Math.max(1, width - amountWidth);
   const qty = String(item.quantity || 0);
-  const name = String(item.name || '').slice(0, 30);
-  const left = `${qty} x ${name}`.slice(0, 37);
-  const amount = money(Number(item.price || 0) * Number(item.quantity || 0)).padStart(11);
-  return left.padEnd(37) + amount;
+  const name = String(item.name || '');
+  const left = `${qty} x ${name}`.slice(0, leftWidth);
+  const amount = money(Number(item.price || 0) * Number(item.quantity || 0)).padStart(amountWidth);
+  return left.padEnd(leftWidth) + amount;
 }
 
 function paymentLine(dto) {
@@ -14,7 +16,7 @@ function paymentLine(dto) {
   return dto.paymentStatus === 'paid' ? 'Paid Online' : 'Payment Pending';
 }
 
-function buildBill(printer, dto) {
+function buildBill(printer, dto, width = 48) {
   const r = dto.restaurant || {};
   const items = Array.isArray(dto.items) ? dto.items : [];
   const taxed =
@@ -56,26 +58,28 @@ function buildBill(printer, dto) {
   printer.drawLine();
 
   printer.alignLeft();
-  printer.println(`${'Qty Item'.padEnd(37)}${'Amount'.padStart(11)}`);
-  for (const item of items) printer.println(itemLine(item));
+  const amountWidth = 11;
+  const leftWidth = Math.max(1, width - amountWidth);
+  printer.println(`${'Qty Item'.padEnd(leftWidth)}${'Amount'.padStart(amountWidth)}`);
+  for (const item of items) printer.println(itemLine(item, width));
   printer.drawLine();
 
-  printer.println(row('Sub Total', money(dto.itemsSubtotal)));
-  if (discount > 0) printer.println(row('Discount', `-${money(discount)}`));
+  printer.println(row('Sub Total', money(dto.itemsSubtotal), width));
+  if (discount > 0) printer.println(row('Discount', `-${money(discount)}`, width));
   if (taxed) {
-    printer.println(row('Taxable Value', money(math.taxable)));
+    printer.println(row('Taxable Value', money(math.taxable), width));
     if (math.taxTotal > 0) {
-      printer.println(row(`CGST ${rate / 2}%`, money(math.cgst)));
-      printer.println(row(`SGST ${rate / 2}%`, money(math.sgst)));
+      printer.println(row(`CGST ${rate / 2}%`, money(math.cgst), width));
+      printer.println(row(`SGST ${rate / 2}%`, money(math.sgst), width));
     }
   }
-  if (Number(dto.deliveryFee) > 0) printer.println(row('Delivery Fee', money(dto.deliveryFee)));
+  if (Number(dto.deliveryFee) > 0) printer.println(row('Delivery Fee', money(dto.deliveryFee), width));
   if (math.roundOff !== 0) {
-    printer.println(row('Round off', `${math.roundOff > 0 ? '+' : ''}${money(math.roundOff)}`));
+    printer.println(row('Round off', `${math.roundOff > 0 ? '+' : ''}${money(math.roundOff)}`, width));
   }
   printer.bold(true);
   printer.setTextDoubleHeight();
-  printer.println(row('GRAND TOTAL', `Rs. ${money(dto.totalAmount)}`));
+  printer.println(row('GRAND TOTAL', `Rs. ${money(dto.totalAmount)}`, width));
   printer.setTextNormal();
   printer.bold(false);
   printer.drawLine();
