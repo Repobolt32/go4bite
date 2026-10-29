@@ -61,6 +61,17 @@ describe('composeCloneEnv', () => {
     const out = composeCloneEnv(base, { ...input, razorpayKeyId: 'rzp_live_new', razorpayKeySecret: 's' }, { jwtSecret: 'j', cronSecret: 'c' });
     expect(out).toContain('NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_new');
   });
+  it('keeps server and browser maps keys separate', () => {
+    const out = composeCloneEnv(base, { ...input, mapsKey: 'server-key', browserMapsKey: 'browser-key' }, { jwtSecret: 'j', cronSecret: 'c' });
+    expect(out).toContain('GOOGLE_MAPS_API_KEY=server-key');
+    expect(out).toContain('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=browser-key');
+  });
+  it('never writes the server maps key into the public env', () => {
+    const out = composeCloneEnv(base, { ...input, mapsKey: 'server-key' }, { jwtSecret: 'j', cronSecret: 'c' });
+    const publicLine = out.split('\n').find(l => l.startsWith('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY='));
+    expect(publicLine).toBe('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=');
+    expect(out).not.toContain('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=server-key');
+  });
 });
 
 describe('shouldSkipCopy', () => {

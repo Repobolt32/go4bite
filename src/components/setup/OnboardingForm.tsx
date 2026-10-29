@@ -31,6 +31,7 @@ export default function OnboardingForm({ apiKey }: Props) {
   const [razorpayKeySecret, setRazorpayKeySecret] = useState('');
   const [razorpayWebhookSecret, setRazorpayWebhookSecret] = useState('');
   const [mapsKey, setMapsKey] = useState('');
+  const [browserMapsKey, setBrowserMapsKey] = useState('');
   const [deployUrl, setDeployUrl] = useState('');
   const [token, setToken] = useState('');
 
@@ -58,6 +59,7 @@ export default function OnboardingForm({ apiKey }: Props) {
       razorpayKeySecret: razorpayKeySecret || undefined,
       razorpayWebhookSecret: razorpayWebhookSecret || undefined,
       mapsKey: mapsKey || undefined,
+      browserMapsKey: browserMapsKey || undefined,
       deployUrl: deployUrl || undefined,
       menuDraft: draft,
     };
@@ -182,7 +184,8 @@ export default function OnboardingForm({ apiKey }: Props) {
           <label className="block">Razorpay Key Id<input aria-label="Razorpay Key Id" value={razorpayKeyId} onChange={(e) => setRazorpayKeyId(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
           <label className="block">Razorpay Key Secret<input aria-label="Razorpay Key Secret" value={razorpayKeySecret} onChange={(e) => setRazorpayKeySecret(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
           <label className="block">Razorpay Webhook Secret<input aria-label="Razorpay Webhook Secret" value={razorpayWebhookSecret} onChange={(e) => setRazorpayWebhookSecret(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
-          <label className="block">Google Maps Key<input aria-label="Google Maps Key" value={mapsKey} onChange={(e) => setMapsKey(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
+          <label className="block">Google Maps Server Key<input aria-label="Google Maps Server Key" value={mapsKey} onChange={(e) => setMapsKey(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
+          <label className="block">Google Maps Browser Key<input aria-label="Google Maps Browser Key" value={browserMapsKey} onChange={(e) => setBrowserMapsKey(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
           <label className="block">Deploy URL<input aria-label="Deploy URL" value={deployUrl} onChange={(e) => setDeployUrl(e.target.value)} placeholder="https://..." className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
         </div>
       </details>

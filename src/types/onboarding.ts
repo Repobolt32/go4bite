@@ -26,6 +26,7 @@ export interface OnboardingInput {
   razorpayKeySecret?: string;
   razorpayWebhookSecret?: string;
   mapsKey?: string;
+  browserMapsKey?: string;
   deployUrl?: string;
   menuDraft?: MenuDraftItem[];
 }

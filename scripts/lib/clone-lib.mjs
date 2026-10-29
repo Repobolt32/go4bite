@@ -74,10 +74,8 @@ export function composeCloneEnv(baseContent, input, generated) {
   setLine(lines, 'RAZORPAY_KEY_ID', input.razorpayKeyId ?? '');
   setLine(lines, 'RAZORPAY_KEY_SECRET', input.razorpayKeySecret ?? '');
   setLine(lines, 'RAZORPAY_WEBHOOK_SECRET', input.razorpayWebhookSecret ?? '');
-  if (input.mapsKey) {
-    setLine(lines, 'GOOGLE_MAPS_API_KEY', input.mapsKey);
-    setLine(lines, 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY', input.mapsKey);
-  }
+  if (input.mapsKey) setLine(lines, 'GOOGLE_MAPS_API_KEY', input.mapsKey);
+  setLine(lines, 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY', input.browserMapsKey ?? '');
   return lines.join('\n');
 }
 
