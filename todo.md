@@ -34,34 +34,31 @@ or adding a client flag is not a fix.
 
 - [ ] **T-1 Redirect app on `go4bite.com`.**
   - [ ] Point `go4bite.com` at a small Vercel project (or the template).
-  - [ ] Resolve first path segment → restaurant deployment; `302` +
+  - [x] Resolve first path segment → restaurant deployment; `302` +
     `Cache-Control: no-store`.
-  - [ ] Reserved slugs: `admin`, `api`, `track`, `checkout`, `rider`, `setup`,
+  - [x] Reserved slugs: `admin`, `api`, `track`, `checkout`, `rider`, `setup`,
     `www`, `app`, `login`, `assets`.
   - [ ] Add `*.go4bite.com` wildcard DNS + cert (Hostinger → Vercel
     nameservers, or delegate `_acme-challenge`).
   - [ ] Add `<slug>.go4bite.com` to each clone's Vercel project.
-- [ ] **T-2 COD forced ON for trial clones.** Today `NEXT_PUBLIC_ENABLE_COD`
-  defaults to `false` (`CheckoutForm.tsx:30`, `.env.example:21`,
-  `orderActions.ts:482`). Clone script must set `true` for trials.
+- [x] **T-2 COD forced ON for trial clones.** `clone-lib` now writes
+  `NEXT_PUBLIC_ENABLE_COD=true` by default (`enableCod: false` opts out).
 - [ ] **T-3 Owner order alert when the admin tab is closed.** Today the bell
   needs an open tab or Electron (`admin/layout.tsx:177-207`,
   `BellNotification.tsx:37-58`). Decide: require Electron for trials, or add
   web push/email.
-- [ ] **T-4 Admin password reset for the operator.** `ADMIN_PASSWORD` is
-  ignored once `owner_credentials` has a hash (`authActions.ts:40-60`). Add
-  `npm run reset-password -- <slug>`.
-- [ ] **T-5 `CRON_SECRET` + admin health banner.** Missing secret → `503`
-  fail-closed (`cronAuth.ts:15-22`), refunds/reconcile never run. Add to clone
-  checklist + red banner when `/api/health` is degraded.
-- [ ] **T-6 Maps/coords validation at onboarding.** Missing
-  `NEXT_PUBLIC_RESTO_LAT/LNG` or key → checkout fails with a generic error
-  (`validation.ts:33-36`, `orderActions.ts:268-281`). Fail onboarding early.
-- [ ] **T-7 Printer settings.** One printer per restaurant; configurable
-  connection (IP:9100 or Windows name), characters/line (32/35/42/48), Test
-  Print. No per-brand code.
-- [ ] **T-8 Location edit in Settings.** Map pin + lat/lng, same validation as
-  onboarding.
+- [x] **T-4 Admin password reset for the operator.** `npm run reset-password --
+  <slug>` upserts `owner_credentials` (`scripts/reset-password.mjs`); running it
+  against a real DB is an operator step.
+- [x] **T-5 `CRON_SECRET` + admin health banner.** Health banner polls
+  `/api/health` every 5 min; clone checklist covers `CRON_SECRET`. Setting the
+  Vercel secret is an operator step.
+- [x] **T-6 Maps/coords validation at onboarding.** Missing Maps keys or
+  `0,0` coords now fail validation; both keys are required in the form.
+- [x] **T-7 Printer settings.** Connection + characters/line (32/35/42/48,
+  default 48) + Test Print; hardware check is operator-only.
+- [x] **T-8 Location edit in Settings.** Map pin + lat/lng saved to
+  `app_settings`; checkout/order/distance read DB coords with env fallback.
 - [ ] **T-9 Track fix: verify + commit.** Uncommitted
   `getRecentOrdersForSession` / `recoverOrdersByPhone`, `RecentOrdersList`,
   `TrackRecoveryForm`, tests. Run lint + targeted vitest + build, then commit.
@@ -71,26 +68,26 @@ or adding a client flag is not a fix.
   tree ships to every clone.
 - [ ] **T-11 Google Maps quotas + budget alert.** Daily cap on Maps JavaScript
   + Routes; billing budget alert. Console step.
-- [ ] **T-12 Terms / Privacy pages.** Placeholder legal pages before outreach.
+- [x] **T-12 Terms / Privacy pages.** Placeholder pages linked from checkout;
+  legal approval is pending.
 
 ---
 
 ## P1 — Trial polish (non-blocking)
 
-- [ ] **P-1 LicenseLock hides the whole menu.** Spec wants browsable menu +
-  blocked checkout (`HomeClient.tsx:71`, `checkout/page.tsx:39`).
+- [x] **P-1 LicenseLock hides the whole menu.** `HomeClient` now keeps the menu
+  browsable with a banner; checkout still shows the full lock.
 - [ ] **P-2 Delivery fee slabs + hours not editable.** Hardcoded
   `src/lib/pricing.ts`; `open_time/close_time` not exposed
   (`settingsActions.ts:36-75`).
-- [ ] **P-3 Online pay hidden with no explanation.** Button disappears when no
-  keys (`CheckoutForm.tsx:29`); show "Online pay disabled" in admin + checkout.
-- [ ] **P-4 Razorpay webhook config check.** Missing
-  `RAZORPAY_WEBHOOK_SECRET` / tenant mismatch → `500`
-  (`webhook/razorpay/route.ts:25-36`). Only relevant if online pay is enabled.
+- [x] **P-3 Online pay hidden with no explanation.** Checkout + admin now show
+  "Online payment is disabled" when keys are missing.
+- [x] **P-4 Razorpay webhook config check.** Returns `503` with a clear config
+  reason for missing secret or tenant/credential failure.
 - [ ] **P-5 No customer WhatsApp/SMS confirmation.** Success page only
   (`checkout/success/page.tsx:30-45`).
-- [ ] **P-6 Rider APK optional.** Browser `/rider/login` works; APK needs
-  `google-services.json` + FCM envs. Document it.
+- [x] **P-6 Rider APK optional.** Browser `/rider/login` documented as the
+  default in `docs/DEPLOY-CHECKLIST.md`; APK needs `google-services.json` + FCM.
 
 ---
 
@@ -114,15 +111,18 @@ or adding a client flag is not a fix.
 
 - [ ] **VC-1.1** Rotate leaked keys + purge git history (UNRUN).
 - [ ] **VC-1.2** Verify installer artifact contains no credentials (UNRUN).
-- [ ] **VC-1.3** Re-verify `.next/static` secret scan runs in CI (UNRUN).
+- [x] **VC-1.3** `.next/static` secret scan runs in CI
+  (`scripts/scan-build-secrets.mjs`, after `npm run build`).
 - [ ] **VC-4.5** Anon-key RLS/RPC probe — `rider_locations` anon read is a known
   exception; verify all privileged RPCs deny anon (UNRUN).
 - [ ] **VC-OPEN-1** Apply `20261019000000_harden_dish_ratings.sql` to the live
   DB (deployment step).
-- [ ] **VC-OPEN-2** Rider logout offline-marking race
-  (`rider/dashboard/page.test.tsx:292`).
-- [ ] Verify whether batch **P21** (Redis/Upstash limiter), **P8** (push token
-  scoping), **P6** (quoteOrder throttle) are still open.
+- [x] **VC-OPEN-2** Rider logout now marks `is_online: false` in the same
+  server-side update that bumps `token_version`, so a failed client write cannot
+  leave the rider online.
+- [x] Verified **P8** (push token scoping) and **P6** (`quoteOrder` license gate
+  + 10/min per-IP limit) are already fixed. **P21** (Redis/Upstash limiter)
+  remains deferred by owner decision (documented in `src/lib/rateLimit.ts`).
 
 ---
 
