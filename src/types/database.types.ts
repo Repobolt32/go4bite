@@ -147,6 +147,9 @@ export type Database = {
           rating_display_threshold: number
           resto_lat: number | null
           resto_lng: number | null
+          rider_pay_per_km: number
+          rider_pay_up_to_2_km: number
+          rider_pay_up_to_3_5_km: number
           updated_at: string | null
         }
         Insert: {
@@ -156,6 +159,9 @@ export type Database = {
           rating_display_threshold?: number
           resto_lat?: number | null
           resto_lng?: number | null
+          rider_pay_per_km?: number
+          rider_pay_up_to_2_km?: number
+          rider_pay_up_to_3_5_km?: number
           updated_at?: string | null
         }
         Update: {
@@ -165,6 +171,9 @@ export type Database = {
           rating_display_threshold?: number
           resto_lat?: number | null
           resto_lng?: number | null
+          rider_pay_per_km?: number
+          rider_pay_up_to_2_km?: number
+          rider_pay_up_to_3_5_km?: number
           updated_at?: string | null
         }
         Relationships: []
