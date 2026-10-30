@@ -115,6 +115,17 @@ mutate shared DB state. Debugging a flake? Re-run the single spec with
 works." Skipping tiers silently is the only sin; the full suite is not required
 for a 5-line change.
 
+## Fact Discipline (hard rule)
+
+For ANY checkable claim — versions, CLIs, APIs, repos, prices, benchmarks,
+doc contents — verify with a tool (Tavily search/extract, `gh`, `--version`,
+file read) BEFORE stating it. Append `[verified: <source or command>]` to the
+claim. If you did not verify it, write `[unverified]` — never state it as fact.
+Long sessions, compressed context, and "I remember" are exactly when this
+matters most. Verify with the right tool: `gh`/file reads for GitHub and local
+facts, Tavily for the open web. If a tool result contradicts a prior claim,
+correct the claim explicitly in the next message.
+
 ## CI Gates
 
 `.github/workflows/ci.yml` is the enforcement layer:
