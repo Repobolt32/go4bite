@@ -64,6 +64,9 @@ describe('validateDeliveryFeeConfig', () => {
   });
   it('rejects a per-km rate <= 0', () => {
     expect(validateDeliveryFeeConfig({ ...DEFAULT_DELIVERY_FEE_CONFIG, after5PerKm: 0 })).toBeTruthy();
+    expect(validateDeliveryFeeConfig({ ...DEFAULT_DELIVERY_FEE_CONFIG, after5PerKm: -1 })).toBeTruthy();
+    expect(validateDeliveryFeeConfig({ ...DEFAULT_DELIVERY_FEE_CONFIG, after5PerKm: 5.5 })).toBeTruthy();
+    expect(validateDeliveryFeeConfig({ ...DEFAULT_DELIVERY_FEE_CONFIG, after5PerKm: 10001 })).toBeTruthy();
   });
 });
 
@@ -82,5 +85,7 @@ describe('deliveryFeeConfigFromRow', () => {
       upTo2Km: 40,
     });
     expect(deliveryFeeConfigFromRow({ delivery_fee_upto_2_km: '-5' })).toEqual(DEFAULT_DELIVERY_FEE_CONFIG);
+    expect(deliveryFeeConfigFromRow({ delivery_fee_upto_2_km: null })).toEqual(DEFAULT_DELIVERY_FEE_CONFIG);
+    expect(deliveryFeeConfigFromRow({ delivery_fee_upto_2_km: '' })).toEqual(DEFAULT_DELIVERY_FEE_CONFIG);
   });
 });

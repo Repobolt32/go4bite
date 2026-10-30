@@ -8,11 +8,13 @@ export interface DeliveryFeeConfig {
   after5PerKm: number;
 }
 
-function envInt(name: string, fallback: number): number {
+const MAX_FEE_VALUE = 10000;
+
+function envInt(name: string, fallback: number, min: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const parsed = Number.parseInt(raw, 10);
-  if (Number.isNaN(parsed) || parsed < 0) {
+  if (Number.isNaN(parsed) || parsed < min || parsed > MAX_FEE_VALUE) {
     logger.warn(`[deliveryFee] invalid ${name}="${raw}", falling back to default ${fallback}`);
     return fallback;
   }
@@ -20,16 +22,15 @@ function envInt(name: string, fallback: number): number {
 }
 
 export const DEFAULT_DELIVERY_FEE_CONFIG: DeliveryFeeConfig = {
-  upTo2Km: envInt('DELIVERY_FEE_UPTO_2KM', 30),
-  upTo3Km: envInt('DELIVERY_FEE_UPTO_3KM', 35),
-  upTo5Km: envInt('DELIVERY_FEE_UPTO_5KM', 45),
-  after5Base: envInt('AFTER_5KM_BASE', 15),
-  after5PerKm: envInt('AFTER_5KM_PER_KM', 7),
+  upTo2Km: envInt('DELIVERY_FEE_UPTO_2KM', 30, 1),
+  upTo3Km: envInt('DELIVERY_FEE_UPTO_3KM', 35, 1),
+  upTo5Km: envInt('DELIVERY_FEE_UPTO_5KM', 45, 1),
+  after5Base: envInt('AFTER_5KM_BASE', 15, 0),
+  after5PerKm: envInt('AFTER_5KM_PER_KM', 7, 1),
 };
 
-const MAX_FEE_VALUE = 10000;
-
 function pick(rowValue: unknown, fallback: number): number {
+  if (rowValue === null || rowValue === undefined || rowValue === '') return fallback;
   const n = Number(rowValue);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
@@ -59,7 +60,7 @@ export function validateDeliveryFeeConfig(config: DeliveryFeeConfig): string | n
     return 'After-5 km per-km rate must be at least ₹1 and at most ₹10,000.';
   }
   if (config.upTo2Km > config.upTo3Km || config.upTo3Km > config.upTo5Km) {
-    return 'Fee slabs must be monotonic (non-decreasing): ≤2 km ≤ ≤3 km ≤ ≤5 km.';
+    return 'Fee slabs must be monotonic (non-decreasing): upTo2Km ≤ upTo3Km ≤ upTo5Km.';
   }
   return null;
 }
