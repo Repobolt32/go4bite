@@ -1960,6 +1960,8 @@ export async function getRiderInfoById(riderId: string): Promise<{ name: string;
   return { name: data.name || '', phone: data.phone || '', is_online: data.is_online ?? null };
 }
 
+export { verifyPickupOtpByOwner } from './riderActions.server';
+
 export async function getOrderPickupOtp(orderId: string) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
