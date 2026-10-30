@@ -80,6 +80,14 @@ vi.mock('@/lib/auth', () => ({
   signRiderSession: authMocks.signRiderSession,
 }));
 
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn().mockResolvedValue({
+    upTo2Km: 30,
+    upTo3_5Km: 40,
+    perKmRate: 12,
+  }),
+}));
+
 vi.mock('@/lib/supabaseAdmin', () => ({
   supabaseAdmin: {
     from: mocks.mockFrom,
@@ -134,7 +142,8 @@ import {
   getRiderEarningHistory,
 } from '@/app/actions/riderActions';
 
-import { calculateEarningBreakdown, calculateRiderEarning } from '@/lib/pricing';
+import { calculateEarningBreakdown } from '@/lib/pricing';
+import { calculateRiderPayout } from '@/lib/riderPayout';
 import { clearTripRouteCaches, matrixLegKey } from '@/lib/tripRouteCache';
 import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
 import { estimateRoadRoute } from '@/lib/batch';
@@ -572,8 +581,8 @@ describe('riderActions', () => {
 
       expect(result.success).toBe(true);
       expect((result as unknown as AcceptOrderSuccess).distanceKm).toBe(5.2);
-      // fee(5.2km)=15 + ceil(5.2)*7 = 15+42 = 57 per canonical doc; earning=57 + ceil(5.2)*2 = 57+12 = 69
-      expect((result as unknown as AcceptOrderSuccess).earning).toBe(69);
+      // slab payout for 5.2 km: ceil(12 × 5.2) = 63
+      expect((result as unknown as AcceptOrderSuccess).earning).toBe(63);
     });
 
     it('should use estimateRoadRoute when distance_km is missing (zero Google calls)', async () => {
@@ -610,7 +619,7 @@ describe('riderActions', () => {
       const est = estimateRoadRoute({ lat: 24.79, lng: 85.01 }, { lat: 24.79, lng: 85.01 });
       expect((result as unknown as AcceptOrderSuccess).distanceKm).toBeCloseTo(est.distanceKm, 2);
       expect((result as unknown as AcceptOrderSuccess).durationSeconds).toBeCloseTo(est.durationSeconds, 0);
-      expect((result as unknown as AcceptOrderSuccess).earning).toBe(calculateRiderEarning(est.distanceKm));
+      expect((result as unknown as AcceptOrderSuccess).earning).toBe(calculateRiderPayout(est.distanceKm));
       // second accept within TTL reuses same estimate without extra Google
       expect(distanceMocks.getGoogleMapsRouteData).not.toHaveBeenCalled();
     });
@@ -818,7 +827,7 @@ describe('riderActions', () => {
       expect(result.success).toBe(true);
       expect(distanceMocks.getGoogleMapsRouteData).not.toHaveBeenCalled();
       const est = estimateRoadRoute({ lat: 24.79, lng: 85.01 }, { lat: 24.8, lng: 85.0 });
-      const expectedEarning = calculateRiderEarning(est.distanceKm);
+      const expectedEarning = calculateRiderPayout(est.distanceKm);
       expect(updateMock).toHaveBeenCalledWith(
         expect.objectContaining({ rider_earning: expectedEarning, distance_km: expect.any(Number), duration_seconds: expect.any(Number) }),
       );
@@ -958,9 +967,9 @@ describe('riderActions', () => {
       const result = await acceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(true);
-      expect((result as unknown as AcceptOrderSuccess).earning).toBe(41); // full solo earning, no batch discount
+      expect((result as unknown as AcceptOrderSuccess).earning).toBe(40); // full solo slab payout of the 2.5 km order, no batch discount
       expect(capturedUpdate as Record<string, unknown>).not.toHaveProperty('batch_id');
-      expect((capturedUpdate as unknown as { rider_earning: number }).rider_earning).toBe(41);
+      expect((capturedUpdate as unknown as { rider_earning: number }).rider_earning).toBe(40);
     });
 
     it('should reject 3rd accept when rider already has 2 active orders', async () => {
@@ -1421,13 +1430,21 @@ describe('riderActions', () => {
       });
     });
 
-    it('should default rider_earning to 41 when not set', async () => {
+    it('recomputes the payout from distance when rider_earning is not set', async () => {
       mockRiderExists();
       mocks.mockFrom.mockReturnValueOnce({
         select: () => ({
           eq: () => ({
             single: () => Promise.resolve({
-              data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: null, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' },
+              data: {
+                rider_id: VALID_RIDER_ID,
+                order_status: 'out_for_delivery',
+                rider_earning: 0,
+                distance_km: 5.0,
+                lat: 24.79,
+                lng: 85.01,
+                pickup_otp_verified_at: '2026-10-19T10:00:00.000Z',
+              },
               error: null,
             }),
           }),
@@ -1442,7 +1459,7 @@ describe('riderActions', () => {
       expect(mocks.mockRpc).toHaveBeenCalledWith('deliver_order', {
         p_order_id: VALID_ORDER_ID,
         p_rider_id: VALID_RIDER_ID,
-        p_rider_earning: 41,
+        p_rider_earning: 60,
       });
     });
 

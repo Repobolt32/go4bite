@@ -8,7 +8,9 @@ import { resolveBatchGate, estimateOnlyMatrixFetch, type GatePair } from '@/lib/
 import { cookies } from 'next/headers';
 import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
 
-import { calculateRiderEarning, calculateNightlyBonus, calculateEarningBreakdown, calculateBonusProgress, calculateDeliveryFee } from '@/lib/pricing';
+import { calculateNightlyBonus, calculateEarningBreakdown, calculateBonusProgress, calculateDeliveryFee } from '@/lib/pricing';
+import { calculateRiderPayout } from '@/lib/riderPayout';
+import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { getRestoCoordinates, isValidUUID, isValidLatLng } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import { estimateRoadRoute, estimateTripRoute, isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops, haversineKm } from '@/lib/batch';
@@ -284,6 +286,8 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
   let durationSeconds: number | null = null;
   let earning: number | null = null;
 
+  const payoutConfig = await getRiderPayoutConfig();
+
   const { data: order, error: orderError } = await supabaseAdmin
     .from('orders')
     .select('distance_km, duration_seconds, lat, lng, prep_deadline, created_at, rider_earning')
@@ -304,14 +308,14 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
   if (order.distance_km != null && order.duration_seconds != null) {
     distanceKm = order.distance_km;
     durationSeconds = order.duration_seconds;
-    earning = calculateRiderEarning(distanceKm);
+    earning = calculateRiderPayout(distanceKm, payoutConfig);
   } else if (order.lat != null && order.lng != null) {
     // BUG-060: estimate, never a blocking Google call.
     const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
     const est = estimateRoadRoute({ lat: restoLat, lng: restoLng }, { lat: order.lat, lng: order.lng });
     distanceKm = est.distanceKm;
     durationSeconds = est.durationSeconds;
-    earning = calculateRiderEarning(distanceKm);
+    earning = calculateRiderPayout(distanceKm, payoutConfig);
   }
 
   if (earning === null) {
@@ -752,7 +756,7 @@ export async function markOrderAsDeliveredRider(sessionToken: string, orderId: s
 
   const { data: order } = await supabaseAdmin
     .from('orders')
-    .select('rider_id, order_status, rider_earning, batch_id, batch_index, lat, lng, pickup_otp_verified_at')
+    .select('rider_id, order_status, rider_earning, distance_km, batch_id, batch_index, lat, lng, pickup_otp_verified_at')
     .eq('id', orderId)
     .single();
 
@@ -822,10 +826,19 @@ export async function markOrderAsDeliveredRider(sessionToken: string, orderId: s
     }
   }
 
+  const payoutConfig = await getRiderPayoutConfig();
+  const storedEarning = Number(order?.rider_earning ?? 0);
+  const deliveryEarning = storedEarning > 0
+    ? storedEarning
+    : (order?.distance_km != null ? calculateRiderPayout(order.distance_km, payoutConfig) : null);
+  if (deliveryEarning == null) {
+    return { success: false, error: 'Delivery pay unavailable — ask the owner to re-dispatch this order' };
+  }
+
   const { error } = await supabaseAdmin.rpc('deliver_order', {
     p_order_id: orderId,
     p_rider_id: riderId,
-    p_rider_earning: order?.rider_earning || 41,
+    p_rider_earning: deliveryEarning,
   });
 
   if (error) {
