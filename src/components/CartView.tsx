@@ -9,10 +9,11 @@ interface CartViewProps {
   items: CartItem[];
   totalPrice: number;
   onRemove: (id: string) => void;
+  onIncrease: (item: CartItem) => void;
   onBrowseMenu: () => void;
 }
 
-export default function CartView({ items, totalPrice, onRemove, onBrowseMenu }: CartViewProps) {
+export default function CartView({ items, totalPrice, onRemove, onIncrease, onBrowseMenu }: CartViewProps) {
   if (items.length === 0) {
     return (
       <section aria-label="Cart" className="px-6 pt-4">
@@ -37,7 +38,7 @@ export default function CartView({ items, totalPrice, onRemove, onBrowseMenu }: 
     <section aria-label="Cart" className="px-6 pt-4">
       <h2 className="font-display text-lg font-bold text-store-ink mb-4">Your Cart</h2>
       <div className="bg-white rounded-bento border border-store-muted/10 overflow-hidden">
-        <CartItems items={items} onRemove={onRemove} />
+        <CartItems items={items} onRemove={onRemove} onIncrease={onIncrease} />
       </div>
       <div className="mt-4 bg-white rounded-bento border border-store-muted/10 p-4 flex items-center justify-between">
         <span className="text-xs font-bold uppercase tracking-widest text-store-muted">Total</span>

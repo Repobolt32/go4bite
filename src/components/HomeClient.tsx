@@ -113,6 +113,7 @@ export default function HomeClient({ initial }: HomeClientProps) {
               items={items}
               totalPrice={totalPrice}
               onRemove={removeFromCart}
+              onIncrease={addToCart}
               onBrowseMenu={() => setActiveTab('menu')}
             />
           </div>

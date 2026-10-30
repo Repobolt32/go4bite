@@ -72,10 +72,10 @@ test.describe('Discount Offer E2E', () => {
     const expectedDiscount = Math.floor(itemsTotal * 0.10);
     expect(discount).toBe(expectedDiscount);
 
-    // Verify CheckoutSummary also shows the discounted total (not raw cart total)
-    const summaryTotal = page.locator('[class*="font-black"][class*="text-primary"]').last();
-    const summaryTotalText = await summaryTotal.textContent();
-    const summaryValue = parseFloat(summaryTotalText?.replace(/[^0-9.]/g, '') || '0');
-    expect(summaryValue).toBe(grandTotal);
+    // "Your Order" is items-only — fees and taxes live in Bill Details
+    const yourOrder = page.locator('section', { hasText: 'Your Order' }).first();
+    await expect(yourOrder.getByText(/sub total/i)).toHaveCount(0);
+    await expect(yourOrder.getByText(/gst/i)).toHaveCount(0);
+    await expect(yourOrder.getByText(/delivery fee/i)).toHaveCount(0);
   });
 });

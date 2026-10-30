@@ -1,22 +1,18 @@
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ShoppingBag } from 'lucide-react';
 import CheckoutForm from '@/components/CheckoutForm';
 import CheckoutSummary from '@/components/CheckoutSummary';
 import LicenseLock from '@/components/LicenseLock';
 import { getPublicLicenseState } from '@/app/actions/licenseActions';
-import { getPublicCheckoutConfig } from '@/app/actions/restaurantProfileActions';
-import type { OfferResult } from '@/lib/offers';
 
 export default function CheckoutPageClient({
   restoCoords,
 }: {
   restoCoords: { lat: number; lng: number } | null;
 }) {
-  const [offerResult, setOfferResult] = useState<OfferResult | undefined>();
-  const [taxCfg, setTaxCfg] = useState<{ taxEnabled: boolean; gstRate: number }>({ taxEnabled: false, gstRate: 5 });
   const [locked, setLocked] = useState(false);
 
   useEffect(() => {
@@ -24,20 +20,9 @@ export default function CheckoutPageClient({
     getPublicLicenseState().then((d) => {
       if (!cancelled) setLocked(d.locked);
     });
-    getPublicCheckoutConfig().then((res) => {
-      if (!cancelled && res.success && res.data) setTaxCfg(res.data);
-    }).catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  const handleOffersApplied = useCallback((result: OfferResult) => {
-    setOfferResult(result);
-  }, []);
-
-  const handleTaxConfigChange = useCallback((cfg: { taxEnabled: boolean; gstRate: number }) => {
-    setTaxCfg(cfg);
   }, []);
 
   if (locked) return <LicenseLock />;
@@ -65,15 +50,11 @@ export default function CheckoutPageClient({
             <ShoppingBag className="text-gray-400" size={18} />
             <h2 className="text-sm font-bold uppercase tracking-widest text-gray-500">Your Order</h2>
           </div>
-          <CheckoutSummary offerResult={offerResult} taxCfg={taxCfg} />
+          <CheckoutSummary />
         </section>
 
         <section>
-          <CheckoutForm
-            restoCoords={restoCoords}
-            onOffersApplied={handleOffersApplied}
-            onTaxConfigChange={handleTaxConfigChange}
-          />
+          <CheckoutForm restoCoords={restoCoords} />
         </section>
       </main>
 
