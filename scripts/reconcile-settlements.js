@@ -1,9 +1,8 @@
 // HUNT-003: repeatable historical-settlement reconciliation.
 //
-// Recompute logic mirrors src/app/actions/settlementActions.ts:57-98 exactly:
+// Recompute logic mirrors src/app/actions/settlementActions.ts exactly:
 //   Σ rider_earning over delivered, non-deleted orders in the IST week window
-//   + per-India-day unique-batch_id delivery counts
-//   + calculateNightlyBonus per day (6 -> 100, 10 -> 200; see src/lib/pricing.ts).
+//   with totalBonus = 0 (no nightly bonus — slab payout has none).
 //
 // Truth side: recomputed values are truth (stored rows predate the bonus-aware
 // settle path and all carry total_bonus=0). --fix overwrites stored rows, then
@@ -16,44 +15,18 @@
 //
 // Reads SUPABASE_DB_URL from the environment (.env). Never prints secrets.
 
-function calculateNightlyBonus(ordersCompleted) {
-  if (ordersCompleted >= 10) return 200;
-  if (ordersCompleted >= 6) return 100;
-  return 0;
-}
-
-function indiaDateKey(iso) {
-  return new Date(new Date(iso).getTime() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
-}
-
 function recomputeSettlement(orders) {
   let totalDeliveries = 0;
   let totalEarnings = 0;
-  const dailyCounts = new Map();
-  const seenBatches = new Set();
-  // settlementActions orders by delivered_at ascending; keep that order so the
-  // first order of a batch owns the day count.
-  const sorted = [...orders].sort((a, b) => new Date(a.delivered_at) - new Date(b.delivered_at));
-  for (const order of sorted) {
+  for (const order of orders) {
     totalDeliveries += 1;
     totalEarnings += Number(order.rider_earning) || 0;
-    let isBatchedDuplicate = false;
-    if (order.batch_id) {
-      if (seenBatches.has(order.batch_id)) isBatchedDuplicate = true;
-      else seenBatches.add(order.batch_id);
-    }
-    if (!isBatchedDuplicate && order.delivered_at) {
-      const key = indiaDateKey(order.delivered_at);
-      dailyCounts.set(key, (dailyCounts.get(key) || 0) + 1);
-    }
   }
-  let totalBonus = 0;
-  for (const count of dailyCounts.values()) totalBonus += calculateNightlyBonus(count);
   return {
     totalDeliveries,
     totalEarnings,
-    totalBonus,
-    totalAmount: totalEarnings + totalBonus,
+    totalBonus: 0,
+    totalAmount: totalEarnings,
   };
 }
 
@@ -165,4 +138,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { recomputeSettlement, calculateNightlyBonus, findMismatches, run };
+module.exports = { recomputeSettlement, findMismatches, run };

@@ -2,7 +2,8 @@
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession, verifyRiderSession } from '@/lib/auth';
-import { calculateNightlyBonus, calculateRiderEarning } from '@/lib/pricing';
+import { calculateRiderPayout, DEFAULT_RIDER_PAYOUT, type RiderPayoutConfig } from '@/lib/riderPayout';
+import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { isMondayDate } from '@/lib/weekRange';
 import { logger } from '@/lib/logger';
 
@@ -59,10 +60,11 @@ export async function computeSettlementEarnings(
   delivered: Array<{ rider_earning?: number | null; distance_km?: number | null }>,
   cancelledAfterPickup: Array<{ rider_earning?: number | null }> = [],
   returns: Array<{ return_leg_earning?: number | null }> = [],
+  payoutConfig: RiderPayoutConfig = DEFAULT_RIDER_PAYOUT,
 ): Promise<number> {
   let total = 0;
   for (const o of delivered) {
-    total += o.rider_earning ?? (o.distance_km != null ? calculateRiderEarning(o.distance_km) : 0);
+    total += o.rider_earning ?? (o.distance_km != null ? calculateRiderPayout(o.distance_km, payoutConfig) : 0);
   }
   for (const o of cancelledAfterPickup) total += Number(o.rider_earning ?? 0);
   for (const r of returns) total += Number(r.return_leg_earning ?? 0);
@@ -165,35 +167,20 @@ async function executeSettlement(payload: SettlePayload) {
     .lte('confirmed_at', weekEndIso);
 
   let totalDeliveries = 0;
-  const totalEarnings = await computeSettlementEarnings(orders, cancelledRows ?? [], returnRows ?? []);
-  const dailyCounts = new Map<string, number>();
-  const seenBatches = new Set<string>();
+  const payoutConfig = await getRiderPayoutConfig();
+  const totalEarnings = await computeSettlementEarnings(
+    orders,
+    cancelledRows ?? [],
+    returnRows ?? [],
+    payoutConfig,
+  );
+  const totalBonus = 0;
 
   for (const order of orders) {
     totalDeliveries += 1;
-
-    let isBatchedDuplicate = false;
-    if (order.batch_id) {
-      if (seenBatches.has(order.batch_id)) {
-        isBatchedDuplicate = true;
-      } else {
-        seenBatches.add(order.batch_id);
-      }
-    }
-
-    if (!isBatchedDuplicate && order.delivered_at) {
-      const orderIndia = new Date(new Date(order.delivered_at).getTime() + 5.5 * 60 * 60 * 1000);
-      const dateKey = orderIndia.toISOString().split('T')[0];
-      dailyCounts.set(dateKey, (dailyCounts.get(dateKey) || 0) + 1);
-    }
   }
 
-  let totalBonus = 0;
-  for (const count of dailyCounts.values()) {
-    totalBonus += calculateNightlyBonus(count);
-  }
-
-  const calculatedTotalAmount = totalEarnings + totalBonus;
+  const calculatedTotalAmount = totalEarnings;
 
   // Fetch existing notes only — the ledger delta is computed atomically
   // inside settle_rider_week, so this read cannot race the balance.

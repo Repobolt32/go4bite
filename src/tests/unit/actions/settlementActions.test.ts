@@ -22,6 +22,14 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn().mockResolvedValue({
+    upTo2Km: 30,
+    upTo3_5Km: 40,
+    perKmRate: 12,
+  }),
+}));
+
 import { settleWeeklyPayout } from '@/app/actions/settlementActions';
 
 const VALID_RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -143,8 +151,8 @@ describe('settleWeeklyPayout', () => {
     expect(result.success).toBe(true);
 
     // HUNT-008: exactly one write roundtrip — the atomic settle_rider_week RPC
-    // carrying the app-computed totals (6 deliveries, 6*41=246 earnings,
-    // ₹100 bonus for 6 orders on one day → total 346).
+    // carrying the app-computed totals (6 deliveries x stored ₹41 = ₹246; no
+    // nightly bonus under slab payout).
     expect(supabaseMocks.mockRpc).toHaveBeenCalledTimes(1);
     expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', {
       p_rider_id: VALID_RIDER_ID,
@@ -152,8 +160,8 @@ describe('settleWeeklyPayout', () => {
       p_week_end: '2026-06-21',
       p_total_deliveries: 6,
       p_total_earnings: 246,
-      p_total_bonus: 100,
-      p_total_amount: 346,
+      p_total_bonus: 0,
+      p_total_amount: 246,
       p_notes: null,
     });
 
@@ -205,18 +213,17 @@ describe('settleWeeklyPayout', () => {
     });
 
     expect(result.success).toBe(true);
-    // order1: stored 41. order2: NULL stored earning → recomputed from
-    // distance 5.0 km = fee 45 + ceil(5)*2 dead miles = 55. Total 96.
-    // Two deliveries same day → no bonus.
+    // order1: stored 41. order2: NULL stored earning -> 5.0 km slab = rate x km
+    // = 12 x 5 = 60. Total 101, no bonus.
     expect(supabaseMocks.mockRpc).toHaveBeenCalledTimes(1);
     expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', {
       p_rider_id: VALID_RIDER_ID,
       p_week_start: '2026-06-15',
       p_week_end: '2026-06-21',
       p_total_deliveries: 2,
-      p_total_earnings: 96,
+      p_total_earnings: 101,
       p_total_bonus: 0,
-      p_total_amount: 96,
+      p_total_amount: 101,
       p_notes: null,
     });
   });
