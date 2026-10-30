@@ -7,9 +7,9 @@ import {
   acceptOrder as riderAcceptOrder,
   startRiding,
   markOrderAsDeliveredRider,
-  verifyPickupOtp,
+  getRiderPickupOtp,
+  verifyPickupOtpByOwner,
 } from '@/app/actions/riderActions';
-import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { getOrdersByPhone } from '@/app/actions/trackActions';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
@@ -240,26 +240,38 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
     expect(order?.manual_dispatch).toBe(true);
   }, 30000);
 
-  it('rider verifies the pickup code -> out_for_delivery + proof', async () => {
+  it('owner verifies the rider-shown code -> out_for_delivery + proof (flip)', async () => {
     const { data: otpRow } = await supabase
       .from('order_pickup_otps')
-      .select('otp_code_enc')
+      .select('otp_code, otp_code_enc')
       .eq('order_id', orderId as string)
       .single();
-    const code = decryptPickupOtp(otpRow?.otp_code_enc as string | null);
+    const read = await getRiderPickupOtp(riderAToken as string, orderId as string, riderAId as string);
+    expect(read.success).toBe(true);
+    const code = read.data?.otp as string;
     expect(code).toBeTruthy();
+    expect(otpRow?.otp_code).toMatch(/^[0-9a-f]{64}$/); // VC-2.4a: DB remains hash-only
+    expect(otpRow?.otp_code).not.toMatch(/^\d/);
 
-    const result = await verifyPickupOtp(riderAToken as string, orderId as string, riderAId as string, code as string);
-    expect(result.success).toBe(true);
+    const { data: beforeVerify } = await supabase
+      .from('orders')
+      .select('rider_started_at')
+      .eq('id', orderId as string)
+      .single();
+    const riderStartedAtBefore = beforeVerify?.rider_started_at ?? null;
+
+    const verify = await verifyPickupOtpByOwner(orderId as string, code);
+    expect(verify.success).toBe(true);
 
     const { data: order } = await supabase.from('orders').select('order_status, rider_started_at, pickup_otp_verified_at').eq('id', orderId as string).single();
     expect(order?.order_status).toBe('out_for_delivery');
     expect(order?.pickup_otp_verified_at).toBeTruthy();
-    expect(order?.rider_started_at).toBeTruthy();
+    // rider_started_at was written at dispatch; the owner verification must not touch it.
+    expect(order?.rider_started_at).toBe(riderStartedAtBefore);
 
     // deliver_order also requires the rider GPS at the drop location.
     await supabase.from('riders').update({ current_location: { lat: 24.79, lng: 85.01 } }).eq('id', riderAId as string);
-  }, 30000);
+  }, 45000);
 
   it('startRiding stays idempotent once out_for_delivery', async () => {
     const result = await startRiding(riderAToken as string, orderId as string, riderAId as string, 24.7975, 85.01);

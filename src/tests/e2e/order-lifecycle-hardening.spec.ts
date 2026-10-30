@@ -130,72 +130,54 @@ async function openRiderDashboard(page: Page) {
 }
 
 test.describe.serial('Order lifecycle hardening', () => {
-  test('rider-assigned pickup OTP gate is enforced server-side', async ({ page, context }) => {
+  test('rider-assigned pickup OTP gate is enforced server-side (flip: rider shows, owner verifies)', async ({ page, context }) => {
     test.setTimeout(120000);
     const orderId = await seedOrder({ order_status: 'ready', rider_id: testRiderId, manual_dispatch: true });
-
-    const riderToken = await mintRiderToken({
-      id: testRiderId,
-      name: `${TEST_PREFIX}_Rider`,
-      phone: TEST_RIDER_PHONE,
-    });
-    await context.addCookies([
-      { name: 'rider_session', value: riderToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
-    ]);
-
+    const riderToken = await mintRiderToken({ id: testRiderId, name: `${TEST_PREFIX}_Rider`, phone: TEST_RIDER_PHONE });
+    await context.addCookies([{ name: 'rider_session', value: riderToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' }]);
     await openRiderDashboard(page);
 
-    // Ready + rider-assigned => the rider must tap "Arrived at restaurant".
     const arrived = page.locator('button:has-text("Arrived at restaurant")');
     await arrived.waitFor({ timeout: 30000 });
     await arrived.click();
 
-    // Server moved the order to awaiting_pickup_otp and issued a code.
     await expect.poll(async () => {
       const { data } = await supabase.from('orders').select('order_status').eq('id', orderId).single();
       return data?.order_status;
     }, { timeout: 20000 }).toBe('awaiting_pickup_otp');
 
-    // The rider now sees the numeric OTP entry.
-    const otpInput = page.getByLabel('Pickup code');
-    await otpInput.waitFor({ timeout: 20000 });
+    // Rider now SHOWS the code (no typing input on this page).
+    await expect(page.getByTestId('pickup-code-display')).toBeVisible({ timeout: 20000 });
+    const realCode = (await page.getByTestId('pickup-code-display').locator('p').first().innerText()).trim();
+    expect(realCode).toMatch(/^\d{4,10}$/);
 
-    // VC-2.4a: the DB only stores a hash, so read the code from the owner
-    // panel (decrypted server-side for display) instead of `otp_code`.
+    // Owner panel verifies.
     const adminPage = await context.newPage();
     const adminToken = await mintAdminToken();
-    await context.addCookies([
-      { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
-    ]);
+    await context.addCookies([{ name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' }]);
     await adminPage.goto('/admin/orders');
-    await adminPage.waitForSelector('text=Owner Dashboard', { timeout: 20000 });
-    await expect(adminPage.locator('text=Pickup Code')).toBeVisible({ timeout: 20000 });
-    const realCode = (await adminPage.getByText(/^\d{6}$/).first().innerText()).trim();
-    expect(realCode).toMatch(/^\d{4,10}$/);
-    await expect(adminPage.getByText(realCode, { exact: true })).toBeVisible({ timeout: 20000 });
-    await adminPage.close();
+    await adminPage.getByLabel('Owner pickup code').waitFor({ timeout: 20000 });
 
-    // A wrong code is rejected and the order stays awaiting_pickup_otp.
-    const wrong = realCode === '000000' ? '111111' : '000000';
-    await otpInput.fill(wrong);
-    await page.locator('button:has-text("Confirm pickup")').click();
-    await expect(page.locator('text=/Incorrect code|Too many wrong codes/i')).toBeVisible({ timeout: 15000 });
+    await adminPage.getByLabel('Owner pickup code').fill(realCode === '000000' ? '111111' : '000000');
+    await adminPage.getByRole('button', { name: 'Verify' }).click();
+    await expect(adminPage.getByText(/Incorrect code|Too many wrong codes/i)).toBeVisible({ timeout: 15000 });
     const { data: afterWrong } = await supabase.from('orders').select('order_status').eq('id', orderId).single();
     expect(afterWrong?.order_status).toBe('awaiting_pickup_otp');
 
-    // The correct code releases the order to out_for_delivery.
-    await otpInput.fill(realCode);
-    await page.locator('button:has-text("Confirm pickup")').click();
+    await adminPage.getByLabel('Owner pickup code').fill(realCode);
+    await adminPage.getByRole('button', { name: 'Verify' }).click();
+    await adminPage.getByText('Pickup verified').waitFor({ timeout: 20000 });
+
     await expect.poll(async () => {
       const { data } = await supabase.from('orders').select('order_status').eq('id', orderId).single();
       return data?.order_status;
     }, { timeout: 20000 }).toBe('out_for_delivery');
+    const { data: orderRow } = await supabase.from('orders').select('rider_started_at, pickup_otp_verified_at').eq('id', orderId).single();
+    expect(orderRow?.pickup_otp_verified_at).toBeTruthy();
+    expect(orderRow?.rider_started_at).toBeNull();
 
     // The single-use code is consumed.
-    const { data: remainingOtp } = await supabase
-      .from('order_pickup_otps')
-      .select('order_id')
-      .eq('order_id', orderId);
+    const { data: remainingOtp } = await supabase.from('order_pickup_otps').select('order_id').eq('order_id', orderId);
     expect(remainingOtp ?? []).toHaveLength(0);
   });
 

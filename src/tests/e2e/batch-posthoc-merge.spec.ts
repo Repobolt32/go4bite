@@ -407,19 +407,20 @@ test.describe.serial('Post-hoc merge E2E', () => {
         .locator('div.mt-6.pt-6')
         .filter({ hasText: `${TAG}_M1A` });
       await m1aStop.locator('button:has-text("Arrived at restaurant")').click();
-      // The owner page polls orders every 5s and the OTP panel polls every
-      // 5s, so the code can take two poll cycles to appear.
-      const otpCodeEl = stopCard.locator('p.text-3xl');
-      await expect(otpCodeEl).toBeVisible({ timeout: 30000 });
-      const pickupCode = (await otpCodeEl.innerText()).trim();
+      // The rider now SHOWS the code; the owner types it on the stop card.
+      const riderCodeEl = m1aStop
+        .locator('[data-testid="pickup-code-display"] p')
+        .first();
+      await expect(riderCodeEl).toBeVisible({ timeout: 30000 });
+      const pickupCode = (await riderCodeEl.innerText()).trim();
       expect(pickupCode).toMatch(/^\d{4,6}$/);
 
-      const otpInput = m1aStop.locator('input[placeholder="Enter pickup code"]');
-      await expect(otpInput).toBeVisible({ timeout: 20000 });
-      await otpInput.fill(pickupCode);
-      await m1aStop.locator('button:has-text("Confirm pickup")').click();
+      const ownerCodeInput = stopCard.getByLabel('Owner pickup code');
+      await expect(ownerCodeInput).toBeVisible({ timeout: 30000 });
+      await ownerCodeInput.fill(pickupCode);
+      await stopCard.getByRole('button', { name: 'Verify' }).click();
       expect(ownerDialogs).toEqual([]);
-      // Confirming the code moves every stop in the batch out together.
+      // The owner's verification moves every stop in the batch out together.
       await expect
         .poll(
           async () =>

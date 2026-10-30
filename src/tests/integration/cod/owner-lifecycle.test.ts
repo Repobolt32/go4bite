@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { createOrder } from '@/app/actions/orderActions';
 import { acceptOrder, markFoodReady, dispatchOrder } from '@/app/actions/ownerActions';
-import { acceptOrder as riderAcceptOrder, verifyPickupOtp, markOrderAsDeliveredRider } from '@/app/actions/riderActions';
-import { decryptPickupOtp } from '@/lib/pickupOtp';
+import { acceptOrder as riderAcceptOrder, getRiderPickupOtp, verifyPickupOtpByOwner, markOrderAsDeliveredRider } from '@/app/actions/riderActions';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 import bcrypt from 'bcryptjs';
@@ -193,16 +192,20 @@ describe('COD Integration: Owner Lifecycle', () => {
     expect(dispatchedOrder?.manual_dispatch).toBe(true);
     expect(dispatchedOrder?.order_status).toBe('awaiting_pickup_otp'); // OTP gate before delivery
 
-    // 6. Rider verifies the pickup code -> out_for_delivery + proof
-    const { data: otpRow } = await supabase
-      .from('order_pickup_otps')
-      .select('otp_code_enc')
-      .eq('order_id', testOrderId as string)
-      .single();
-    const code = decryptPickupOtp(otpRow?.otp_code_enc as string | null);
+    // 6. Owner verifies the code the rider shows -> out_for_delivery + proof
+    const read = await getRiderPickupOtp('mock-rider-token', testOrderId as string, testRiderId as string);
+    expect(read.success).toBe(true);
+    const code = read.data?.otp as string;
     expect(code).toBeTruthy();
 
-    const startResult = await verifyPickupOtp('mock-rider-token', testOrderId as string, testRiderId as string, code as string);
+    const { data: beforeVerify } = await supabase
+      .from('orders')
+      .select('rider_started_at')
+      .eq('id', testOrderId as string)
+      .single();
+    const riderStartedAtBefore = beforeVerify?.rider_started_at ?? null;
+
+    const startResult = await verifyPickupOtpByOwner(testOrderId as string, code);
     expect(startResult.success).toBe(true);
 
     const { data: outForDeliveryOrder } = await supabase
@@ -213,7 +216,8 @@ describe('COD Integration: Owner Lifecycle', () => {
 
     expect(outForDeliveryOrder?.order_status).toBe('out_for_delivery');
     expect(outForDeliveryOrder?.pickup_otp_verified_at).toBeTruthy();
-    expect(outForDeliveryOrder?.rider_started_at).toBeTruthy();
+    // rider_started_at was written at dispatch; the owner verification must not touch it.
+    expect(outForDeliveryOrder?.rider_started_at).toBe(riderStartedAtBefore);
 
     // deliver_order also requires the rider GPS at the drop location.
     await supabase.from('riders').update({ current_location: { lat: 24.79, lng: 85.01 } }).eq('id', testRiderId as string);
