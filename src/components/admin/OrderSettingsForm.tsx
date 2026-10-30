@@ -61,6 +61,10 @@ export default function OrderSettingsForm() {
           New orders that nobody accepts within this window are cancelled automatically. COD orders
           are confirmed immediately, so choose a window long enough to cover busy periods.
         </p>
+        <p className="mt-1 text-sm text-slate-500">
+          Order alerts only fire while this dashboard is open or the Resto desktop app is running.
+          Trials use the desktop app so the bell still rings with the tab closed.
+        </p>
       </div>
 
       {error && (

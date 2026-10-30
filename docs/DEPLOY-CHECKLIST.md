@@ -75,6 +75,13 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 ### Pricing
 - [ ] Set `DELIVERY_FEE_UPTO_2KM/3KM/5KM`, `AFTER_5KM_BASE`, `AFTER_5KM_PER_KM`, `DEAD_MILES_PER_KM`, `BONUS_6_ORDERS`, `BONUS_10_ORDERS` envs (defaults live in `src/lib/pricing.ts`; unset = current standard fees)
 - [ ] Subscription is flat â‚¹999/month, manual renewal â€” no trial, no auto-billing. Record the renewal date in the tracker.
+- Delivery fees are admin-tunable at runtime under **Admin → Settings → Delivery & fees** (5 slabs incl. after-5 base/per-km). The `DELIVERY_FEE_*` envs stay as boot-strap fallbacks: unset env = DB defaults (30/35/45 + 15/7), DB row wins after first save. Hours are set on the same tab — `open_time`/`close_time` blank = always open; set values gate checkout server-side.
+### Owner order alerts (2026-10-31)
+- Decision: trials require the Resto desktop app (Electron) for order alerts.
+- Browser-only admins must keep the dashboard tab open; the bell polls every 15 s.
+- Web push / email for owners is deferred to a separate spec (rider push exists, owner push does not).
+- Owner delivery override exists for the stale-GPS corner case: **Dispatched card → Override → reason ≥ 3 chars** — the rider is credited once and the audit triple (`delivery_override_at/reason/by`) lands on the order. Use only when the rider is genuinely at the door; normal path stays rider-tap Delivered (server enforces ≤ 0.2 km from the delivery pin).
+- Pickup handover is flipped: the **restaurant shows the code** (owner card panel), the **rider verifies it** (rider app shows the code, owner types it). Codes are hashed in DB (`otp_code`) + AES-GCM sealed copy (`otp_code_enc`); 3 wrong owner attempts lock the panel for a few minutes.
 
 ### Payments
 - [ ] COD test order end-to-end on the live deployment (day-one requirement)
