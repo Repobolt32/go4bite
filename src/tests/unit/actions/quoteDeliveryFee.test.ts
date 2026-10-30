@@ -22,6 +22,7 @@ vi.mock('@/lib/deliveryFeeConfig', () => ({
 }));
 
 let fetchMock: ReturnType<typeof vi.fn>;
+import { getDeliveryFeeConfig } from '@/lib/deliveryFeeConfig';
 import { quoteDeliveryFee } from '@/app/actions/distanceActions';
 
 // Real slab math is exercised (no pricing mock):
@@ -49,6 +50,14 @@ describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
     const res = await quoteDeliveryFee(24.79747, 85.01003);
     expect(res).toEqual({ success: true, data: { distanceKm: 0.01, deliveryFee: 30 } });
     expect(fetchMock).not.toHaveBeenCalled(); // proximity shortcut, no billable call
+  });
+
+  it('custom fee config threads through the quote (5.53 km -> 74, not default 57)', async () => {
+    vi.mocked(getDeliveryFeeConfig).mockResolvedValueOnce({
+      upTo2Km: 40, upTo3Km: 50, upTo5Km: 60, after5Base: 20, after5PerKm: 9,
+    });
+    const res = await quoteDeliveryFee(28.7041, 77.1025);
+    expect(res).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 74 } });
   });
 
   it('rejects invalid coordinates before any route call', async () => {

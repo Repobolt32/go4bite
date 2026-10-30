@@ -25,7 +25,7 @@ vi.mock('@/lib/razorpayCredentials', () => ({
   resolveRazorpayCredentials: vi.fn(async () => ({ keyId: 'rzp_test_unit', keySecret: 'test_secret', webhookSecret: 'whsec_test' })),
 }));
 
-import { calculateDeliveryFee } from '@/lib/pricing';
+import { calculateDeliveryFee } from '@/lib/deliveryFee';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 import { quoteOrder } from '@/app/actions/orderActions';
 
@@ -207,6 +207,9 @@ describe('quoteOrder (price preview — no DB write)', () => {
     dist.getGoogleMapsRouteData.mockResolvedValue({ distanceKm: 4, durationSeconds: 600 });
     const result = await quoteOrder(validInput);
     expect(result.success).toBe(true);
-    if (result.success) expect(result.data.delivery_fee).toBe(60);
+    if (result.success) {
+      expect(result.data.distance_km).toBe(4);
+      expect(result.data.delivery_fee).toBe(60);
+    }
   });
 });
