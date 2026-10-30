@@ -2,7 +2,7 @@
 
 import { useState, useEffect, memo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Truck, MapPin, Zap, Bike, Printer } from 'lucide-react';
+import { CheckCircle2, Truck, MapPin, Zap, Bike, Printer, AlertTriangle } from 'lucide-react';
 import type { OrderRecord } from '@/types/orders';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import PrepTimer from './PrepTimer';
@@ -24,6 +24,7 @@ interface OrderCardProps {
   onFoodReady?: (id: string) => void;
   onDispatch?: (id: string) => void;
   onMarkDelivered?: (orderId: string) => void;
+  onConfirmDeliveryOverride?: (orderId: string) => void;
   onBookRapido?: (orderId: string) => void;
   onUnbookRapido?: (orderId: string) => void;
   recommendation?: BatchRecommendationResult | null;
@@ -102,6 +103,7 @@ function OrderCardInner({
   onFoodReady,
   onDispatch,
   onMarkDelivered,
+  onConfirmDeliveryOverride,
   onBookRapido,
   onUnbookRapido,
   recommendation,
@@ -161,6 +163,14 @@ function OrderCardInner({
             <span className={statusBadge(order.order_status)}>
               {order.order_status?.replace(/_/g, ' ')}
             </span>
+            {order.delivery_override_reason ? (
+              <span
+                title={order.delivery_override_reason}
+                className="px-3 py-1 rounded-full text-[9px] font-semibold uppercase tracking-wide border bg-amber-50 text-amber-700 border-amber-200"
+              >
+                Owner override · {order.delivery_override_reason.length > 60 ? order.delivery_override_reason.slice(0, 57) + '…' : order.delivery_override_reason}
+              </span>
+            ) : null}
             {isRapidoBooked && (
               <span className="px-2.5 py-1 rounded-full text-[9px] font-semibold uppercase tracking-wide border border-orange-300 bg-orange-100 text-orange-700 flex items-center gap-1">
                 <Bike size={11} className="shrink-0" /> Rapido
@@ -435,6 +445,16 @@ function OrderCardInner({
                   className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-50"
                 >
                   <Printer size={14} /> Bill
+                </button>
+              )}
+              {onConfirmDeliveryOverride && !!order.rider_id && (
+                <button
+                  onClick={() => onConfirmDeliveryOverride?.(order.id)}
+                  disabled={updating}
+                  title="Rider at door but proof/GPS failed — credit the rider and record delivery"
+                  className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-40"
+                >
+                  <AlertTriangle size={14} /> Override
                 </button>
               )}
               <button

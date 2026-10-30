@@ -401,4 +401,95 @@ describe('OrderCard unified action buttons [Gap1 rev.]', () => {
     );
     expect(screen.queryByText('KOT')).not.toBeInTheDocument();
   });
+
+  it('shows Override for out_for_delivery + rider + handler and calls it with the order id', () => {
+    const onConfirmDeliveryOverride = vi.fn();
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'out_for_delivery', rider_id: 'rider-uuid-1234' })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+        onConfirmDeliveryOverride={onConfirmDeliveryOverride}
+      />
+    );
+    const btn = screen.getByRole('button', { name: /Override/i });
+    expect(btn).toBeInTheDocument();
+    expect(btn).not.toBeDisabled();
+    fireEvent.click(btn);
+    expect(onConfirmDeliveryOverride).toHaveBeenCalledWith(order.id);
+    expect(onConfirmDeliveryOverride).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Override when the order has no rider', () => {
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'out_for_delivery', rider_id: null })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+        onConfirmDeliveryOverride={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Override/i })).not.toBeInTheDocument();
+  });
+
+  it('hides Override when no handler is passed', () => {
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'out_for_delivery', rider_id: 'rider-uuid-1234' })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Override/i })).not.toBeInTheDocument();
+  });
+
+  it('hides Override outside out_for_delivery even with a rider and handler', () => {
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'ready', rider_id: 'rider-uuid-1234' })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onConfirmDeliveryOverride={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Override/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the Owner override audit badge when delivery_override_reason is set', () => {
+    const order = toOrderRecord(
+      createMockOrderRow({
+        order_status: 'delivered',
+        rider_id: 'rider-uuid-1234',
+        delivery_override_reason: 'rider stuck at door, GPS stale',
+        delivery_override_at: '2026-09-21T18:00:00Z',
+        delivery_override_by: 'owner',
+      })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    const badge = screen.getByText(/Owner override/i);
+    expect(badge).toBeInTheDocument();
+    expect(badge).toHaveAttribute('title', 'rider stuck at door, GPS stale');
+  });
 });

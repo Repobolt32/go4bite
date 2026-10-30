@@ -4,7 +4,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { listsEqualById, keyedMapsEqual } from '@/lib/listEquality';
 import { logger } from '@/lib/logger';
 import { useSearchParams } from 'next/navigation';
-import { acceptOrder, markFoodReady, dispatchOrder, markDeliveredByOwner, toggleOnlineStatus, getOrdersForOwner, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, bookForRapido, unbookRapido, getPendingReturnOrderIds } from '@/app/actions/ownerActions';
+import { acceptOrder, markFoodReady, dispatchOrder, markDeliveredByOwner, ownerConfirmDelivery, toggleOnlineStatus, getOrdersForOwner, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, bookForRapido, unbookRapido, getPendingReturnOrderIds } from '@/app/actions/ownerActions';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import { AnimatePresence } from 'framer-motion';
 import type { OrderRecord } from '@/types/orders';
@@ -258,6 +258,48 @@ export default function OwnerDashboardClient({
     }
   }, [push]);
 
+  const handleConfirmDeliveryOverride = useCallback(async (orderId: string) => {
+    const reason = window.prompt('Delivery override — why is the rider path not possible?\n(e.g. "rider stuck at door, GPS stale")');
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      push('Give a short reason (3–500 characters) for the audit trail.', 'error');
+      return;
+    }
+    pendingOrderIdsRef.current.add(orderId);
+    setUpdating(orderId);
+    setDispatchErrors((prev) => {
+      if (!prev.has(orderId)) return prev;
+      const next = new Map(prev);
+      next.delete(orderId);
+      return next;
+    });
+    try {
+      const result = await ownerConfirmDelivery(orderId, reason);
+      if (!result.success) {
+        setDispatchErrors((prev) => new Map(prev).set(orderId, `Override failed: ${result.error}`));
+      } else {
+        const nowIso = new Date().toISOString();
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === orderId
+              ? ({
+                  ...o,
+                  order_status: 'delivered',
+                  rider_earning: o.rider_earning && o.rider_earning > 0 ? o.rider_earning : null,
+                  delivery_override_at: nowIso,
+                  delivery_override_reason: reason.trim(),
+                  delivery_override_by: 'owner',
+                } as OrderRecord)
+              : o
+          )
+        );
+      }
+    } finally {
+      pendingOrderIdsRef.current.delete(orderId);
+      setUpdating(null);
+    }
+  }, [push]);
+
   const handleCombine = useCallback(async (orderAId: string, orderBId: string) => {
     pendingOrderIdsRef.current.add(orderBId);
     pendingOrderIdsRef.current.add(orderAId);
@@ -471,6 +513,7 @@ export default function OwnerDashboardClient({
                 onFoodReady={handleFoodReady}
                 onDispatch={handleDispatch}
                 onMarkDelivered={handleMarkDelivered}
+                onConfirmDeliveryOverride={handleConfirmDeliveryOverride}
                 recommendation={recommendations.get(order.id)}
                 anchorFriendlyId={
                   (() => {
@@ -518,6 +561,7 @@ export default function OwnerDashboardClient({
                   onFoodReady={handleFoodReady}
                   onDispatch={handleDispatch}
                   onMarkDelivered={handleMarkDelivered}
+                  onConfirmDeliveryOverride={handleConfirmDeliveryOverride}
                   onBookRapido={handleBookRapido}
                   onUnbookRapido={handleUnbookRapido}
                   dispatchError={dispatchErrors.get(order.id) ?? null}
