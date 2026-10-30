@@ -247,8 +247,11 @@ export async function quoteDeliveryFee(
   lat: number,
   lng: number
 ): Promise<{ success: true; data: { distanceKm: number; deliveryFee: number } } | { success: false; error: string }> {
-  const { getRestoCoordinatesFromDb } = await import('@/lib/restoLocation');
-  const { calculateDeliveryFee } = await import('@/lib/pricing');
+  const [{ getRestoCoordinatesFromDb }, { calculateDeliveryFee }, { getDeliveryFeeConfig }] = await Promise.all([
+    import('@/lib/restoLocation'),
+    import('@/lib/deliveryFee'),
+    import('@/lib/deliveryFeeConfig'),
+  ]);
   if (!isValidLatLng(lat, lng)) {
     return { success: false, error: 'Invalid coordinates provided' };
   }
@@ -259,11 +262,12 @@ export async function quoteDeliveryFee(
     logger.error('[quoteDeliveryFee] restaurant coordinates missing:', err);
     return { success: false, error: 'Restaurant location not configured' };
   }
+  const feeConfig = await getDeliveryFeeConfig();
   const route = await getGoogleMapsRouteData(origin.lat, origin.lng, lat, lng);
   if (!route) {
     return { success: false, error: 'route_unavailable' };
   }
-  return { success: true, data: { distanceKm: route.distanceKm, deliveryFee: calculateDeliveryFee(route.distanceKm) } };
+  return { success: true, data: { distanceKm: route.distanceKm, deliveryFee: calculateDeliveryFee(route.distanceKm, feeConfig) } };
 }
 
 /**

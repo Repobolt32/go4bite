@@ -15,6 +15,11 @@ vi.mock('@/lib/restoLocation', () => ({
     lng: Number(process.env.NEXT_PUBLIC_RESTO_LNG),
   })),
 }));
+vi.mock('@/lib/deliveryFeeConfig', () => ({
+  getDeliveryFeeConfig: vi.fn(async () => ({
+    upTo2Km: 30, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7,
+  })),
+}));
 
 let fetchMock: ReturnType<typeof vi.fn>;
 import { quoteDeliveryFee } from '@/app/actions/distanceActions';

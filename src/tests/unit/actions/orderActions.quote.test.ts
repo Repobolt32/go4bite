@@ -26,6 +26,7 @@ vi.mock('@/lib/razorpayCredentials', () => ({
 }));
 
 import { calculateDeliveryFee } from '@/lib/pricing';
+import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 import { quoteOrder } from '@/app/actions/orderActions';
 
 const validInput: OrderInput = {
@@ -50,6 +51,7 @@ const chainFor = (table: string) => {
 
 describe('quoteOrder (price preview — no DB write)', () => {
   beforeEach(() => {
+    clearTripRouteCaches();
     licenseMock.getLicenseState.mockReset();
     licenseMock.getLicenseState.mockResolvedValue('active');
     rateLimitMock.rateLimit.mockReset();
@@ -189,5 +191,22 @@ describe('quoteOrder (price preview — no DB write)', () => {
     const result = await quoteOrder(validInput);
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error).toBe('Invalid menu items: Pizza');
+  });
+
+  it('VC-1: a custom app_settings fee row overrides the default slabs', async () => {
+    const row = {
+      delivery_enabled: true, max_delivery_radius: 50,
+      delivery_fee_upto_2_km: '40', delivery_fee_upto_3_km: '50', delivery_fee_upto_5_km: '60',
+      delivery_fee_after_5_base: '20', delivery_fee_after_5_per_km: '9',
+    };
+    svc.from.mockImplementation((table: string) => {
+      if (table === 'app_settings')
+        return { select: () => ({ eq: () => ({ single: async () => ({ data: row, error: null }) }) }) };
+      return chainFor(table);
+    });
+    dist.getGoogleMapsRouteData.mockResolvedValue({ distanceKm: 4, durationSeconds: 600 });
+    const result = await quoteOrder(validInput);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.delivery_fee).toBe(60);
   });
 });

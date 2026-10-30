@@ -12,7 +12,7 @@ import { Database } from '@/types/database.types';
 import { RazorpayPaymentCallback } from '@/types/payment';
 import { getGoogleMapsRouteData, getGoogleMapsRouteDataForAddress } from './distanceActions';
 import { fetchLegRouteCached } from '@/lib/tripRouteCache';
-import { calculateDeliveryFee } from '@/lib/pricing';
+import { calculateDeliveryFee, deliveryFeeConfigFromRow } from '@/lib/deliveryFee';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
@@ -176,7 +176,7 @@ async function computeOrderPricing(
     supabaseAdmin.from('menu_items').select('id, price, name').eq('is_available', true).in('id', menuItemIds),
     supabaseAdmin.from('offers').select('*').eq('active', true),
     supabaseAdmin.from('restaurant_settings').select('min_order_amount, open_time, close_time').eq('id', 1).single(),
-    supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius').eq('id', 'global').single(),
+    supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius, delivery_fee_upto_2_km, delivery_fee_upto_3_km, delivery_fee_upto_5_km, delivery_fee_after_5_base, delivery_fee_after_5_per_km').eq('id', 'global').single(),
     profilePromise,
   ]);
 
@@ -256,6 +256,7 @@ async function computeOrderPricing(
 
   // Check app-level serviceability settings (delivery toggle + radius)
   const { data: appSettings } = appSettingsRes;
+  const feeConfig = appSettings ? deliveryFeeConfigFromRow(appSettings) : undefined;
 
   if (appSettings && appSettings.delivery_enabled === false) {
     logger.warn('[createOrder] FAILURE: Delivery is disabled in app_settings');
@@ -308,7 +309,7 @@ async function computeOrderPricing(
     }
   }
 
-  let deliveryFee = calculateDeliveryFee(distanceKm);
+  let deliveryFee = calculateDeliveryFee(distanceKm, feeConfig);
 
   // Enforce max delivery radius
   if (appSettings?.max_delivery_radius && distanceKm > appSettings.max_delivery_radius) {
