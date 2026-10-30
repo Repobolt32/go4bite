@@ -8,6 +8,7 @@ import {
 import OrderBroadcast from './OrderBroadcast';
 import DeliveryConfirmationModal from './DeliveryConfirmationModal';
 import ReturnToRestaurantCard from './ReturnToRestaurantCard';
+import PickupCodeDisplay from './PickupCodeDisplay';
 import { DEFAULT_RIDER_PAYOUT, calculateRiderPayout, type RiderPayoutConfig } from '@/lib/riderPayout';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { buildGoogleMapsDirUrl } from '@/lib/navigation';
@@ -51,7 +52,6 @@ interface TerminalViewProps {
   onToggleOnline: () => void;
   onStartRiding: (orderId: string) => void;
   onArrived: (orderId: string) => void;
-  onVerifyOtp: (orderId: string, code: string) => Promise<{ success: boolean; error?: string; remainingAttempts?: number }>;
   onDelivered: (orderId: string) => Promise<{ success: boolean; error?: string }>;
   onAcceptBroadcast: () => void;
   pendingReturns?: { returnId: string; orderId: string; createdAt: string | null }[];
@@ -61,67 +61,9 @@ interface TerminalViewProps {
   payoutConfig?: RiderPayoutConfig;
 }
 
-/** Part A: numeric pickup-code entry shown at the awaiting_pickup_otp stage. */
-function OtpEntry({
-  onSubmit,
-}: {
-  onSubmit: (code: string) => Promise<{ success: boolean; error?: string; remainingAttempts?: number }>;
-}) {
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    if (!/^\d+$/.test(code)) {
-      setError('Enter the numeric code from the restaurant');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await onSubmit(code);
-      if (!res.success) {
-        setError(res.error || 'Incorrect code');
-        setCode('');
-      }
-    } catch {
-      setError('A network error occurred. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="space-y-3">
-      <input
-        type="text"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        value={code}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-        placeholder="Enter pickup code"
-        aria-label="Pickup code"
-        className="w-full py-4 px-4 bg-[#1C1C1C] border border-[#363636] rounded-xl text-white text-center text-2xl tracking-[0.3em] outline-none focus:border-[#3AB757]"
-      />
-      {error && <p className="text-xs text-[#E23744] text-center">{error}</p>}
-      <button
-        onClick={submit}
-        disabled={busy}
-        className="w-full py-4 bg-[#3AB757] hover:bg-[#2b9241] text-white rounded-xl font-semibold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-      >
-        {busy ? (
-          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-        ) : (
-          <><CheckCircle size={16} /> Confirm pickup</>
-        )}
-      </button>
-    </div>
-  );
-}
-
 export default function TerminalView({
   riderId, sessionToken, isOnline, geoError, stats, activeOrder, activeOrders, riderPos, actionLoading,
-  onToggleOnline, onDelivered, onAcceptBroadcast, onArrived, onVerifyOtp,
+  onToggleOnline, onDelivered, onAcceptBroadcast, onArrived,
   pendingReturns, restoLat, restoLng, onReturnVerified, payoutConfig = DEFAULT_RIDER_PAYOUT,
 }: TerminalViewProps) {
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
@@ -280,7 +222,7 @@ export default function TerminalView({
       )}
 
       {order.order_status === 'awaiting_pickup_otp' && (
-        <OtpEntry onSubmit={(code) => onVerifyOtp(order.id, code)} />
+        <PickupCodeDisplay orderId={order.id} sessionToken={sessionToken} riderId={riderId} />
       )}
 
       {order.order_status === 'out_for_delivery' && (

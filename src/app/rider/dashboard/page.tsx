@@ -6,7 +6,6 @@ import {
   getRiderDashboardData,
   startRiding,
   markArrivedAtRestaurant,
-  verifyPickupOtp,
   markOrderAsDeliveredRider,
   updateLocation,
   setRiderOnline,
@@ -381,28 +380,6 @@ export default function RiderDashboardPage() {
     }
   };
 
-  const handleVerifyOtp = async (
-    orderId: string,
-    code: string,
-  ): Promise<{ success: boolean; error?: string; remainingAttempts?: number }> => {
-    if (!rider) return { success: false, error: 'No active session' };
-    setActionLoading(true);
-    try {
-      const result = await verifyPickupOtp(rider.token, orderId, rider.id, code);
-      if (result.success) {
-        try { await refreshData(); } catch (e) {
-          logger.error('[RiderDashboard] refreshData after verifyPickupOtp failed:', e);
-        }
-      }
-      return result;
-    } catch (err) {
-      logger.error('[RiderDashboard] handleVerifyOtp error:', err);
-      return { success: false, error: 'A network error occurred. Please try again.' };
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   const handleDelivered = async (orderId: string): Promise<{ success: boolean; error?: string }> => {
     if (!rider) return { success: false, error: 'No active session' };
     setActionLoading(true);
@@ -523,7 +500,6 @@ export default function RiderDashboardPage() {
           onToggleOnline={toggleOnline}
           onStartRiding={handleStartRiding}
           onArrived={handleArrived}
-          onVerifyOtp={handleVerifyOtp}
           onDelivered={handleDelivered}
           onAcceptBroadcast={handleAcceptBroadcast}
           pendingReturns={pendingReturns}

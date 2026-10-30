@@ -1,6 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TerminalView from './TerminalView';
+import { getRiderPickupOtp } from '@/app/actions/riderActions';
+
+vi.mock('@/app/actions/riderActions', () => ({
+  getRiderPickupOtp: vi.fn().mockResolvedValue({ success: true, data: { otp: '640', expiresAt: null } }),
+}));
 
 vi.mock('framer-motion', () => ({
   motion: { div: 'div', button: 'button', a: 'a', p: 'p', span: 'span', section: 'section' },
@@ -58,7 +63,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -79,7 +83,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -101,7 +104,6 @@ describe('TerminalView', () => {
         onToggleOnline={onToggle}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -124,7 +126,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -146,7 +147,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -168,7 +168,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -191,7 +190,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -215,7 +213,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -236,7 +233,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -261,7 +257,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -282,7 +277,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -303,7 +297,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -324,7 +317,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -346,7 +338,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -367,7 +358,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -390,7 +380,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={onArrived}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -400,7 +389,11 @@ describe('TerminalView', () => {
     expect(onArrived).toHaveBeenCalledWith('order-001');
   });
 
-  it('should show OTP entry for awaiting_pickup_otp status', () => {
+  it('should show the pickup code for awaiting_pickup_otp status (rider shows, not types)', async () => {
+    vi.mocked(getRiderPickupOtp).mockResolvedValue({
+      success: true,
+      data: { otp: '123456', expiresAt: new Date(Date.now() + 60_000).toISOString() },
+    } as never);
     render(
       <TerminalView
         riderId="rider-1"
@@ -412,14 +405,17 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
     );
 
-    expect(screen.getByLabelText('Pickup code')).toBeInTheDocument();
-    expect(screen.getByText('Confirm pickup')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('pickup-code-display')).toBeInTheDocument();
+      expect(screen.getByText('123456')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Pickup code')).not.toBeInTheDocument();
+      expect(screen.queryByText('Confirm pickup')).not.toBeInTheDocument();
+    });
   });
 
   it('should show loading spinner instead of Arrived when actionLoading is true', () => {
@@ -434,7 +430,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -458,7 +453,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -481,7 +475,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={onDelivered}
         onAcceptBroadcast={vi.fn()}
       />
@@ -509,7 +502,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={onDelivered}
         onAcceptBroadcast={vi.fn()}
       />
@@ -537,7 +529,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -558,7 +549,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -581,7 +571,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -604,7 +593,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -626,7 +614,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -671,7 +658,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={vi.fn()}
         onAcceptBroadcast={vi.fn()}
       />
@@ -714,7 +700,6 @@ describe('TerminalView', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
         onDelivered={onDelivered}
         onAcceptBroadcast={vi.fn()}
       />

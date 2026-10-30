@@ -68,7 +68,7 @@ function renderTerminal(activeOrders: NonNullable<Parameters<typeof TerminalView
       onToggleOnline={vi.fn()}
       onStartRiding={vi.fn()}
       onArrived={vi.fn()}
-      onVerifyOtp={vi.fn()}
+
       onDelivered={vi.fn().mockResolvedValue({ success: true })}
       onAcceptBroadcast={vi.fn()}
     />
@@ -409,7 +409,7 @@ describe('TerminalView per-stop location links + distance display sort', () => {
         onToggleOnline={vi.fn()}
         onStartRiding={vi.fn()}
         onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
+
         onDelivered={vi.fn().mockResolvedValue({ success: true })}
         onAcceptBroadcast={vi.fn()}
       />
