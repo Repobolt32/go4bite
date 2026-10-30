@@ -6,8 +6,9 @@ import LocationSettingsForm from '@/components/admin/LocationSettingsForm';
 import { getRestoCoordinatesFromDb } from '@/lib/restoLocation';
 import PrinterSettingsTab from '@/components/admin/PrinterSettingsTab';
 import OrderSettingsForm from '@/components/admin/OrderSettingsForm';
+import PayoutSettingsForm from '@/components/admin/PayoutSettingsForm';
 import Link from 'next/link';
-import { Info, CreditCard, Lock, Printer, Timer } from 'lucide-react';
+import { Info, CreditCard, Lock, Printer, Timer, IndianRupee } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,12 +30,13 @@ export default async function AdminSettingsPage({
   const coords = await getRestoCoordinatesFromDb().catch(() => null);
   const params = await searchParams;
   const raw = params.tab;
-  const activeTab = (['info', 'orders', 'payments', 'password', 'printer'].includes(raw as string) ? raw : 'info') as
+  const activeTab = (['info', 'orders', 'payments', 'password', 'printer', 'payout'].includes(raw as string) ? raw : 'info') as
     | 'info'
     | 'orders'
     | 'payments'
     | 'password'
-    | 'printer';
+    | 'printer'
+    | 'payout';
 
   return (
     <div className="space-y-8">
@@ -67,6 +69,18 @@ export default async function AdminSettingsPage({
         >
           <Timer size={16} />
           Order handling
+        </Link>
+        <Link
+          href="/admin/settings?tab=payout"
+          aria-current={activeTab === 'payout' ? 'page' : undefined}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${
+            activeTab === 'payout'
+              ? 'bg-primary text-white shadow-xl shadow-primary/20'
+              : 'bg-white border border-slate-200 text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <IndianRupee size={16} />
+          Rider payout
         </Link>
         <Link
           href="/admin/settings?tab=payments"
@@ -115,6 +129,7 @@ export default async function AdminSettingsPage({
         </>
       )}
       {activeTab === 'orders' && <OrderSettingsForm />}
+      {activeTab === 'payout' && <PayoutSettingsForm />}
       {activeTab === 'printer' && <PrinterSettingsTab />}
       {activeTab === 'payments' && <PaymentsSettingsForm />}
       {activeTab === 'password' && <ChangePasswordForm />}
