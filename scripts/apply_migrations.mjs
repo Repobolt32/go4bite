@@ -93,6 +93,8 @@ async function main() {
   'supabase/migrations/20261026100000_return_handback_otp.sql',
   'supabase/migrations/20261027000000_orders_tax_amount.sql',
   'supabase/migrations/20261028000000_delivery_proof_backfill.sql',
+  'supabase/migrations/20261030000000_rider_payout_slabs.sql',
+  'supabase/migrations/20261030000001_deliver_order_credits_earning.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

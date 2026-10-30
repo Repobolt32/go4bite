@@ -14,7 +14,7 @@ vi.mock('framer-motion', () => ({
 }));
 
 vi.mock('./WeeklyChart', () => ({
-  default: ({ data }: { data: Array<{ date: string; deliveries: number; total: number; bonus: number }> }) => (
+  default: ({ data }: { data: Array<{ date: string; deliveries: number; total: number }> }) => (
     <div data-testid="weekly-chart" data-days={String(data.length)}>
       WeeklyChart Mock
     </div>
@@ -75,9 +75,6 @@ const defaultProps = {
   todayEarnings: 500,
   todayDeliveries: 3,
   todayDistanceKm: 12.5,
-  todayBonus: 0,
-  todayDeliveryFees: 400,
-  todayPickupPay: 100,
 };
 
 describe('EarningsView', () => {
@@ -113,21 +110,13 @@ describe('EarningsView', () => {
     expect(screen.getByText(/12.5 km/)).toBeInTheDocument();
   });
 
-  it('should show today bonus in summary when present', async () => {
-    await act(async () => {
-      render(<EarningsView {...defaultProps} todayBonus={100} todayEarnings={600} />);
-    });
-
-    expect(screen.getByText('₹600')).toBeInTheDocument();
-    expect(screen.getByText(/Bonus: ₹100/)).toBeInTheDocument();
-  });
-
-  it('should show breakdown in summary', async () => {
+  it('should not show bonus or fee breakdown in summary', async () => {
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
     });
 
-    expect(screen.getByText(/Delivery: ₹400 \+ Pickup Pay: ₹100/)).toBeInTheDocument();
+    expect(screen.queryByText(/Bonus:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pickup Pay/)).not.toBeInTheDocument();
   });
 
   // ─── Weekly Chart Integration ─────────────────────────────────────
@@ -184,8 +173,7 @@ describe('EarningsView', () => {
     });
 
     // Should show expanded content
-    expect(screen.getByText('Delivery Pay')).toBeInTheDocument();
-    expect(screen.getByText('Pickup Pay')).toBeInTheDocument();
+    expect(screen.getByText('Orders')).toBeInTheDocument();
   });
 
   it('should collapse accordion on second click', async () => {
@@ -201,7 +189,7 @@ describe('EarningsView', () => {
     await act(async () => {
       fireEvent.click(firstDayBtn);
     });
-    expect(screen.getByText('Delivery Pay')).toBeInTheDocument();
+    expect(screen.getByText('Orders')).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(firstDayBtn);
@@ -209,10 +197,10 @@ describe('EarningsView', () => {
     // After AnimatePresence exit, we need to wait; in mock, children are always rendered
     // The key check is that the expanded state toggles
     // Since we mock AnimatePresence to always render children, we check for presence
-    expect(screen.queryByText('Delivery Pay')).not.toBeInTheDocument();
+    expect(screen.queryByText('Orders')).not.toBeInTheDocument();
   });
 
-  it('should show Nightly Bonus in expanded accordion only when bonus > 0', async () => {
+  it('should not show Nightly Bonus in expanded accordion', async () => {
     mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
 
     await act(async () => {
@@ -229,8 +217,8 @@ describe('EarningsView', () => {
       fireEvent.click(bonusDayBtn);
     });
 
-    expect(screen.getByText('Nightly Bonus')).toBeInTheDocument();
-    expect(screen.getByText('₹100')).toBeInTheDocument();
+    expect(screen.getByText('Orders')).toBeInTheDocument();
+    expect(screen.queryByText('Nightly Bonus')).not.toBeInTheDocument();
   });
 
   it('should not show Nightly Bonus when bonus is 0', async () => {
@@ -322,7 +310,7 @@ describe('EarningsView', () => {
 
   it('shows the next payout date line', async () => {
     await act(async () => {
-      render(<EarningsView riderId="r1" todayEarnings={0} todayDeliveries={0} todayDistanceKm={0} todayBonus={0} todayDeliveryFees={0} todayPickupPay={0} />);
+      render(<EarningsView riderId="r1" todayEarnings={0} todayDeliveries={0} todayDistanceKm={0} />);
     });
     expect(screen.getByText(/next payout/i)).toBeInTheDocument();
     expect(screen.getByTestId('next-payout-date')).toHaveTextContent('Thursday, 28 May');

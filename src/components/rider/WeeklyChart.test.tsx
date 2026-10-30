@@ -8,13 +8,13 @@ vi.mock('framer-motion', () => ({
 }));
 
 const sevenDaysData = [
-  { date: '2026-05-25', deliveries: 0, total: 0, bonus: 0 },
-  { date: '2026-05-26', deliveries: 3, total: 150, bonus: 0 },
-  { date: '2026-05-27', deliveries: 0, total: 0, bonus: 0 },
-  { date: '2026-05-28', deliveries: 5, total: 300, bonus: 0 },
-  { date: '2026-05-29', deliveries: 6, total: 450, bonus: 100 },
-  { date: '2026-05-30', deliveries: 8, total: 700, bonus: 100 },
-  { date: '2026-05-31', deliveries: 10, total: 950, bonus: 200 },
+  { date: '2026-05-25', deliveries: 0, total: 0 },
+  { date: '2026-05-26', deliveries: 3, total: 150 },
+  { date: '2026-05-27', deliveries: 0, total: 0 },
+  { date: '2026-05-28', deliveries: 5, total: 300 },
+  { date: '2026-05-29', deliveries: 6, total: 450 },
+  { date: '2026-05-30', deliveries: 8, total: 700 },
+  { date: '2026-05-31', deliveries: 10, total: 950 },
 ];
 
 describe('WeeklyChart', () => {
@@ -62,14 +62,14 @@ describe('WeeklyChart', () => {
     expect(screen.getByText(/3 orders/)).toBeInTheDocument();
   });
 
-  it('should show bonus in tooltip when bonus > 0', () => {
+  it('should show tooltip without bonus text', () => {
     const { container } = render(<WeeklyChart data={sevenDaysData} />);
 
     const bars = container.querySelectorAll('g');
     fireEvent.pointerEnter(bars[5]);
 
     expect(screen.getByText(/8 orders/)).toBeInTheDocument();
-    expect(screen.getByText(/\+₹100 bonus/)).toBeInTheDocument();
+    expect(screen.queryByText(/bonus/i)).not.toBeInTheDocument();
   });
 
   it('should hide tooltip on pointer leave', () => {
@@ -93,7 +93,7 @@ describe('WeeklyChart', () => {
 
   it('should handle single day data', () => {
     const { container } = render(
-      <WeeklyChart data={[{ date: '2026-05-31', deliveries: 5, total: 300, bonus: 0 }]} />
+      <WeeklyChart data={[{ date: '2026-05-31', deliveries: 5, total: 300 }]} />
     );
 
     const rects = container.querySelectorAll('rect');
@@ -123,13 +123,13 @@ describe('WeeklyChart', () => {
 
   it('should render zero-height bars for days with no data', () => {
     const data = [
-      { date: '2026-05-25', deliveries: 0, total: 0, bonus: 0 },
-      { date: '2026-05-26', deliveries: 0, total: 0, bonus: 0 },
-      { date: '2026-05-27', deliveries: 0, total: 0, bonus: 0 },
-      { date: '2026-05-28', deliveries: 0, total: 0, bonus: 0 },
-      { date: '2026-05-29', deliveries: 0, total: 0, bonus: 0 },
-      { date: '2026-05-30', deliveries: 0, total: 0, bonus: 0 },
-      { date: '2026-05-31', deliveries: 0, total: 0, bonus: 0 },
+      { date: '2026-05-25', deliveries: 0, total: 0 },
+      { date: '2026-05-26', deliveries: 0, total: 0 },
+      { date: '2026-05-27', deliveries: 0, total: 0 },
+      { date: '2026-05-28', deliveries: 0, total: 0 },
+      { date: '2026-05-29', deliveries: 0, total: 0 },
+      { date: '2026-05-30', deliveries: 0, total: 0 },
+      { date: '2026-05-31', deliveries: 0, total: 0 },
     ];
 
     const { container } = render(<WeeklyChart data={data} />);

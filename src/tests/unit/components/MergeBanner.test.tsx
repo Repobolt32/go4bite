@@ -84,7 +84,7 @@ describe('OrderCard merge banner (post-hoc merge)', () => {
       />,
     );
     expect(
-      screen.getByText(/Both stops already with Rider X — tap Merge to combine into 1 trip, saves ₹8/),
+      screen.getByText(/Both stops already with Rider X — tap Merge to combine into 1 trip\./),
     ).toBeDefined();
   });
 

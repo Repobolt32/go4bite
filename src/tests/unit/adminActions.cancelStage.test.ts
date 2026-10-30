@@ -22,6 +22,14 @@ vi.mock('@/lib/otpIssuer', () => ({
   issuePickupOtpForOrder: vi.fn().mockResolvedValue({ success: true }),
 }));
 
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn().mockResolvedValue({
+    upTo2Km: 30,
+    upTo3_5Km: 40,
+    perKmRate: 12,
+  }),
+}));
+
 vi.mock('@/lib/auth', () => ({
   verifyAdminSession: mocks.mockVerifyAdminSession,
 }));

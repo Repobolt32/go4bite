@@ -21,6 +21,14 @@ vi.mock('@/app/actions/ownerActions', () => ({
   initiateRefund: ownerMocks.mockInitiateRefund,
 }));
 
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn().mockResolvedValue({
+    upTo2Km: 30,
+    upTo3_5Km: 40,
+    perKmRate: 12,
+  }),
+}));
+
 vi.mock('@/lib/auth', () => ({
   verifyAdminSession: mocks.mockVerifyAdminSession,
 }));
@@ -350,7 +358,7 @@ describe('adminActions', () => {
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
 
       expect(result.success).toBe(true);
-      expect(capturedSurvivorUpdate).toEqual({ batch_id: null, batch_index: null, rider_earning: 41 });
+      expect(capturedSurvivorUpdate).toEqual({ batch_id: null, batch_index: null, rider_earning: 40 });
       expect(mocks.mockFrom).toHaveBeenCalledWith('batches');
     });
   });
@@ -514,7 +522,7 @@ describe('adminActions', () => {
 
       const result = await deleteOrder(VALID_ORDER);
       expect(result.success).toBe(true);
-      expect(capturedSurvivorUpdate).toEqual({ batch_id: null, batch_index: null, rider_earning: 41 });
+      expect(capturedSurvivorUpdate).toEqual({ batch_id: null, batch_index: null, rider_earning: 40 });
       expect(mocks.mockFrom).toHaveBeenCalledWith('batches');
     });
 
