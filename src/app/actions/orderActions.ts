@@ -12,7 +12,9 @@ import { Database } from '@/types/database.types';
 import { RazorpayPaymentCallback } from '@/types/payment';
 import { getGoogleMapsRouteData, getGoogleMapsRouteDataForAddress } from './distanceActions';
 import { fetchLegRouteCached } from '@/lib/tripRouteCache';
-import { calculateDeliveryFee, calculateRiderEarning } from '@/lib/pricing';
+import { calculateDeliveryFee } from '@/lib/pricing';
+import { calculateRiderPayout } from '@/lib/riderPayout';
+import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
 import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import {
@@ -1238,9 +1240,10 @@ export async function cancelOrder(orderId: string, reason?: string) {
     let returnLegFailed = false;
     if (stage === 3 && order.rider_id) {
       const distanceKm = Number(order.distance_km ?? 0);
+      const payoutConfig = await getRiderPayoutConfig();
       let returnLegEarning = 0;
       try {
-        returnLegEarning = calculateRiderEarning(distanceKm);
+        returnLegEarning = calculateRiderPayout(distanceKm, payoutConfig);
       } catch {
         returnLegEarning = 0;
       }

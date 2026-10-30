@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { calculateRiderEarning } from '@/lib/pricing';
+import { calculateRiderPayout } from '@/lib/riderPayout';
 
 const mocks = vi.hoisted(() => ({
   mockFrom: vi.fn(),
@@ -12,6 +12,14 @@ const ownerMocks = vi.hoisted(() => ({
 
 vi.mock('@/app/actions/ownerActions', () => ({
   initiateRefund: ownerMocks.mockInitiateRefund,
+}));
+
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn().mockResolvedValue({
+    upTo2Km: 30,
+    upTo3_5Km: 40,
+    perKmRate: 12,
+  }),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -51,7 +59,7 @@ describe('HUNT-006 — batch survivor cleanup leaves no stale index', () => {
   it('cancel: survivor gets batch_id NULL, batch_index NULL, solo earning restored', async () => {
     let capturedSurvivorUpdate: Record<string, unknown> | null = null;
     const distanceKm = 2.5;
-    const expectedSolo = calculateRiderEarning(distanceKm);
+    const expectedSolo = calculateRiderPayout(distanceKm);
 
     mocks.mockFrom
       .mockReturnValueOnce({
@@ -113,7 +121,7 @@ describe('HUNT-006 — batch survivor cleanup leaves no stale index', () => {
   it('deleteOrder (soft-delete): survivor gets batch_id NULL, batch_index NULL, solo earning restored', async () => {
     let capturedSurvivorUpdate: Record<string, unknown> | null = null;
     const distanceKm = 4.0;
-    const expectedSolo = calculateRiderEarning(distanceKm);
+    const expectedSolo = calculateRiderPayout(distanceKm);
 
     const mockSingle = vi.fn().mockResolvedValue({ data: { order_status: 'cancelled', batch_id: BATCH_ID }, error: null });
     const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });

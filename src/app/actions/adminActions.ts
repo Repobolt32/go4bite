@@ -5,7 +5,8 @@ import { verifyAdminSession } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { isValidUUID, isValidMenuItemId } from '@/lib/validation';
 import { logger } from '@/lib/logger';
-import { calculateRiderEarning } from '@/lib/pricing';
+import { calculateRiderPayout } from '@/lib/riderPayout';
+import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { initiateRefund } from '@/app/actions/ownerActions';
 import { ensureReturnOtp } from '@/lib/otpIssuer';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
@@ -58,6 +59,7 @@ const VALID_PAYMENT_TRANSITIONS: Record<string, string[]> = {
 // audit row; a harmless no-op while Phase 0 never writes one.
 async function cleanupBatchSurvivors(batchId: string, excludedOrderId: string): Promise<{ success: boolean; error?: string }> {
   try {
+    const payoutConfig = await getRiderPayoutConfig();
     const { data: survivors, error: selectError } = await supabaseAdmin
       .from('orders')
       .select('id, distance_km, order_status')
@@ -73,7 +75,7 @@ async function cleanupBatchSurvivors(batchId: string, excludedOrderId: string): 
       if (survivor.order_status === 'delivered' || survivor.order_status === 'cancelled') continue;
       const updateData: { batch_id: null; batch_index: null; rider_earning?: number } = { batch_id: null, batch_index: null };
       if (typeof survivor.distance_km === 'number') {
-        updateData.rider_earning = calculateRiderEarning(survivor.distance_km);
+        updateData.rider_earning = calculateRiderPayout(survivor.distance_km, payoutConfig);
       }
       const { error: updateError } = await supabaseAdmin
         .from('orders')
@@ -275,9 +277,10 @@ export async function updateOrderStatus(
     // blocked from new offers until the owner confirms the handback.
     if (cancelStage === 3 && (order as { rider_id?: string | null }).rider_id) {
       const distanceKm = Number((order as { distance_km?: number | null }).distance_km ?? 0);
+      const payoutConfig = await getRiderPayoutConfig();
       let returnLegEarning = 0;
       try {
-        returnLegEarning = calculateRiderEarning(distanceKm);
+        returnLegEarning = calculateRiderPayout(distanceKm, payoutConfig);
       } catch {
         returnLegEarning = 0;
       }
