@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bell, Check, X } from 'lucide-react';
 import { acceptOrder, getOffersForRider, rejectOffer } from '@/app/actions/riderActions';
-import { calculateEarningBreakdown } from '@/lib/pricing';
+import { DEFAULT_RIDER_PAYOUT, calculateRiderPayout, type RiderPayoutConfig } from '@/lib/riderPayout';
 import { logger } from '@/lib/logger';
 import { useToast } from '@/components/ui/ToastProvider';
 
@@ -25,12 +25,14 @@ export default function OrderBroadcast({
   hasActiveOrder,
   isOnline,
   onAccept,
+  payoutConfig = DEFAULT_RIDER_PAYOUT,
 }: {
   riderId?: string;
   sessionToken?: string;
   hasActiveOrder: boolean;
   isOnline: boolean;
   onAccept?: () => void;
+  payoutConfig?: RiderPayoutConfig;
 }) {
   const [broadcastOrder, setBroadcastOrder] = useState<BroadcastOrder | null>(null);
   const broadcastOrderRef = useRef<BroadcastOrder | null>(null);
@@ -230,19 +232,13 @@ export default function OrderBroadcast({
               Distance: {broadcastOrder.distance_km ?? '?'} km
             </p>
             {(() => {
-              const bd = broadcastOrder.distance_km != null
-                ? calculateEarningBreakdown(broadcastOrder.distance_km)
-                : null;
+              const payout = broadcastOrder.rider_earning
+                ?? (broadcastOrder.distance_km != null
+                  ? calculateRiderPayout(broadcastOrder.distance_km, payoutConfig)
+                  : 0);
               return (
                 <div className="mb-8">
-                  <p className="text-[#3AB757] text-2xl font-bold">
-                    ₹{broadcastOrder.rider_earning ?? (bd?.total ?? 0)}
-                  </p>
-                  {bd && (
-                    <p className="text-[#9C9C9C] text-xs font-medium mt-1">
-                      Delivery ₹{bd.deliveryFee} + Pickup Pay ₹{bd.pickupPay}
-                    </p>
-                  )}
+                  <p className="text-[#3AB757] text-2xl font-bold">₹{payout}</p>
                 </div>
               );
             })()}

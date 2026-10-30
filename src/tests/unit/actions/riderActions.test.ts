@@ -142,7 +142,6 @@ import {
   getRiderEarningHistory,
 } from '@/app/actions/riderActions';
 
-import { calculateEarningBreakdown } from '@/lib/pricing';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { clearTripRouteCaches, matrixLegKey } from '@/lib/tripRouteCache';
 import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
@@ -1715,45 +1714,6 @@ describe('riderActions', () => {
       expect(result.todayDeliveries).toBe(3);
       expect(result.todayEarnings).toBe(1150);
       expect(result.todayDistanceKm).toBe(15);
-      expect(result.todayNightlyBonus).toBe(0);
-    });
-
-    it('should calculate nightly bonus for riders with >=6 and >=10 deliveries', async () => {
-      // Test 6 deliveries (₹100 bonus)
-      mockRiderExists();
-      mocks.mockSingle.mockResolvedValueOnce({
-        data: { total_deliveries: 10, total_earnings: 5000 },
-        error: null,
-      });
-      mocks.mockGte.mockResolvedValueOnce({ count: 6, error: null });
-      mocks.mockGte.mockResolvedValueOnce({
-        data: Array(6).fill({ rider_earning: 50, distance_km: 2.0 }),
-        error: null,
-      });
-
-      const result6 = await getRiderStats(VALID_RIDER_ID, 'valid_token');
-      expect(result6.todayDeliveries).toBe(6);
-      expect(result6.todayNightlyBonus).toBe(100);
-      expect(result6.todayEarnings).toBe(300 + 100); // 6 * 50 + 100
-      expect(result6.totalEarnings).toBe(5000 + 100);
-
-      // Test 10 deliveries (₹200 bonus)
-      mockRiderExists();
-      mocks.mockSingle.mockResolvedValueOnce({
-        data: { total_deliveries: 20, total_earnings: 10000 },
-        error: null,
-      });
-      mocks.mockGte.mockResolvedValueOnce({ count: 10, error: null });
-      mocks.mockGte.mockResolvedValueOnce({
-        data: Array(10).fill({ rider_earning: 50, distance_km: 2.0 }),
-        error: null,
-      });
-
-      const result10 = await getRiderStats(VALID_RIDER_ID, 'valid_token');
-      expect(result10.todayDeliveries).toBe(10);
-      expect(result10.todayNightlyBonus).toBe(200);
-      expect(result10.todayEarnings).toBe(500 + 200); // 10 * 50 + 200
-      expect(result10.totalEarnings).toBe(10000 + 200);
     });
 
     it('should handle null rider data gracefully', async () => {
@@ -1772,35 +1732,7 @@ describe('riderActions', () => {
       expect(result.todayEarnings).toBe(0);
     });
 
-    it('should count a batched trip as one nightly-bonus step', async () => {
-      mockRiderExists();
-      mocks.mockSingle.mockResolvedValueOnce({
-        data: { total_deliveries: 10, total_earnings: 5000 },
-        error: null,
-      });
-      // Head count sees all 6 delivered stops …
-      mocks.mockGte.mockResolvedValueOnce({ count: 6, error: null });
-      // … but two share a batch, so only 5 bonus steps (< 6 ⇒ no bonus)
-      mocks.mockGte.mockResolvedValueOnce({
-        data: [
-          { rider_earning: 50, distance_km: 2.0, batch_id: 'batch-xyz' },
-          { rider_earning: 50, distance_km: 2.0, batch_id: 'batch-xyz' },
-          { rider_earning: 50, distance_km: 2.0, batch_id: null },
-          { rider_earning: 50, distance_km: 2.0, batch_id: null },
-          { rider_earning: 50, distance_km: 2.0, batch_id: null },
-          { rider_earning: 50, distance_km: 2.0, batch_id: null },
-        ],
-        error: null,
-      });
-
-      const result = await getRiderStats(VALID_RIDER_ID, 'valid_token');
-
-      expect(result.todayDeliveries).toBe(6);
-      expect(result.todayEarnings).toBe(300);
-      expect(result.todayNightlyBonus).toBe(0);
-    });
-
-    it('should not double-count dead miles in the fee breakdown for batched stops', async () => {
+    it('sums stored rider_earning with no bonus and no breakdown columns', async () => {
       mockRiderExists();
       mocks.mockSingle.mockResolvedValueOnce({
         data: { total_deliveries: 2, total_earnings: 94 },
@@ -1816,40 +1748,12 @@ describe('riderActions', () => {
       });
 
       const result = await getRiderStats(VALID_RIDER_ID, 'valid_token');
-      // 7 km fee is now 64: 15 + ceil(7)*7 = 15+49=64 (F2) — recomputed: 3.5km fee 45 (UPTO_5KM) + remainder 8 = 53 matches solo; batched first row uses fee + remainder, not full solo breakdown
-      const expected = calculateEarningBreakdown(3.5);
-      // fee = calculateDeliveryFee(3.5)=45, pickup = max(0,53-45)=8 → same as solo pickup 8 for this distance
+
       expect(result.todayEarnings).toBe(94);
-      // Second stop of the trip carries no separate pickup pay
-      expect(result.todayPickupPay).toBe(expected.pickupPay);
-      expect(result.todayDeliveryFees).toBe(expected.deliveryFee + 41);
-      // column reconciliation (F17): Delivery + Pickup must equal ledger total
-      expect(result.todayDeliveryFees + result.todayPickupPay).toBe(result.todayEarnings);
-    });
-
-    it('column reconciliation (F17): rider Delivery + Pickup equals ledger for batched rows', async () => {
-      mockRiderExists();
-      mocks.mockSingle.mockResolvedValueOnce({
-        data: { total_deliveries: 2, total_earnings: 94 },
-        error: null,
-      });
-      mocks.mockGte.mockResolvedValueOnce({ count: 2, error: null });
-      mocks.mockGte.mockResolvedValueOnce({
-        data: [
-          // 7 km fee is now 64: 15 + ceil(7)*7 = 15+49=64 (F2). First batched leg earns fee only (64), second 30 => ledger 94
-          // Old code would invent solo pickup 14 (ceil7*2) making columns 108 vs 94
-          { rider_earning: 64, distance_km: 7, batch_id: 'batch-xyz' },
-          { rider_earning: 30, distance_km: 2.0, batch_id: 'batch-xyz' },
-        ],
-        error: null,
-      });
-
-      const result = await getRiderStats(VALID_RIDER_ID, 'valid_token');
-      expect(result.todayDeliveryFees + result.todayPickupPay).toBe(result.todayEarnings);
-      expect(result.todayPickupPay).toBeLessThan(14); // solo 7km pickup 14 must not be invented
-      // fee 64 + remainder 0 = 64, second duplicate 30 → delivery 94 pickup 0
-      expect(result.todayDeliveryFees).toBe(94);
-      expect(result.todayPickupPay).toBe(0);
+      expect(result.todayDeliveries).toBe(2);
+      expect(result).not.toHaveProperty('todayNightlyBonus');
+      expect(result).not.toHaveProperty('todayDeliveryFees');
+      expect(result).not.toHaveProperty('todayPickupPay');
     });
   });
 
@@ -1869,62 +1773,25 @@ describe('riderActions', () => {
       }),
     });
 
-    it('should count a batched trip as one nightly-bonus step in the week total', async () => {
+    it('returns daily earnings with no bonus column', async () => {
       mockRiderExists();
       mocks.mockFrom.mockReturnValueOnce(historyChain([
         { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
         { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
-        { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
-        { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
-        { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
-        { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
+        { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
       ]));
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
+      const day = result.weekly.find((d) => d.deliveries === 3);
 
-      expect(result.weekTotal.deliveries).toBe(6);
-      expect(result.weekTotal.earnings).toBe(300);
-      // 5 bonus steps (< 6 ⇒ no nightly bonus)
-      expect(result.weekTotal.bonus).toBe(0);
-      expect(result.weekTotal.total).toBe(300);
-    });
-
-    it('should not double-count pickup pay for the duplicate batch stop', async () => {
-      mockRiderExists();
-      mocks.mockFrom.mockReturnValueOnce(historyChain([
-        { rider_earning: 53, distance_km: 3.5, delivered_at: nowIso, batch_id: 'batch-xyz' },
-        { rider_earning: 41, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
-      ]));
-
-      const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
-      // 7 km fee is now 64: 15 + ceil(7)*7 = 15+49=64 (F2) — recomputed: 3.5km fee 45 + remainder 8 = 53 matches solo; batched first row uses fee + remainder
-      const expected = calculateEarningBreakdown(3.5);
-      const day = result.weekly.find((d) => d.deliveries === 2);
-
-      expect(result.weekTotal.deliveries).toBe(2);
-      expect(result.weekTotal.earnings).toBe(94);
-      expect(day).toBeDefined();
-      expect(day!.pickupPay).toBe(expected.pickupPay);
-      expect(day!.deliveryFees).toBe(expected.deliveryFee + 41);
-      // column reconciliation (F17): Delivery + Pickup must equal ledger (bonus 0 → total == earnings)
-      expect(day!.deliveryFees + day!.pickupPay).toBe(day!.total);
-    });
-
-    it('column reconciliation (F17): history Delivery + Pickup equals ledger for batched rows', async () => {
-      mockRiderExists();
-      mocks.mockFrom.mockReturnValueOnce(historyChain([
-        // 7 km fee is now 64: 15 + ceil(7)*7 = 15+49=64 (F2). First batched leg earns fee only (64), second 30 => ledger 94
-        { rider_earning: 64, distance_km: 7, delivered_at: nowIso, batch_id: 'batch-xyz' },
-        { rider_earning: 30, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
-      ]));
-
-      const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
-      const day = result.weekly.find((d) => d.deliveries === 2);
-      expect(day).toBeDefined();
-      expect(day!.deliveryFees + day!.pickupPay).toBe(day!.total);
-      expect(day!.pickupPay).toBeLessThan(14); // solo 7km pickup 14 must not be invented
-      expect(day!.deliveryFees).toBe(94);
-      expect(day!.pickupPay).toBe(0);
+      expect(result.weekTotal.deliveries).toBe(3);
+      expect(result.weekTotal.earnings).toBe(140);
+      expect(result.weekTotal.total).toBe(140);
+      expect(result.weekTotal).not.toHaveProperty('bonus');
+      expect(day).toEqual(expect.objectContaining({ deliveries: 3, total: 140 }));
+      expect(day).not.toHaveProperty('bonus');
+      expect(day).not.toHaveProperty('deliveryFees');
+      expect(day).not.toHaveProperty('pickupPay');
     });
   });
 

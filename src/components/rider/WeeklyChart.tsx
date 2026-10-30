@@ -6,7 +6,6 @@ interface DayData {
   date: string;
   deliveries: number;
   total: number;
-  bonus: number;
 }
 
 interface WeeklyChartProps {
@@ -97,9 +96,6 @@ export default function WeeklyChart({ data }: WeeklyChartProps) {
                   <foreignObject x={x - 40} y={y - 58} width={110} height={48}>
                     <div className="bg-[#2C2C2C] border border-[#363636] rounded-xl px-2 py-1 text-center shadow-xl">
                       <p className="text-xs text-white font-medium">{formatCurrency(day.total)} · {day.deliveries} orders</p>
-                      {day.bonus > 0 && (
-                        <p className="text-xs text-[#3AB757] font-medium">+₹{day.bonus} bonus</p>
-                      )}
                     </div>
                   </foreignObject>
                 )}

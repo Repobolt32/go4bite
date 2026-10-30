@@ -39,13 +39,6 @@ interface RiderStats {
   todayDeliveries: number;
   todayEarnings: number;
   todayDistanceKm: number;
-  todayNightlyBonus: number;
-  todayDeliveryFees: number;
-  todayPickupPay: number;
-  nextBonusMilestone: number | null;
-  deliveriesUntilBonus: number;
-  bonusProgress: number;
-  bonusLabel: string;
 }
 
 interface ActiveOrder {
@@ -528,9 +521,6 @@ export default function RiderDashboardPage() {
           todayEarnings={stats?.todayEarnings ?? 0}
           todayDeliveries={stats?.todayDeliveries ?? 0}
           todayDistanceKm={stats?.todayDistanceKm ?? 0}
-          todayBonus={stats?.todayNightlyBonus ?? 0}
-          todayDeliveryFees={stats?.todayDeliveryFees ?? 0}
-          todayPickupPay={stats?.todayPickupPay ?? 0}
         />
       ) : (
         <HistoryView

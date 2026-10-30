@@ -176,7 +176,7 @@ describe('OrderBroadcast', () => {
     expect(screen.queryByText(/New Delivery/i)).not.toBeInTheDocument();
   });
 
-  it('should show earning with breakdown when fetched offer has distance_km', async () => {
+  it('shows the stored slab payout with no breakdown when fetched offer has distance_km', async () => {
     vi.mocked(getOffersForRider).mockResolvedValue({
       success: true,
       data: [{ ...offer, id: 'order-bd', distance_km: 2.5, rider_earning: 41, customer_name: 'BD User' } as unknown as never],
@@ -187,7 +187,8 @@ describe('OrderBroadcast', () => {
     });
 
     expect(screen.getByText('BD User')).toBeInTheDocument();
-    expect(screen.getByText(/Delivery.*35.*Pickup Pay.*6/)).toBeInTheDocument();
+    expect(screen.getByText('₹41')).toBeInTheDocument();
+    expect(screen.queryByText(/Delivery.*35.*Pickup Pay.*6/)).not.toBeInTheDocument();
   });
 
   it('should fallback to total when breakdown cannot compute (distance null)', async () => {

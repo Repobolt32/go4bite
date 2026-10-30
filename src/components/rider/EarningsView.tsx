@@ -12,16 +12,12 @@ import WeeklyChart from './WeeklyChart';
 interface DayEntry {
   date: string;
   deliveries: number;
-  deliveryFees: number;
-  pickupPay: number;
-  bonus: number;
   total: number;
 }
 
 interface WeekTotal {
   deliveries: number;
   earnings: number;
-  bonus: number;
   total: number;
 }
 
@@ -31,9 +27,6 @@ interface EarningsViewProps {
   todayEarnings: number;
   todayDeliveries: number;
   todayDistanceKm: number;
-  todayBonus: number;
-  todayDeliveryFees: number;
-  todayPickupPay: number;
 }
 
 function formatCurrency(amount: number): string {
@@ -48,10 +41,10 @@ function formatDate(dateStr: string): string {
 }
 
 export default function EarningsView({
-  riderId, sessionToken, todayEarnings, todayDeliveries, todayDistanceKm, todayBonus, todayDeliveryFees, todayPickupPay,
+  riderId, sessionToken, todayEarnings, todayDeliveries, todayDistanceKm,
 }: EarningsViewProps) {
   const [weekly, setWeekly] = useState<DayEntry[]>([]);
-  const [weekTotal, setWeekTotal] = useState<WeekTotal>({ deliveries: 0, earnings: 0, bonus: 0, total: 0 });
+  const [weekTotal, setWeekTotal] = useState<WeekTotal>({ deliveries: 0, earnings: 0, total: 0 });
   const [expandedDay, setExpandedDay] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [settlement, setSettlement] = useState<{ settled_at: string; total_amount: number; notes: string | null } | null>(null);
@@ -84,10 +77,7 @@ export default function EarningsView({
         </div>
         <p className="text-3xl font-bold text-white">{formatCurrency(todayEarnings)}</p>
         <p className="text-xs text-[#9C9C9C] font-medium mt-1">
-          {todayDeliveries} deliveries · {todayDistanceKm} km · Bonus: {formatCurrency(todayBonus)}
-        </p>
-        <p className="text-xs text-[#9C9C9C] font-medium mt-1">
-          Delivery: {formatCurrency(todayDeliveryFees)} + Pickup Pay: {formatCurrency(todayPickupPay)}
+          {todayDeliveries} deliveries · {todayDistanceKm} km
         </p>
       </div>
 
@@ -109,7 +99,7 @@ export default function EarningsView({
           <div className="h-40 bg-[#2C2C2C]/50 rounded-xl" />
         </div>
       ) : (
-        <WeeklyChart data={weekly.map(d => ({ date: d.date, deliveries: d.deliveries, total: d.total, bonus: d.bonus }))} />
+        <WeeklyChart data={weekly.map(d => ({ date: d.date, deliveries: d.deliveries, total: d.total }))} />
       )}
 
       {/* Daily Breakdown Accordion */}
@@ -149,19 +139,9 @@ export default function EarningsView({
                   >
                     <div className="px-5 pb-4 space-y-1.5 bg-[#2C2C2C]/10">
                       <div className="flex justify-between text-xs font-medium">
-                        <span className="text-[#9C9C9C]">Delivery Pay</span>
-                        <span className="text-white">{formatCurrency(day.deliveryFees)}</span>
+                        <span className="text-[#9C9C9C]">Orders</span>
+                        <span className="text-white">{day.deliveries}</span>
                       </div>
-                      <div className="flex justify-between text-xs font-medium">
-                        <span className="text-[#9C9C9C]">Pickup Pay</span>
-                        <span className="text-white">{formatCurrency(day.pickupPay)}</span>
-                      </div>
-                      {day.bonus > 0 && (
-                        <div className="flex justify-between text-xs font-medium">
-                          <span className="text-[#3AB757]">Nightly Bonus</span>
-                          <span className="text-[#3AB757]">{formatCurrency(day.bonus)}</span>
-                        </div>
-                      )}
                     </div>
                   </motion.div>
                 )}
@@ -227,7 +207,7 @@ export default function EarningsView({
             <span className="text-lg font-bold text-[#3AB757]">{formatCurrency(weekTotal.total)}</span>
           </div>
           <p className="text-xs text-[#9C9C9C] font-medium mt-1">
-            {weekTotal.deliveries} deliveries · Bonus: {formatCurrency(weekTotal.bonus)}
+            {weekTotal.deliveries} deliveries
           </p>
         </div>
       )}

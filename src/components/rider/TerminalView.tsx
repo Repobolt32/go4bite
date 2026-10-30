@@ -3,13 +3,12 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Power, TrendingUp, ShoppingBag, Route, Navigation, CheckCircle, AlertCircle, Sparkles, MapPin,
+  Power, TrendingUp, ShoppingBag, Route, Navigation, CheckCircle, AlertCircle, MapPin,
 } from 'lucide-react';
 import OrderBroadcast from './OrderBroadcast';
-import BonusProgress from './BonusProgress';
 import DeliveryConfirmationModal from './DeliveryConfirmationModal';
 import ReturnToRestaurantCard from './ReturnToRestaurantCard';
-import { calculateEarningBreakdown } from '@/lib/pricing';
+import { DEFAULT_RIDER_PAYOUT, calculateRiderPayout, type RiderPayoutConfig } from '@/lib/riderPayout';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { buildGoogleMapsDirUrl } from '@/lib/navigation';
 import { haversineKm, type LatLng } from '@/lib/batch';
@@ -20,13 +19,6 @@ interface RiderStats {
   todayEarnings: number;
   todayDeliveries: number;
   todayDistanceKm: number;
-  todayNightlyBonus: number;
-  todayDeliveryFees: number;
-  todayPickupPay: number;
-  nextBonusMilestone: number | null;
-  deliveriesUntilBonus: number;
-  bonusProgress: number;
-  bonusLabel: string;
 }
 
 interface ActiveOrder {
@@ -66,6 +58,7 @@ interface TerminalViewProps {
   restoLat?: number | null;
   restoLng?: number | null;
   onReturnVerified?: () => void;
+  payoutConfig?: RiderPayoutConfig;
 }
 
 /** Part A: numeric pickup-code entry shown at the awaiting_pickup_otp stage. */
@@ -129,13 +122,12 @@ function OtpEntry({
 export default function TerminalView({
   riderId, sessionToken, isOnline, geoError, stats, activeOrder, activeOrders, riderPos, actionLoading,
   onToggleOnline, onDelivered, onAcceptBroadcast, onArrived, onVerifyOtp,
-  pendingReturns, restoLat, restoLng, onReturnVerified,
+  pendingReturns, restoLat, restoLng, onReturnVerified, payoutConfig = DEFAULT_RIDER_PAYOUT,
 }: TerminalViewProps) {
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
   const todayEarnings = stats?.todayEarnings ?? 0;
   const todayOrders = stats?.todayDeliveries ?? 0;
   const todayDistance = stats?.todayDistanceKm ?? 0;
-  const todayBonus = stats?.todayNightlyBonus ?? 0;
 
   const resolvedActiveOrders = activeOrders
     ? activeOrders
@@ -238,8 +230,8 @@ export default function TerminalView({
   };
 
   const renderOrderDetails = (order: ActiveOrder) => {
-    const orderBreakdown = order.distance_km != null
-      ? calculateEarningBreakdown(order.distance_km)
+    const orderPayout = order.distance_km != null
+      ? calculateRiderPayout(order.distance_km, payoutConfig)
       : null;
     return (
       <div className="space-y-3 mb-6">
@@ -257,17 +249,8 @@ export default function TerminalView({
         </div>
         <div className="flex justify-between text-xs font-semibold">
           <span className="text-[#9C9C9C] font-medium tracking-wide">You earn</span>
-          <span className="text-[#3AB757] font-bold">₹{order.rider_earning ?? 0}</span>
+          <span className="text-[#3AB757] font-bold">₹{order.rider_earning ?? orderPayout ?? 0}</span>
         </div>
-        {/* Earning breakdown */}
-        {orderBreakdown && (
-          <div className="flex justify-between text-xs font-semibold">
-            <span className="text-[#696969] font-medium tracking-wide">Breakdown</span>
-            <span className="text-[#9C9C9C]">
-              Delivery ₹{orderBreakdown.deliveryFee} + Pickup ₹{orderBreakdown.pickupPay}
-            </span>
-          </div>
-        )}
       </div>
     );
   };
@@ -363,8 +346,8 @@ export default function TerminalView({
         </span>
       </button>
 
-      {/* Stats Grid — 4 cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+      {/* Stats Grid — 3 cards */}
+      <div className="grid grid-cols-3 gap-3 mb-4">
         <div className="bg-[#252525] border border-[#363636] rounded-2xl p-4">
           <div className="w-8 h-8 bg-[#3AB757]/10 rounded-lg flex items-center justify-center mb-3">
             <TrendingUp size={16} className="text-[#3AB757]" />
@@ -386,24 +369,7 @@ export default function TerminalView({
           <p className="text-xs font-medium text-[#9C9C9C] normal-case tracking-wide">Distance</p>
           <p className="text-xl font-bold mt-0.5">{todayDistance} km</p>
         </div>
-        <div className="bg-[#252525] border border-[#363636] rounded-2xl p-4">
-          <div className="w-8 h-8 bg-[#F3C117]/10 rounded-lg flex items-center justify-center mb-3">
-            <Sparkles size={16} className="text-[#F3C117]" />
-          </div>
-          <p className="text-xs font-medium text-[#9C9C9C] normal-case tracking-wide">Bonus</p>
-          <p className="text-xl font-bold mt-0.5">₹{todayBonus}</p>
-        </div>
       </div>
-
-      {/* Bonus Progress */}
-      <BonusProgress
-        todayDeliveries={todayOrders}
-        currentBonus={stats?.todayNightlyBonus ?? 0}
-        nextMilestone={stats?.nextBonusMilestone ?? 6}
-        deliveriesUntilNext={stats?.deliveriesUntilBonus ?? 6}
-        progress={stats?.bonusProgress ?? 0}
-        label={stats?.bonusLabel ?? '₹100 bonus in 6 more deliveries'}
-      />
 
       {/* Active Order Cards */}
       <AnimatePresence>
@@ -553,6 +519,7 @@ export default function TerminalView({
         hasActiveOrder={activeOrders ? activeOrders.length >= 2 : !!activeOrder}
         isOnline={isOnline}
         onAccept={onAcceptBroadcast}
+        payoutConfig={payoutConfig}
       />
 
       {(() => {

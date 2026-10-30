@@ -8,7 +8,6 @@ import { resolveBatchGate, estimateOnlyMatrixFetch, type GatePair } from '@/lib/
 import { cookies } from 'next/headers';
 import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
 
-import { calculateNightlyBonus, calculateEarningBreakdown, calculateBonusProgress, calculateDeliveryFee } from '@/lib/pricing';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { getRestoCoordinates, isValidUUID, isValidLatLng } from '@/lib/validation';
@@ -918,30 +917,21 @@ export async function setRiderOnline(sessionToken: string, riderId: string, isOn
 export async function getRiderStats(riderId: string, sessionToken?: string) {
   if (!isValidUUID(riderId) || !sessionToken) {
     return {
-      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
-      todayDistanceKm: 0, todayNightlyBonus: 0,
-      todayDeliveryFees: 0, todayPickupPay: 0,
-      nextBonusMilestone: 6 as number | null, deliveriesUntilBonus: 6, bonusProgress: 0, bonusLabel: '₹100 bonus in 6 more deliveries',
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0, todayDistanceKm: 0,
     };
   }
 
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || session.session?.id !== riderId) {
     return {
-      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
-      todayDistanceKm: 0, todayNightlyBonus: 0,
-      todayDeliveryFees: 0, todayPickupPay: 0,
-      nextBonusMilestone: 6 as number | null, deliveriesUntilBonus: 6, bonusProgress: 0, bonusLabel: '₹100 bonus in 6 more deliveries',
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0, todayDistanceKm: 0,
     };
   }
 
   const riderCheck = await verifyRiderExists(riderId, sessionToken);
   if (!riderCheck.success) {
     return {
-      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
-      todayDistanceKm: 0, todayNightlyBonus: 0,
-      todayDeliveryFees: 0, todayPickupPay: 0,
-      nextBonusMilestone: 6 as number | null, deliveriesUntilBonus: 6, bonusProgress: 0, bonusLabel: '₹100 bonus in 6 more deliveries',
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0, todayDistanceKm: 0,
     };
   }
 
@@ -980,63 +970,18 @@ async function computeRiderStats(riderId: string) {
 
   let todayEarnings = 0;
   let todayDistance = 0;
-  let todayDeliveryFees = 0;
-  let todayPickupPay = 0;
-
-  // Batch alignment (settlement convention): both stops pay out in full, but
-  // one trip counts as ONE nightly-bonus step and dead miles are not
-  // double-counted in the fee/pickup breakdown.
-  const seenBatches = new Set<string>();
-  let bonusSteps = 0;
 
   for (const o of todayAgg || []) {
     todayEarnings += o.rider_earning || 0;
     todayDistance += o.distance_km || 0;
-    let isBatchedDuplicate = false;
-    if (o.batch_id) {
-      if (seenBatches.has(o.batch_id)) {
-        isBatchedDuplicate = true;
-      } else {
-        seenBatches.add(o.batch_id);
-      }
-    }
-    if (!isBatchedDuplicate) bonusSteps += 1;
-    if (isBatchedDuplicate) {
-      // Second order in batch: its rider_earning IS its leg's delivery fee
-      todayDeliveryFees += o.rider_earning || 0;
-    } else if (o.batch_id && o.distance_km != null) {
-      // First order of a batch: fee + dead miles only on final stop (same as ownerActions:818-819)
-      const fee = calculateDeliveryFee(o.distance_km);
-      todayDeliveryFees += fee;
-      todayPickupPay += Math.max(0, (o.rider_earning || 0) - fee);
-    } else if (o.distance_km != null) {
-      const breakdown = calculateEarningBreakdown(o.distance_km);
-      todayDeliveryFees += breakdown.deliveryFee;
-      todayPickupPay += breakdown.pickupPay;
-    } else {
-      todayDeliveryFees += o.rider_earning || 0;
-    }
   }
-
-  const deliveryCount = todayDeliveries || 0;
-  // If the agg query fails outright, fall back to the head count for bonus.
-  const bonusCount = todayAgg ? bonusSteps : deliveryCount;
-  const todayNightlyBonus = calculateNightlyBonus(bonusCount);
-  const bonusInfo = calculateBonusProgress(bonusCount);
 
   return {
     totalDeliveries: rider?.total_deliveries || 0,
-    totalEarnings: (rider?.total_earnings || 0) + todayNightlyBonus,
-    todayDeliveries: deliveryCount,
-    todayEarnings: todayEarnings + todayNightlyBonus,
+    totalEarnings: rider?.total_earnings || 0,
+    todayDeliveries: todayDeliveries || 0,
+    todayEarnings,
     todayDistanceKm: Math.round(todayDistance * 10) / 10,
-    todayNightlyBonus,
-    todayDeliveryFees,
-    todayPickupPay,
-    nextBonusMilestone: bonusInfo.nextMilestone,
-    deliveriesUntilBonus: bonusInfo.deliveriesUntilNext,
-    bonusProgress: bonusInfo.progress,
-    bonusLabel: bonusInfo.milestoneLabel,
   };
 }
 
@@ -1345,17 +1290,17 @@ export async function rejectOffer(sessionToken: string, orderId: string): Promis
 
 export async function getRiderEarningHistory(riderId: string, sessionToken?: string) {
   if (!isValidUUID(riderId) || !sessionToken) {
-    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, bonus: 0, total: 0 } };
+    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, total: 0 } };
   }
 
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || session.session?.id !== riderId) {
-    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, bonus: 0, total: 0 } };
+    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, total: 0 } };
   }
 
   const riderCheck = await verifyRiderExists(riderId, sessionToken);
   if (!riderCheck.success) {
-    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, bonus: 0, total: 0 } };
+    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, total: 0 } };
   }
 
   // Calculate Monday 00:00 IST of current calendar week
@@ -1379,20 +1324,15 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
     .order('delivered_at', { ascending: true });
 
   // Group by IST date
-  const dayMap = new Map<string, { deliveries: number; earnings: number; deliveryFees: number; pickupPay: number; steps: number }>();
+  const dayMap = new Map<string, { deliveries: number; earnings: number }>();
 
   // Initialize Mon–Sun
   for (let i = 0; i < 7; i++) {
     const d = new Date(new Date(mondayIso).getTime() + i * 24 * 60 * 60 * 1000);
     const dIndia = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
     const dateKey = dIndia.toISOString().split('T')[0];
-    dayMap.set(dateKey, { deliveries: 0, earnings: 0, deliveryFees: 0, pickupPay: 0, steps: 0 });
+    dayMap.set(dateKey, { deliveries: 0, earnings: 0 });
   }
-
-  // Batch alignment (settlement convention): both stops pay out in full, but
-  // one trip counts as ONE nightly-bonus step and the duplicate stop carries
-  // no separate pickup pay.
-  const seenBatches = new Set<string>();
 
   for (const order of orders || []) {
     if (!order.delivered_at) continue;
@@ -1400,53 +1340,20 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
     const dateKey = orderIndia.toISOString().split('T')[0];
     const day = dayMap.get(dateKey);
     if (!day) continue;
-
     day.deliveries += 1;
     day.earnings += order.rider_earning || 0;
-
-    let isBatchedDuplicate = false;
-    if (order.batch_id) {
-      if (seenBatches.has(order.batch_id)) {
-        isBatchedDuplicate = true;
-      } else {
-        seenBatches.add(order.batch_id);
-      }
-    }
-    if (!isBatchedDuplicate) day.steps += 1;
-
-    if (isBatchedDuplicate) {
-      // Second order in batch: its rider_earning IS its leg's delivery fee
-      day.deliveryFees += order.rider_earning || 0;
-    } else if (order.batch_id && order.distance_km != null) {
-      // First order of a batch: fee + dead miles only on final stop (same as ownerActions:818-819)
-      const fee = calculateDeliveryFee(order.distance_km);
-      day.deliveryFees += fee;
-      day.pickupPay += Math.max(0, (order.rider_earning || 0) - fee);
-    } else if (order.distance_km != null) {
-      const bd = calculateEarningBreakdown(order.distance_km);
-      day.deliveryFees += bd.deliveryFee;
-      day.pickupPay += bd.pickupPay;
-    } else {
-      day.deliveryFees += order.rider_earning || 0;
-    }
   }
 
   let totalDeliveries = 0;
   let totalEarnings = 0;
-  let totalBonus = 0;
 
   const weekly = Array.from(dayMap.entries()).map(([date, stats]) => {
-    const bonus = calculateNightlyBonus(stats.steps);
     totalDeliveries += stats.deliveries;
     totalEarnings += stats.earnings;
-    totalBonus += bonus;
     return {
       date,
       deliveries: stats.deliveries,
-      deliveryFees: stats.deliveryFees,
-      pickupPay: stats.pickupPay,
-      bonus,
-      total: stats.earnings + bonus,
+      total: stats.earnings,
     };
   });
 
@@ -1455,8 +1362,7 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
     weekTotal: {
       deliveries: totalDeliveries,
       earnings: totalEarnings,
-      bonus: totalBonus,
-      total: totalEarnings + totalBonus,
+      total: totalEarnings,
     },
   };
 }

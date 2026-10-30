@@ -15,33 +15,18 @@ vi.mock('./OrderBroadcast', () => ({
   ),
 }));
 
-vi.mock('./BonusProgress', () => ({
-  default: (props: Record<string, unknown>) => (
-    <div data-testid="bonus-progress" data-deliveries={String(props.todayDeliveries)}>
-      BonusProgress
-    </div>
-  ),
-}));
-
-vi.mock('@/lib/pricing', () => ({
-  calculateEarningBreakdown: (distanceKm: number) => ({
-    total: Math.ceil(distanceKm) * 10 + 30,
-    deliveryFee: 30,
-    pickupPay: Math.ceil(distanceKm) * 10,
-  }),
-}));
+vi.mock('@/lib/riderPayout', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/riderPayout')>();
+  return {
+    ...actual,
+    calculateRiderPayout: (distanceKm: number) => (distanceKm <= 2 ? 30 : distanceKm <= 3.5 ? 40 : Math.ceil(12 * distanceKm)),
+  };
+});
 
 const defaultStats = {
   todayEarnings: 500,
   todayDeliveries: 3,
   todayDistanceKm: 12.5,
-  todayNightlyBonus: 0,
-  todayDeliveryFees: 400,
-  todayPickupPay: 100,
-  nextBonusMilestone: 6 as number | null,
-  deliveriesUntilBonus: 3,
-  bonusProgress: 0.5,
-  bonusLabel: '₹100 bonus in 3 more deliveries',
 };
 
 const mockActiveOrder = {
@@ -192,7 +177,6 @@ describe('TerminalView', () => {
     expect(screen.getByText('₹500')).toBeInTheDocument(); // earnings
     expect(screen.getByText('3')).toBeInTheDocument(); // orders (todayDeliveries)
     expect(screen.getByText('12.5 km')).toBeInTheDocument(); // distance
-    expect(screen.getByText('₹0')).toBeInTheDocument(); // bonus (tonight 0)
   });
 
   it('should show zeros when stats is null', () => {
@@ -213,75 +197,9 @@ describe('TerminalView', () => {
       />
     );
 
-    // Should show ₹0, 0, 0 km, ₹0
+    // Should show ₹0, 0, 0 km
     const zeroValues = screen.getAllByText(/₹0|0 km/);
     expect(zeroValues.length).toBeGreaterThanOrEqual(2);
-  });
-
-  // ─── BonusProgress Integration ──────────────────────────────────────
-  it('should render BonusProgress component', () => {
-    render(
-      <TerminalView
-        riderId="rider-1"
-        isOnline={false}
-        geoError={null}
-        stats={defaultStats}
-        activeOrder={null}
-        actionLoading={false}
-        onToggleOnline={vi.fn()}
-        onStartRiding={vi.fn()}
-        onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
-        onDelivered={vi.fn()}
-        onAcceptBroadcast={vi.fn()}
-      />
-    );
-
-    expect(screen.getByTestId('bonus-progress')).toBeInTheDocument();
-  });
-
-  it('should pass correct props to BonusProgress', () => {
-    render(
-      <TerminalView
-        riderId="rider-1"
-        isOnline={false}
-        geoError={null}
-        stats={defaultStats}
-        activeOrder={null}
-        actionLoading={false}
-        onToggleOnline={vi.fn()}
-        onStartRiding={vi.fn()}
-        onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
-        onDelivered={vi.fn()}
-        onAcceptBroadcast={vi.fn()}
-      />
-    );
-
-    const bp = screen.getByTestId('bonus-progress');
-    expect(bp.getAttribute('data-deliveries')).toBe('3');
-  });
-
-  it('should use defaults for BonusProgress when stats is null', () => {
-    render(
-      <TerminalView
-        riderId="rider-1"
-        isOnline={false}
-        geoError={null}
-        stats={null}
-        activeOrder={null}
-        actionLoading={false}
-        onToggleOnline={vi.fn()}
-        onStartRiding={vi.fn()}
-        onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
-        onDelivered={vi.fn()}
-        onAcceptBroadcast={vi.fn()}
-      />
-    );
-
-    const bp = screen.getByTestId('bonus-progress');
-    expect(bp.getAttribute('data-deliveries')).toBe('0');
   });
 
   // ─── Active Order Card ────────────────────────────────────────────
@@ -607,49 +525,6 @@ describe('TerminalView', () => {
     expect(screen.queryByText('Confirm Delivery')).not.toBeInTheDocument();
   });
 
-  it('should show earning breakdown when distance_km is set', () => {
-    render(
-      <TerminalView
-        riderId="rider-1"
-        isOnline={true}
-        geoError={null}
-        stats={defaultStats}
-        activeOrder={mockActiveOrder}
-        actionLoading={false}
-        onToggleOnline={vi.fn()}
-        onStartRiding={vi.fn()}
-        onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
-        onDelivered={vi.fn()}
-        onAcceptBroadcast={vi.fn()}
-      />
-    );
-
-    expect(screen.getByText('Breakdown')).toBeInTheDocument();
-    expect(screen.getByText(/Delivery ₹30 \+ Pickup ₹30/)).toBeInTheDocument();
-  });
-
-  it('should not show earning breakdown when distance_km is null', () => {
-    render(
-      <TerminalView
-        riderId="rider-1"
-        isOnline={true}
-        geoError={null}
-        stats={defaultStats}
-        activeOrder={{ ...mockActiveOrder, distance_km: null }}
-        actionLoading={false}
-        onToggleOnline={vi.fn()}
-        onStartRiding={vi.fn()}
-        onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
-        onDelivered={vi.fn()}
-        onAcceptBroadcast={vi.fn()}
-      />
-    );
-
-    expect(screen.queryByText('Breakdown')).not.toBeInTheDocument();
-  });
-
   it('should show "?" for distance when distance_km is null', () => {
     render(
       <TerminalView
@@ -759,30 +634,6 @@ describe('TerminalView', () => {
 
     const broadcast = screen.getByTestId('order-broadcast');
     expect(broadcast.getAttribute('data-has-active')).toBe('false');
-  });
-
-  // ─── Bonus Display ────────────────────────────────────────────────
-  it('should display bonus amount in the stats grid', () => {
-    render(
-      <TerminalView
-        riderId="rider-1"
-        isOnline={false}
-        geoError={null}
-        stats={{ ...defaultStats, todayNightlyBonus: 100 }}
-        activeOrder={null}
-        actionLoading={false}
-        onToggleOnline={vi.fn()}
-        onStartRiding={vi.fn()}
-        onArrived={vi.fn()}
-        onVerifyOtp={vi.fn()}
-        onDelivered={vi.fn()}
-        onAcceptBroadcast={vi.fn()}
-      />
-    );
-
-    // Should find ₹100 somewhere (bonus)
-    const bonusElements = screen.getAllByText('₹100');
-    expect(bonusElements.length).toBeGreaterThanOrEqual(1);
   });
 
   // ─── Batch Trip Card ────────────────────────────────────────────
