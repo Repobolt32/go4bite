@@ -19,7 +19,7 @@ import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import {
   generateOtpCode, otpExpiresAt, isLockedOut, isOtpExpired, lockoutUntil,
   otpMatches, isHashedPickupOtp, hashPickupOtp, pickupOtpMatches, encryptPickupOtp,
-  PICKUP_OTP_MAX_ATTEMPTS,
+  decryptPickupOtp, PICKUP_OTP_MAX_ATTEMPTS,
 } from '@/lib/pickupOtp';
 import { issuePickupOtpForOrder } from '@/lib/otpIssuer';
 import type { OrderRecord } from '@/types/orders';
@@ -620,32 +620,17 @@ export async function markArrivedAtRestaurant(sessionToken: string, orderId: str
   }
 }
 
-export async function verifyPickupOtp(sessionToken: string, orderId: string, riderId: string, code: string) {
-  if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
-    return { success: false, error: 'Invalid order or rider ID' };
-  }
-  if (!code || !/^[0-9]+$/.test(code.trim())) {
-    return { success: false, error: 'Enter the code shown to the restaurant' };
-  }
+interface VerifyCoreOpts {
+  requireOwnership: boolean;
+  setRiderStartedAt: boolean;
+}
 
-  const session = await verifyRiderToken(sessionToken);
-  if (!session.success) return { success: false, error: session.error };
-  if (!session.session || session.session.id !== riderId) {
-    return { success: false, error: 'Unauthorized: rider session does not match' };
-  }
-
-  // VC-2.4b: per-order and per-rider guessing budgets, checked before any DB
-  // read so a flood cannot even reach the OTP row (alongside the per-row
-  // attempts/lockout budget below).
-  const orderLimit = rateLimit(`pickup_otp_order_${orderId}`, 10);
-  const riderLimit = rateLimit(`pickup_otp_rider_${riderId}`, 10);
-  if (!orderLimit.allowed || !riderLimit.allowed) {
-    return { success: false, error: 'Too many pickup code attempts. Try again shortly.', remainingAttempts: 0 };
-  }
-
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) return riderCheck;
-
+async function verifyPickupCodeForOrder(
+  orderId: string,
+  code: string,
+  riderId: string,
+  opts: VerifyCoreOpts,
+) {
   try {
     const { data: order } = await supabaseAdmin
       .from('orders')
@@ -653,7 +638,11 @@ export async function verifyPickupOtp(sessionToken: string, orderId: string, rid
       .eq('id', orderId)
       .single();
 
-    if (order?.rider_id !== riderId) return { success: false, error: 'Not your order' };
+    const effectiveRiderId = opts.requireOwnership ? riderId : (order?.rider_id ?? '');
+    if (opts.requireOwnership && order?.rider_id !== riderId) return { success: false, error: 'Not your order' };
+    if (!opts.requireOwnership && order?.rider_id == null) {
+      return { success: false, error: 'Order has no rider assigned' };
+    }
     if (order?.order_status === 'out_for_delivery') return { success: true };
     if (order?.order_status !== 'awaiting_pickup_otp') {
       return { success: false, error: 'Order is not awaiting a pickup code' };
@@ -706,17 +695,20 @@ export async function verifyPickupOtp(sessionToken: string, orderId: string, rid
 
     let stopIds: string[] = [orderId];
     if (order.batch_id) {
-      const { data: siblings } = await supabaseAdmin
-        .from('orders')
-        .select('id')
-        .eq('batch_id', order.batch_id);
+      const { data: siblings } = await supabaseAdmin.from('orders').select('id').eq('batch_id', order.batch_id);
       stopIds = (siblings ?? [{ id: orderId }]).map((r) => r.id);
     }
 
+    const startedPayload: Record<string, unknown> = {
+      order_status: 'out_for_delivery',
+      pickup_otp_verified_at: new Date(nowMs).toISOString(),
+    };
+    if (opts.setRiderStartedAt) startedPayload.rider_started_at = new Date(nowMs).toISOString();
+
     const { data: started, error } = await supabaseAdmin
       .from('orders')
-      .update({ order_status: 'out_for_delivery', rider_started_at: new Date(nowMs).toISOString(), pickup_otp_verified_at: new Date(nowMs).toISOString() })
-      .eq('rider_id', riderId)
+      .update(startedPayload)
+      .eq('rider_id', effectiveRiderId)
       .in('id', stopIds)
       .eq('order_status', 'awaiting_pickup_otp')
       .select('id');
@@ -734,9 +726,87 @@ export async function verifyPickupOtp(sessionToken: string, orderId: string, rid
     revalidatePath(`/track/order/${orderId}`);
     return { success: true };
   } catch (err) {
-    logger.error('[verifyPickupOtp] failed:', err);
+    logger.error('[verifyPickupCodeForOrder] failed:', err);
     return { success: false, error: 'Failed to verify pickup code' };
   }
+}
+
+export async function verifyPickupOtp(sessionToken: string, orderId: string, riderId: string, code: string) {
+  if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid order or rider ID' };
+  }
+  if (!code || !/^[0-9]+$/.test(code.trim())) {
+    return { success: false, error: 'Enter the code shown to the restaurant' };
+  }
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+  const orderLimit = rateLimit(`pickup_otp_order_${orderId}`, 10);
+  const riderLimit = rateLimit(`pickup_otp_rider_${riderId}`, 10);
+  if (!orderLimit.allowed || !riderLimit.allowed) {
+    return { success: false, error: 'Too many pickup code attempts. Try again shortly.', remainingAttempts: 0 };
+  }
+  const riderCheck = await verifyRiderExists(riderId, sessionToken);
+  if (!riderCheck.success) return riderCheck;
+  return verifyPickupCodeForOrder(orderId, code.trim(), riderId, { requireOwnership: true, setRiderStartedAt: true });
+}
+
+export async function verifyPickupOtpByOwner(orderId: string, code: string) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+  if (!isValidUUID(orderId)) {
+    return { success: false, error: 'Invalid order ID' };
+  }
+  if (!code || !/^[0-9]+$/.test(code.trim())) {
+    return { success: false, error: 'Enter the code the rider shows you' };
+  }
+  const orderLimit = rateLimit(`pickup_otp_order_${orderId}`, 10);
+  if (!orderLimit.allowed) {
+    return { success: false, error: 'Too many pickup code attempts. Try again shortly.', remainingAttempts: 0 };
+  }
+  return verifyPickupCodeForOrder(orderId, code.trim(), '', { requireOwnership: false, setRiderStartedAt: false });
+}
+
+export async function getRiderPickupOtp(sessionToken: string, orderId: string, riderId: string) {
+  if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid order or rider ID' };
+  }
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+  const readLimit = rateLimit(`pickup_otp_read_${orderId}_${riderId}`, 20);
+  if (!readLimit.allowed) {
+    return { success: false, error: 'Too many requests — slow down.' };
+  }
+
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select('rider_id, order_status')
+    .eq('id', orderId)
+    .single();
+  if (order?.rider_id !== riderId) return { success: false, error: 'Not your order' };
+  if (order?.order_status !== 'awaiting_pickup_otp') {
+    return { success: false, error: 'Order is not awaiting a pickup code' };
+  }
+
+  const { data, error: otpErr } = await supabaseAdmin
+    .from('order_pickup_otps')
+    .select('otp_code, otp_code_enc, expires_at')
+    .eq('order_id', orderId)
+    .single();
+  if (otpErr && otpErr.code === 'PGRST116') {
+    return { success: false, error: 'No pickup code issued. Tap Arrived again.' };
+  }
+  if (otpErr) return { success: false, error: otpErr.message };
+
+  const legacyPlaintext = typeof data?.otp_code === 'string' && /^[0-9]{4,10}$/.test(data.otp_code) ? data.otp_code : null;
+  const otp = decryptPickupOtp(data?.otp_code_enc) ?? legacyPlaintext;
+  if (!otp) return { success: false, error: 'Pickup code unavailable — ask the restaurant to re-issue it.' };
+  return { success: true, data: { otp, expiresAt: data?.expires_at ?? null } };
 }
 
 export async function markOrderAsDeliveredRider(sessionToken: string, orderId: string, riderId: string) {
