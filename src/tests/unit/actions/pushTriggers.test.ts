@@ -18,7 +18,9 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: vi.fn(async () => null),
   getGoogleMapsTripRouteData: vi.fn(async () => null),
 }));
-vi.mock('@/lib/pricing', () => ({ calculateRiderEarning: vi.fn(() => 0) }));
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn(async () => ({ upTo2Km: 30, upTo3_5Km: 40, perKmRate: 12 })),
+}));
 vi.mock('@/app/actions/ownerActions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/app/actions/ownerActions')>();
   return {

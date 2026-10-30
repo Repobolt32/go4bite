@@ -49,3 +49,7 @@ WHERE id = 1;
 SELECT id, resto_lat, resto_lng FROM public.app_settings WHERE id = '1';
 SELECT restaurant_id, name, active, plan_expiry FROM public.restaurants WHERE restaurant_id = '<RESTO_ID>';
 
+
+-- Rider payout defaults (₹30 / ₹40 / ₹12 per km) are created by
+-- 20261030000000_rider_payout_slabs.sql. Edit them per clone in
+-- Admin → Settings → Rider payout, not here.

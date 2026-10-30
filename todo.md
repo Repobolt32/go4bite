@@ -27,6 +27,11 @@ or adding a client flag is not a fix.
   Server key: Routes API only, no referrers. Quotas/budget still to set.
 - **COD-only trials:** Razorpay per-restaurant KYC is the blocker; do not
   promise online pay on day 1.
+- **Delivery / rider payout pricing (2026-10-30, decided to update):** slab-based
+  and owner-editable — ≤2 km ₹30, >2–3.5 km ₹40, >3.5 km ₹X/km. Replaces the
+  current `calculateRiderEarning` formula (delivery fee + ₹2/km dead miles).
+  Open: customer-fee coupling, beyond-3.5 km exact formula, dead miles/bonus,
+  batch payout (tracked in P-7).
 
 ---
 
@@ -88,6 +93,10 @@ or adding a client flag is not a fix.
   (`checkout/success/page.tsx:30-45`).
 - [x] **P-6 Rider APK optional.** Browser `/rider/login` documented as the
   default in `docs/DEPLOY-CHECKLIST.md`; APK needs `google-services.json` + FCM.
+- [x] **P-7 Rider payout slabs (owner-editable).** Decided 2026-10-30:
+  rider-only, ≤2 km ₹30, >2–3.5 km ₹40, >3.5 km per-km × total distance,
+  no dead miles, no nightly bonus, batch = sum of both stops. Implemented by
+  `docs/plans/2026-10-30-rider-payout-slabs-PLAN.md`.
 
 ---
 
