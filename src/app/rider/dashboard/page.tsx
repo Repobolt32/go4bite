@@ -8,6 +8,7 @@ import {
   markArrivedAtRestaurant,
   verifyPickupOtp,
   markOrderAsDeliveredRider,
+  updateLocation,
   setRiderOnline,
   getRider24HHistory,
   logoutRider,
@@ -409,7 +410,15 @@ export default function RiderDashboardPage() {
       // Best-effort fresh fix so the server's 0.2 km gate judges the CURRENT
       // position, not the last background write. Server stays fail-closed.
       try {
-        await getCurrentPosition();
+        const coords = await getCurrentPosition();
+        try {
+          const res = await updateLocation(rider.token, rider.id, coords.latitude, coords.longitude);
+          if (!res.success) {
+            logger.warn('[RiderDashboard] Deliver-tap GPS upload rejected; using last stored fix:', res.error);
+          }
+        } catch (uploadErr) {
+          logger.warn('[RiderDashboard] Deliver-tap GPS upload failed; using last stored fix:', uploadErr);
+        }
       } catch (gpsErr) {
         logger.warn('[RiderDashboard] Deliver-tap GPS refresh failed; using last known fix:', gpsErr);
       }
