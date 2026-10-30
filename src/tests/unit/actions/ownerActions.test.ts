@@ -78,7 +78,7 @@ vi.mock('@/lib/orderRoute', () => ({
   ensureOrderRoutePolyline: orderRouteMocks.ensureOrderRoutePolyline,
 }));
 
-import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
+import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, updateOperatingHours, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
@@ -119,6 +119,14 @@ describe('ownerActions', () => {
     mocks.mockSingle.mockReturnValue(chain);
     mocks.mockLimit.mockReturnValue(chain);
   });
+
+  function makeUpdateChain(data: unknown, err: unknown = null) {
+    const chain: Record<string, unknown> = {};
+    chain.eq = vi.fn().mockReturnValue(chain);
+    chain.is = vi.fn().mockReturnValue(chain);
+    chain.select = vi.fn().mockResolvedValue({ data, error: err });
+    return { update: vi.fn().mockReturnValue(chain) };
+  }
 
   describe('getWeeklyRiderPayouts', () => {
     it('should return empty array when no orders exist', async () => {
@@ -1327,6 +1335,60 @@ describe('ownerActions', () => {
     });
   });
 
+  describe('updateOperatingHours (B2)', () => {
+    it('rejects unauthorized callers without touching settings', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      const result = await updateOperatingHours('09:00', '22:00');
+      expect(result.success).toBe(false);
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('requires both or neither', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      const open = await updateOperatingHours('09:00', null);
+      const close = await updateOperatingHours(null, '22:00');
+      expect(open.error).toContain('Both'); expect(close.error).toContain('Both');
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('enforces strict HH:MM', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      for (const bad of ['9:00', '24:00', 'ab:cd', '9:000', '0900']) {
+        expect((await updateOperatingHours(bad, '22:00')).success).toBe(false);
+      }
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('refuses open === close (ambiguous 24h window)', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      const result = await updateOperatingHours('10:00', '10:00');
+      expect(result.success).toBe(false);
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('persists hours on restaurant_settings id=1 and revalidates checkout', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      const updateChain = makeUpdateChain([{ id: 1 }], null);
+      mocks.mockFrom.mockReturnValueOnce(updateChain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await updateOperatingHours('09:00', '22:00');
+      expect(result.success).toBe(true);
+      expect(mocks.mockFrom).toHaveBeenCalledWith('restaurant_settings');
+      const payload = (updateChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(payload).toMatchObject({ open_time: '09:00', close_time: '22:00' });
+      expect((updateChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0].updated_at).toBeDefined();
+      expect(updateChain.update).toHaveBeenCalled();
+    });
+
+    it('clearing hours to always-open passes nulls through', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      const updateChain = makeUpdateChain([{ id: 1 }], null);
+      mocks.mockFrom.mockReturnValueOnce(updateChain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await updateOperatingHours(null, null);
+      expect(result.success).toBe(true);
+      expect((updateChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ open_time: null, close_time: null });
+    });
+  });
+
   describe('combineHeldPair', () => {
     const ORDER_A_ID = '11111111-1111-1111-1111-111111111111';
     const ORDER_B_ID = '22222222-2222-2222-2222-222222222222';
@@ -1570,14 +1632,6 @@ describe('ownerActions', () => {
       const eqChain: Record<string, unknown> = { single };
       const selectChain = { eq: vi.fn().mockReturnValue(eqChain) };
       return { select: vi.fn().mockReturnValue(selectChain) };
-    }
-
-    function makeUpdateChain(data: unknown, err: unknown = null) {
-      const chain: Record<string, unknown> = {};
-      chain.eq = vi.fn().mockReturnValue(chain);
-      chain.is = vi.fn().mockReturnValue(chain);
-      chain.select = vi.fn().mockResolvedValue({ data, error: err });
-      return { update: vi.fn().mockReturnValue(chain) };
     }
 
     it('should reject unauthenticated', async () => {

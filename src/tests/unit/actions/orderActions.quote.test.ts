@@ -150,6 +150,25 @@ describe('quoteOrder (price preview — no DB write)', () => {
     }
   });
 
+  it('fails closed when restaurant_settings reports a closed window, before any route or Google call', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T03:00:00'));
+    try {
+      svc.from.mockImplementation((table: string) =>
+        table === 'restaurant_settings'
+          ? { select: () => ({ eq: () => ({ single: async () => ({ data: { open_time: '09:00', close_time: '22:00' }, error: null }) }) }) }
+          : chainFor(table)
+      );
+      const result = await quoteOrder(validInput);
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error).toBe('Restaurant is currently closed. Please check operating hours.');
+      expect(svc.rpc).not.toHaveBeenCalled();
+      expect(dist.getGoogleMapsRouteData).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('fails with the same menu-unavailable error as createOrder', async () => {
     svc.from.mockImplementation((table: string) =>
       table === 'menu_items'

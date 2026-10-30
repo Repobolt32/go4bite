@@ -1643,6 +1643,40 @@ export async function updateAutoRejectMinutes(minutes: number) {
   return { success: true };
 }
 
+const OPERATING_HOURS_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export async function updateOperatingHours(
+  openTime: string | null,
+  closeTime: string | null,
+): Promise<{ success: boolean; error?: string }> {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+
+  const hasOpen = openTime !== null;
+  const hasClose = closeTime !== null;
+  if (hasOpen !== hasClose) {
+    return { success: false, error: 'Both opening and closing times are required together (or leave both blank).' };
+  }
+  if (openTime && closeTime) {
+    if (!OPERATING_HOURS_RE.test(openTime) || !OPERATING_HOURS_RE.test(closeTime)) {
+      return { success: false, error: 'Operating hours must use the 24-hour HH:MM format.' };
+    }
+    if (openTime === closeTime) {
+      return { success: false, error: 'Opening and closing times cannot be identical.' };
+    }
+  }
+
+  const { error } = await supabaseAdmin
+    .from('restaurant_settings')
+    .update({ open_time: openTime, close_time: closeTime, updated_at: new Date().toISOString() })
+    .eq('id', 1);
+
+  if (error) return { success: false, error: error.message };
+  revalidatePath('/admin/settings');
+  revalidatePath('/checkout');
+  return { success: true };
+}
+
 export async function updatePrepTime(minutes: number) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
