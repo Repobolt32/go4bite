@@ -204,6 +204,7 @@ describe('COD Integration: Owner Lifecycle', () => {
       .eq('id', testOrderId as string)
       .single();
     const riderStartedAtBefore = beforeVerify?.rider_started_at ?? null;
+    expect(riderStartedAtBefore).toBeTruthy();
 
     const startResult = await verifyPickupOtpByOwner(testOrderId as string, code);
     expect(startResult.success).toBe(true);

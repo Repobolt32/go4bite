@@ -259,6 +259,7 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
       .eq('id', orderId as string)
       .single();
     const riderStartedAtBefore = beforeVerify?.rider_started_at ?? null;
+    expect(riderStartedAtBefore).toBeTruthy();
 
     const verify = await verifyPickupOtpByOwner(orderId as string, code);
     expect(verify.success).toBe(true);

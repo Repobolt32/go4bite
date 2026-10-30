@@ -156,17 +156,18 @@ test.describe.serial('Order lifecycle hardening', () => {
     const adminToken = await mintAdminToken();
     await context.addCookies([{ name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' }]);
     await adminPage.goto('/admin/orders');
-    await adminPage.getByLabel('Owner pickup code').waitFor({ timeout: 20000 });
+    const ownerCard = adminPage.locator('.glass-card', { hasText: `${TEST_PREFIX}_C` });
+    await ownerCard.getByLabel('Owner pickup code').waitFor({ timeout: 20000 });
 
-    await adminPage.getByLabel('Owner pickup code').fill(realCode === '000000' ? '111111' : '000000');
-    await adminPage.getByRole('button', { name: 'Verify' }).click();
-    await expect(adminPage.getByText(/Incorrect code|Too many wrong codes/i)).toBeVisible({ timeout: 15000 });
+    await ownerCard.getByLabel('Owner pickup code').fill(realCode === '000000' ? '111111' : '000000');
+    await ownerCard.getByRole('button', { name: 'Verify' }).click();
+    await expect(ownerCard.getByText(/Incorrect code|Too many wrong codes/i)).toBeVisible({ timeout: 15000 });
     const { data: afterWrong } = await supabase.from('orders').select('order_status').eq('id', orderId).single();
     expect(afterWrong?.order_status).toBe('awaiting_pickup_otp');
 
-    await adminPage.getByLabel('Owner pickup code').fill(realCode);
-    await adminPage.getByRole('button', { name: 'Verify' }).click();
-    await adminPage.getByText('Pickup verified').waitFor({ timeout: 20000 });
+    await ownerCard.getByLabel('Owner pickup code').fill(realCode);
+    await ownerCard.getByRole('button', { name: 'Verify' }).click();
+    await ownerCard.getByText('Pickup verified').waitFor({ timeout: 20000 });
 
     await expect.poll(async () => {
       const { data } = await supabase.from('orders').select('order_status').eq('id', orderId).single();
