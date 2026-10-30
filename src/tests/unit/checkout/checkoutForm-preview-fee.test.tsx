@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { estimateRoadRoute } from '@/lib/batch';
-import { calculateDeliveryFee } from '@/lib/pricing';
+import { calculateDeliveryFee } from '@/lib/deliveryFee';
 
 describe('A4a — checkout preview fee: local estimate, zero Google calls', () => {
   it('estimateRoadRoute is deterministic and non-zero for a real delivery distance', () => {

@@ -15,7 +15,7 @@ import BillDetails from '@/components/BillDetails';
 import { computeBillMath } from '@/lib/billMath';
 import { getCheckoutIdempotencyKey, clearCheckoutIdempotencyKey } from '@/lib/checkoutIdempotency';
 import { RazorpayPaymentCallback, RazorpayOptions, RazorpayErrorResponse } from '@/types/payment';
-import { calculateDeliveryFee } from '@/lib/pricing';
+import { calculateDeliveryFee, DEFAULT_DELIVERY_FEE_CONFIG } from '@/lib/deliveryFee';
 import { estimateRoadRoute } from '@/lib/batch';
 import { getRestoCoordinates } from '@/lib/validation';
 import { restaurant } from '../../config/restaurant';
@@ -88,10 +88,12 @@ interface GoogleMarkerInstance {
 
 export default function CheckoutForm({
   restoCoords,
+  feeConfig,
   onOffersApplied,
   onTaxConfigChange,
 }: {
   restoCoords?: { lat: number; lng: number } | null;
+  feeConfig?: import('@/lib/deliveryFee').DeliveryFeeConfig | null;
   onOffersApplied?: (result: OfferResult) => void;
   onTaxConfigChange?: (cfg: { taxEnabled: boolean; gstRate: number }) => void;
 }) {
@@ -218,6 +220,7 @@ export default function CheckoutForm({
     lng: null as number | null,
   });
   const [locationStatus, setLocationStatus] = useState<LocationStatus>({ type: 'info', message: '' });
+  const feeCfg = feeConfig ?? DEFAULT_DELIVERY_FEE_CONFIG;
   const [deliveryFee, setDeliveryFee] = useState<number>(0);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
@@ -332,7 +335,7 @@ export default function CheckoutForm({
             if (matched) {
               setSelectedAddressId(matched.id);
               setFormData(prev => ({ ...prev, address: matched.address, lat: matched.lat, lng: matched.lng }));
-              setDeliveryFee(calculateDeliveryFee(matched.distanceKm));
+              setDeliveryFee(calculateDeliveryFee(matched.distanceKm, feeCfg));
             } else if (cached.lat !== null && cached.lng !== null) {
               try {
                 const { lat: restoLat, lng: restoLng } = (restoCoordsRef.current ?? getRestoCoordinates());
@@ -340,7 +343,7 @@ export default function CheckoutForm({
                   { lat: restoLat, lng: restoLng },
                   { lat: cached.lat, lng: cached.lng }
                 );
-                setDeliveryFee(calculateDeliveryFee(est.distanceKm));
+                setDeliveryFee(calculateDeliveryFee(est.distanceKm, feeCfg));
               } catch (err) {
                 console.error('[CheckoutForm] failed to estimate fee from cached location:', err);
                 setDeliveryFee(0);
@@ -352,7 +355,7 @@ export default function CheckoutForm({
         logger.error('[CheckoutForm] Failed to hydrate customer address cache', err);
       }
     }
-  }, [fetchOffers]);
+  }, [fetchOffers, feeCfg]);
 
   const offerResult = useMemo(() => applyOffers(totalPrice, deliveryFee, activeOffers), [totalPrice, deliveryFee, activeOffers]);
 
@@ -458,7 +461,7 @@ export default function CheckoutForm({
               return;
             }
 
-            const fee = calculateDeliveryFee(distance);
+            const fee = calculateDeliveryFee(distance, feeCfg);
             setDeliveryFee(fee);
             setLocationStatus({ type: 'success', message: 'Location Verified & Fee Updated' });
             setLocationConfirmed(true);
@@ -497,7 +500,7 @@ export default function CheckoutForm({
         mapInstanceRef.current = null;
       }
     };
-  }, [showMap, formData.lat, formData.lng, mapPreview, isMapScriptLoaded, resolveLocationFee]);
+  }, [showMap, formData.lat, formData.lng, mapPreview, isMapScriptLoaded, resolveLocationFee, feeCfg]);
 
 
   const detectLocation = async () => {
@@ -546,7 +549,7 @@ export default function CheckoutForm({
                   return;
                 }
 
-                const fee = calculateDeliveryFee(distance);
+                const fee = calculateDeliveryFee(distance, feeCfg);
                 setDeliveryFee(fee);
 
                 setFormData((prev) => ({
@@ -656,7 +659,7 @@ export default function CheckoutForm({
   const handleSelectAddress = (entry: SavedAddress) => {
     setSelectedAddressId(entry.id);
     setFormData(prev => ({ ...prev, address: entry.address, lat: entry.lat, lng: entry.lng }));
-    setDeliveryFee(calculateDeliveryFee(entry.distanceKm));
+    setDeliveryFee(calculateDeliveryFee(entry.distanceKm, feeCfg));
     setLocationConfirmed(true);
     setShowMap(true);
     setLocationStatus({ type: 'info', message: 'Saved address selected — fee is exact' });
@@ -693,7 +696,7 @@ export default function CheckoutForm({
     if (!entry) { setSaveError('Could not save this address.'); setSavingAddress(false); return; }
     setSavedAddresses(readAddressBook());
     setSelectedAddressId(entry.id);
-    setDeliveryFee(calculateDeliveryFee(entry.distanceKm));
+    setDeliveryFee(calculateDeliveryFee(entry.distanceKm, feeCfg));
     setSaveLabel('');
     setSavingAddress(false);
     setLocationStatus({ type: 'success', message: 'Address saved — future checkouts show the exact fee instantly' });
@@ -1095,7 +1098,7 @@ export default function CheckoutForm({
           label=""
           onLabelChange={() => {}}
           onSave={() => {}}
-          deliveryFeeCalculator={calculateDeliveryFee}
+          deliveryFeeCalculator={(km: number) => calculateDeliveryFee(km, feeCfg)}
         />
 
         <div className={savedAddresses.length > 0 ? "mt-5" : ""}>

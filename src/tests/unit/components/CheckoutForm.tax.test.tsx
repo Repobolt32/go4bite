@@ -2,7 +2,6 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { DELIVERY_FEE_SLABS } from '@/lib/pricing';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { buildBill } = require('../../../../electron/printer/bill.js');
@@ -81,6 +80,8 @@ vi.mock('@/app/actions/restaurantProfileActions', () => ({
   getPublicCheckoutConfig: () => mocks.mockGetPublicCheckoutConfig(),
 }));
 
+const TAX_FEE_CONFIG = { upTo2Km: 20, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7 };
+
 function makePrinterStub() {
   const calls: string[] = [];
   return {
@@ -102,7 +103,6 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    (DELIVERY_FEE_SLABS as { UPTO_2KM: number }).UPTO_2KM = 20;
   });
 
   it('VC-3 (on): renders tax rows and GST microcopy when tax_enabled is true', async () => {
@@ -112,7 +112,7 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
     });
 
     const { default: CheckoutForm } = await import('@/components/CheckoutForm');
-    render(<CheckoutForm />);
+    render(<CheckoutForm feeConfig={TAX_FEE_CONFIG} />);
 
     await waitFor(() => {
       expect(screen.getByText('GST (5%)')).toBeInTheDocument();
@@ -131,7 +131,7 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
     });
 
     const { default: CheckoutForm } = await import('@/components/CheckoutForm');
-    render(<CheckoutForm />);
+    render(<CheckoutForm feeConfig={TAX_FEE_CONFIG} />);
 
     await waitFor(() => {
       expect(screen.getByText('Bill Details')).toBeInTheDocument();
@@ -176,7 +176,7 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
     );
 
     const { default: CheckoutForm } = await import('@/components/CheckoutForm');
-    render(<CheckoutForm />);
+    render(<CheckoutForm feeConfig={TAX_FEE_CONFIG} />);
 
     await waitFor(() => {
       expect(screen.getByText('GRAND TOTAL')).toBeInTheDocument();
@@ -234,7 +234,7 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
     vi.resetModules();
     vi.stubEnv('NEXT_PUBLIC_ENABLE_COD', '');
     const { default: CheckoutFormUnset } = await import('@/components/CheckoutForm');
-    const { unmount: unmountUnset } = render(<CheckoutFormUnset />);
+    const { unmount: unmountUnset } = render(<CheckoutFormUnset feeConfig={TAX_FEE_CONFIG} />);
     expect(screen.queryByText('Cash on Delivery')).toBeNull();
     unmountUnset();
 
@@ -242,7 +242,7 @@ describe('CheckoutForm Tax & Parity (VC-3, VC-4, VC-5)', () => {
     vi.resetModules();
     vi.stubEnv('NEXT_PUBLIC_ENABLE_COD', 'true');
     const { default: CheckoutFormSet } = await import('@/components/CheckoutForm');
-    render(<CheckoutFormSet />);
+    render(<CheckoutFormSet feeConfig={TAX_FEE_CONFIG} />);
     expect(screen.getByText('Cash on Delivery')).toBeInTheDocument();
   });
 });

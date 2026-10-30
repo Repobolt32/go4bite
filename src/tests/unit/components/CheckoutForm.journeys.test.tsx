@@ -54,8 +54,9 @@ vi.mock('@/app/actions/distanceActions', () => ({
 vi.mock('@/lib/validation', () => ({
   getRestoCoordinates: () => ({ lat: 24.797471691999753, lng: 85.0100327655486 }),
 }));
-vi.mock('@/lib/pricing', () => ({
+vi.mock('@/lib/deliveryFee', () => ({
   calculateDeliveryFee: (km: number) => (km <= 2 ? 30 : km <= 3 ? 35 : km <= 5 ? 45 : 15 + Math.ceil(km) * 7),
+  DEFAULT_DELIVERY_FEE_CONFIG: { upTo2Km: 30, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7 },
 }));
 vi.mock('@/lib/batch', () => ({
   estimateRoadRoute: () => ({ distanceKm: 4.35, durationSeconds: 700 }),
