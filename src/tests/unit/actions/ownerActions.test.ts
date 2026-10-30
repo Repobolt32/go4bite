@@ -78,9 +78,9 @@ vi.mock('@/lib/orderRoute', () => ({
   ensureOrderRoutePolyline: orderRouteMocks.ensureOrderRoutePolyline,
 }));
 
-import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, updateOperatingHours, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
+import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, updateOperatingHours, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, ownerConfirmDelivery, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
 import { revalidatePath } from 'next/cache';
-import { calculateRiderPayout } from '@/lib/riderPayout';
+import { calculateRiderPayout, DEFAULT_RIDER_PAYOUT } from '@/lib/riderPayout';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
 
@@ -1743,6 +1743,127 @@ describe('ownerActions', () => {
       const result = await markDeliveredByOwner(ORDER_ID);
       expect(result.success).toBe(false);
       expect(result.error).toBe('Order not found');
+    });
+  });
+
+  describe('ownerConfirmDelivery (P-8)', () => {
+    const ORDER_ID = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+    const RIDER_ID = '11111111-1111-1111-1111-111111111111';
+    const baseOrder = {
+      id: ORDER_ID, order_status: 'out_for_delivery', rider_id: RIDER_ID,
+      rider_earning: 0, distance_km: 4, pickup_otp_verified_at: '2026-10-31T10:00:00.000Z',
+      delivery_override_at: null, payment_method: 'cod',
+      batch_id: null, batch_index: null, lat: 24.79, lng: 85.01,
+    };
+
+    function overrideFetch(order: unknown, err: unknown = null) {
+      const single = vi.fn().mockResolvedValue({ data: order, error: err });
+      const eqChain: Record<string, unknown> = { single };
+      return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue(eqChain) }) };
+    }
+
+    it('requires an admin session', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door');
+      expect(result.success).toBe(false);
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('requires a reason of at least 3 chars', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      for (const bad of ['', 'no', 'x'.repeat(501)]) {
+        const result = await ownerConfirmDelivery(ORDER_ID, bad);
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/reason/i);
+      }
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('refuses non-out_for_delivery orders', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      mocks.mockFrom.mockReturnValueOnce(overrideFetch({ ...baseOrder, order_status: 'preparing' }));
+      const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door');
+      expect(result.success).toBe(false);
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('refuses an order without a rider (use the standard Delivered button)', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      mocks.mockFrom.mockReturnValueOnce(overrideFetch({ ...baseOrder, rider_id: null }));
+      const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Order has no rider — use the standard delivered button');
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('refuses unverified pickup proof — the rider may not be at the door', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      mocks.mockFrom.mockReturnValueOnce(overrideFetch({ ...baseOrder, pickup_otp_verified_at: null }));
+      const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Delivery proof missing: pickup code was not verified — override refused');
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('settles through deliver_order using the ORDER rider id and stamps the audit triple', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      mocks.mockFrom.mockReturnValueOnce(overrideFetch(baseOrder));
+      mocks.mockRpc.mockResolvedValueOnce({ error: null });
+      const stampChain = makeUpdateChain([{ id: ORDER_ID }], null);
+      mocks.mockFrom.mockReturnValueOnce(stampChain as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door, GPS stale');
+      expect(result.success).toBe(true);
+      expect(mocks.mockRpc).toHaveBeenCalledWith('deliver_order', {
+        p_order_id: ORDER_ID, p_rider_id: RIDER_ID, p_rider_earning: calculateRiderPayout(4, DEFAULT_RIDER_PAYOUT),
+      });
+      const stamp = (stampChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(stamp.delivery_override_reason).toBe('rider stuck at door, GPS stale');
+      expect(stamp.delivery_override_at).toBeDefined();
+      expect(stamp.delivery_override_by).toBe('owner');
+    });
+
+    it('is idempotent on retry: delivered + already stamped → success, ZERO writes', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      mocks.mockFrom.mockReturnValueOnce(overrideFetch({
+        ...baseOrder, order_status: 'delivered', rider_earning: 60,
+        delivery_override_at: '2026-10-31T10:05:00.000Z',
+        delivery_override_reason: 'first run', delivery_override_by: 'owner',
+      }));
+      const result = await ownerConfirmDelivery(ORDER_ID, 'second tap');
+      expect(result.success).toBe(true);
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
+      expect(mocks.mockFrom).toHaveBeenCalledTimes(1);
+    });
+
+    it('delivered but unstamped (crash between RPC and stamp) → stamps ONLY, no second credit', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      mocks.mockFrom.mockReturnValueOnce(overrideFetch({ ...baseOrder, order_status: 'delivered', rider_earning: 60 }));
+      const stampChain = makeUpdateChain([{ id: ORDER_ID }], null);
+      mocks.mockFrom.mockReturnValueOnce(stampChain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const result = await ownerConfirmDelivery(ORDER_ID, 'retry after crash');
+      expect(result.success).toBe(true);
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
+      expect((stampChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0].delivery_override_reason).toBe('retry after crash');
+    });
+
+    it('batch stop-2 cannot override before stop 1 is delivered', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      mocks.mockFrom.mockReturnValueOnce(overrideFetch({ ...baseOrder, batch_id: 'b1', batch_index: 2 }));
+      mocks.mockFrom.mockReturnValueOnce({ select: () => ({ eq: () => ({ eq: () => ({ single: async () => ({ data: { order_status: 'awaiting_pickup_otp' }, error: null }) }) }) }) as unknown as ReturnType<typeof mocks.mockFrom> });
+      const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Batch: deliver stop 1 first');
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('no distance → no payable earning → actionable refusal, no credit', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+      mocks.mockFrom.mockReturnValueOnce(overrideFetch({ ...baseOrder, distance_km: null, rider_earning: 0 }));
+      const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Delivery pay unavailable — ask the owner to re-dispatch this order');
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
   });
 

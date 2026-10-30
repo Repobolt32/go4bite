@@ -427,6 +427,112 @@ export async function markDeliveredByOwner(orderId: string) {
   return { success: true };
 }
 
+export async function ownerConfirmDelivery(orderId: string, reason: string) {
+  const auth = await verifyAdminSession();
+  if (!auth.success) return { success: false, error: auth.error };
+
+  if (!isValidUUID(orderId)) {
+    return { success: false, error: 'Invalid order ID' };
+  }
+  const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+  if (trimmedReason.length < 3 || trimmedReason.length > 500) {
+    return { success: false, error: 'Give a short reason (3–500 characters) for the audit trail.' };
+  }
+
+  const { data: order, error: fetchError } = await supabaseAdmin
+    .from('orders')
+    .select('id, order_status, rider_id, rider_earning, distance_km, pickup_otp_verified_at, delivery_override_at, delivery_override_reason, delivery_override_by, batch_id, batch_index, lat, lng, payment_method')
+    .eq('id', orderId)
+    .single();
+
+  if (fetchError || !order) return { success: false, error: 'Order not found' };
+  if (order.order_status === 'delivered') {
+    if (order.delivery_override_at) return { success: true };
+    // Settled in an earlier attempt but the audit stamp write failed/crashed.
+    const { error: stampError } = await supabaseAdmin
+      .from('orders')
+      .update({
+        delivery_override_at: new Date().toISOString(),
+        delivery_override_reason: trimmedReason,
+        delivery_override_by: 'owner',
+      })
+      .eq('id', orderId)
+      .is('delivery_override_at', null)
+      .select();
+    if (stampError) {
+      return { success: false, error: 'Delivery succeeded, but the override audit stamp failed — retry once to record it.' };
+    }
+    revalidatePath('/admin/orders');
+    return { success: true };
+  }
+  if (order.order_status !== 'out_for_delivery') {
+    return { success: false, error: 'Only out-for-delivery orders can be overridden' };
+  }
+  if (order.rider_id === null) {
+    return { success: false, error: 'Order has no rider — use the standard delivered button' };
+  }
+  if (!order.pickup_otp_verified_at) {
+    return { success: false, error: 'Delivery proof missing: pickup code was not verified — override refused' };
+  }
+
+  if (order.batch_id && order.batch_index === 2) {
+    const { data: firstStop } = await supabaseAdmin
+      .from('orders')
+      .select('order_status')
+      .eq('batch_id', order.batch_id)
+      .eq('batch_index', 1)
+      .single();
+    if (!firstStop || firstStop.order_status !== 'delivered') {
+      return { success: false, error: 'Batch: deliver stop 1 first' };
+    }
+  }
+
+  const payoutConfig = await getRiderPayoutConfig();
+  const storedEarning = Number(order.rider_earning ?? 0);
+  const deliveryEarning = storedEarning > 0
+    ? storedEarning
+    : (order.distance_km != null ? calculateRiderPayout(order.distance_km, payoutConfig) : null);
+  if (deliveryEarning == null) {
+    return { success: false, error: 'Delivery pay unavailable — ask the owner to re-dispatch this order' };
+  }
+
+  // Same settlement RPC as the rider path — credits move exactly once.
+  const { error: deliverError } = await supabaseAdmin.rpc('deliver_order', {
+    p_order_id: orderId,
+    p_rider_id: order.rider_id,
+    p_rider_earning: deliveryEarning,
+  });
+
+  if (deliverError) {
+    const isStateRefusal = deliverError.message === 'Order not found or delivery proof missing';
+    return {
+      success: false,
+      error: isStateRefusal
+        ? 'Delivery not recorded — order state or delivery proof changed. Refresh and try again.'
+        : deliverError.message,
+    };
+  }
+
+  const { error: stampErr } = await supabaseAdmin
+    .from('orders')
+    .update({
+      delivery_override_at: new Date().toISOString(),
+      delivery_override_reason: trimmedReason,
+      delivery_override_by: 'owner',
+    })
+    .eq('id', orderId)
+    .is('delivery_override_at', null)
+    .select();
+
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/reports');
+  revalidatePath(`/track/order/${orderId}`);
+  if (stampErr) {
+    return { success: false, error: 'Delivery succeeded, but the override audit stamp failed — retry once to record it (no double credit).' };
+  }
+  return { success: true };
+}
+
 export async function bookForRapido(orderId: string) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: 'Unauthorized' };
