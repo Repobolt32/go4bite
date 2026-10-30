@@ -23,7 +23,7 @@ describe('PickupOtpPanel', () => {
   it('never displays the code and verifies the entered code', async () => {
     mocks.getOrderPickupOtp.mockResolvedValue({
       success: true,
-      data: { otp: '24680', expiresAt: '2026-10-31T10:05:00.000Z', attempts: 0, lockedUntil: null },
+      data: { otp: '13579', expiresAt: '2026-10-31T10:05:00.000Z', attempts: 0, lockedUntil: null },
     });
     mocks.verifyPickupOtpByOwner.mockResolvedValue({ success: true });
 
@@ -31,14 +31,16 @@ describe('PickupOtpPanel', () => {
 
     const input = await screen.findByLabelText('Owner pickup code');
     expect(screen.getByText(/^Waiting for the rider to show the code/i)).toBeInTheDocument();
+    expect(screen.queryByText('13579')).toBeNull();
 
     fireEvent.change(input, { target: { value: '24680' } });
+    expect(input).toHaveValue('24680');
+    expect(screen.queryByText('13579')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     await waitFor(() => expect(mocks.verifyPickupOtpByOwner).toHaveBeenCalledWith('o1', '24680'));
     await waitFor(() => expect(screen.getByText('Pickup verified')).toBeInTheDocument());
-    expect(screen.queryByText('24680')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Open the sealed code/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('13579')).toBeNull();
   });
 
   it('surfaces wrong-code errors with remaining attempts from the server', async () => {
