@@ -140,5 +140,41 @@ describe('settingsActions', () => {
       const res = await updateAppSettings({ rating_display_threshold: 0 });
       expect(res.success).toBe(false);
     });
+
+    it('saves all three payout fields together', async () => {
+      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
+      mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
+      const result = await updateAppSettings({
+        rider_pay_up_to_2_km: 30,
+        rider_pay_up_to_3_5_km: 40,
+        rider_pay_per_km: 12,
+      });
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate.mock.calls[0][0]).toMatchObject({
+        rider_pay_up_to_2_km: 30,
+        rider_pay_up_to_3_5_km: 40,
+        rider_pay_per_km: 12,
+      });
+    });
+
+    it('rejects a partial payout update', async () => {
+      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
+      const result = await updateAppSettings({ rider_pay_up_to_2_km: 30 });
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('All three rider payout fields are required together.');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects a per-km rate that undercuts the 3.5 km slab', async () => {
+      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
+      const result = await updateAppSettings({
+        rider_pay_up_to_2_km: 30,
+        rider_pay_up_to_3_5_km: 40,
+        rider_pay_per_km: 11,
+      });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('at least ₹12/km');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
   });
 });

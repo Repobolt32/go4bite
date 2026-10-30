@@ -7,6 +7,7 @@ import { headers } from 'next/headers';
 import { logger } from '@/lib/logger';
 import { getClientIp } from '@/lib/clientIp';
 import { rateLimit } from '@/lib/rateLimit';
+import { validateRiderPayoutConfig } from '@/lib/riderPayout';
 
 export async function getAppSettings() {
   // BUG-002: public-by-design read (anonymous checkout needs delivery_enabled +
@@ -37,6 +38,9 @@ export async function updateAppSettings(updates: {
   max_delivery_radius?: number;
   delivery_enabled?: boolean;
   rating_display_threshold?: number;
+  rider_pay_up_to_2_km?: number;
+  rider_pay_up_to_3_5_km?: number;
+  rider_pay_per_km?: number;
 }) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
@@ -55,6 +59,24 @@ export async function updateAppSettings(updates: {
     ) {
       return { success: false, error: 'Rating threshold must be a whole number between 1 and 50.' };
     }
+  }
+
+  const payoutKeys = [
+    'rider_pay_up_to_2_km',
+    'rider_pay_up_to_3_5_km',
+    'rider_pay_per_km',
+  ] as const;
+  const providedPayoutKeys = payoutKeys.filter((key) => updates[key] !== undefined);
+  if (providedPayoutKeys.length > 0) {
+    if (providedPayoutKeys.length !== payoutKeys.length) {
+      return { success: false, error: 'All three rider payout fields are required together.' };
+    }
+    const payoutError = validateRiderPayoutConfig({
+      upTo2Km: updates.rider_pay_up_to_2_km as number,
+      upTo3_5Km: updates.rider_pay_up_to_3_5_km as number,
+      perKmRate: updates.rider_pay_per_km as number,
+    });
+    if (payoutError) return { success: false, error: payoutError };
   }
 
   const { error } = await supabaseAdmin
