@@ -274,7 +274,7 @@ export default function OwnerDashboardClient({
       return next;
     });
     try {
-      const result = await ownerConfirmDelivery(orderId, reason);
+      const result = await ownerConfirmDelivery(orderId, reason.trim());
       if (!result.success) {
         setDispatchErrors((prev) => new Map(prev).set(orderId, `Override failed: ${result.error}`));
       } else {

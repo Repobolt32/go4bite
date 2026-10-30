@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   mockGetOrdersForOwner: vi.fn(),
   printReceipt: vi.fn().mockResolvedValue({ ok: true }),
   acceptOrder: vi.fn().mockResolvedValue({ success: true }),
+  ownerConfirmDelivery: vi.fn(),
+  getPendingReturnOrderIds: vi.fn(),
+  getRiderInfoById: vi.fn(),
   canPrint: vi.fn(() => false),
 }));
 
@@ -31,6 +34,8 @@ vi.mock('@/app/actions/ownerActions', () => ({
   acceptOrder: mocks.acceptOrder,
   markFoodReady: vi.fn().mockResolvedValue({ success: true }),
   dispatchOrder: vi.fn().mockResolvedValue({ success: true }),
+  markDeliveredByOwner: vi.fn().mockResolvedValue({ success: true }),
+  ownerConfirmDelivery: mocks.ownerConfirmDelivery,
   toggleOnlineStatus: vi.fn().mockResolvedValue({ success: true, data: { online_status: true } }),
   getRestaurantSettings: vi.fn().mockResolvedValue({
     success: true,
@@ -38,6 +43,8 @@ vi.mock('@/app/actions/ownerActions', () => ({
   }),
   getWeeklyRiderPayouts: vi.fn().mockResolvedValue([]),
   getOrdersForOwner: mocks.mockGetOrdersForOwner,
+  getPendingReturnOrderIds: mocks.getPendingReturnOrderIds,
+  getRiderInfoById: mocks.getRiderInfoById,
 }));
 
 vi.mock('@/app/actions/usageActions', () => ({
@@ -51,6 +58,7 @@ vi.mock('@/lib/printing/client', () => ({
 }));
 
 import OwnerDashboardClient from '@/components/owner/OwnerDashboardClient';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { toOrderRecord } from '@/types/orders';
 import type { OrderRow } from '@/types/orders';
 
@@ -99,6 +107,14 @@ describe('OwnerDashboardClient', () => {
       on: mocks.mockOn.mockReturnThis(),
       subscribe: mocks.mockSubscribe,
     });
+    mocks.ownerConfirmDelivery.mockResolvedValue({ success: true });
+    mocks.getPendingReturnOrderIds.mockResolvedValue({ success: true, data: [] });
+    mocks.getRiderInfoById.mockResolvedValue(null);
+    vi.stubGlobal('prompt', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('should render confirmed orders with accept button', () => {
@@ -148,5 +164,81 @@ describe('OwnerDashboardClient', () => {
     render(<OwnerDashboardClient initialOrders={[order]} initialOnlineStatus={true} />);
     await waitFor(() => expect(mocks.canPrint).toHaveBeenCalled());
     expect(screen.queryByText('KOT')).not.toBeInTheDocument();
+  });
+
+  describe('owner delivery override', () => {
+    const overrideOrderId = '00000000-0000-0000-0000-000000000099';
+    const dispatchedOrder = () =>
+      toOrderRecord({
+        ...mockConfirmedOrder,
+        id: overrideOrderId,
+        order_status: 'out_for_delivery',
+        rider_id: 'rider-uuid-1234',
+      } as unknown as OrderRow);
+
+    const renderDashboard = (order = dispatchedOrder(), pendingReturnIds: string[] = []) => {
+      mocks.getPendingReturnOrderIds.mockResolvedValue({ success: true, data: pendingReturnIds });
+      return render(
+        <ToastProvider>
+          <OwnerDashboardClient initialOrders={[order]} initialOnlineStatus={true} />
+        </ToastProvider>
+      );
+    };
+
+    it('does nothing when the reason prompt is cancelled', async () => {
+      vi.mocked(window.prompt).mockReturnValueOnce(null);
+      renderDashboard();
+
+      fireEvent.click(await screen.findByRole('button', { name: /Override/i }));
+
+      await waitFor(() => expect(window.prompt).toHaveBeenCalled());
+      expect(mocks.ownerConfirmDelivery).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Give a short reason/i)).not.toBeInTheDocument();
+    });
+
+    it('rejects a reason shorter than 3 characters after trimming', async () => {
+      vi.mocked(window.prompt).mockReturnValueOnce('  no  ');
+      renderDashboard();
+
+      fireEvent.click(await screen.findByRole('button', { name: /Override/i }));
+
+      expect(
+        await screen.findByText(/Give a short reason \(3–500 characters\)/i)
+      ).toBeInTheDocument();
+      expect(mocks.ownerConfirmDelivery).not.toHaveBeenCalled();
+    });
+
+    it('surfaces the server error inline when the override fails', async () => {
+      vi.mocked(window.prompt).mockReturnValueOnce('rider stuck at door');
+      mocks.ownerConfirmDelivery.mockResolvedValueOnce({ success: false, error: 'x' });
+      renderDashboard();
+
+      fireEvent.click(await screen.findByRole('button', { name: /Override/i }));
+
+      expect(await screen.findByText('Override failed: x')).toBeInTheDocument();
+      expect(mocks.ownerConfirmDelivery).toHaveBeenCalledWith(overrideOrderId, 'rider stuck at door');
+    });
+
+    it('marks the order delivered with audit fields and calls the action with the trimmed reason', async () => {
+      vi.mocked(window.prompt).mockReturnValueOnce('  rider stuck at door  ');
+      renderDashboard(dispatchedOrder(), [overrideOrderId]);
+
+      // After the initial poll the order is also rendered in Food Returns, so
+      // its delivered state stays observable after it leaves the dispatched list.
+      fireEvent.click((await screen.findAllByRole('button', { name: /Override/i }))[0]);
+
+      await waitFor(() =>
+        expect(mocks.ownerConfirmDelivery).toHaveBeenCalledWith(
+          overrideOrderId,
+          'rider stuck at door'
+        )
+      );
+
+      const badge = await screen.findByText(/Owner override/i);
+      expect(badge).toHaveAttribute('title', 'rider stuck at door');
+      expect(badge.textContent).toContain('rider stuck at door');
+      expect(screen.queryByText(/Out for Delivery \(\d+\)/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Override/i })).not.toBeInTheDocument();
+    });
   });
 });

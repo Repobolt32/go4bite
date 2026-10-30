@@ -492,4 +492,44 @@ describe('OrderCard unified action buttons [Gap1 rev.]', () => {
     expect(badge).toBeInTheDocument();
     expect(badge).toHaveAttribute('title', 'rider stuck at door, GPS stale');
   });
+
+  it('disables Override while updating', () => {
+    const order = toOrderRecord(
+      createMockOrderRow({ order_status: 'out_for_delivery', rider_id: 'rider-uuid-1234' })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={true}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+        onConfirmDeliveryOverride={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Override/i })).toBeDisabled();
+  });
+
+  it('truncates a long override reason in the badge while keeping the full title', () => {
+    const reason = 'rider stuck at the apartment door and GPS is stale for a long time';
+    expect(reason.length).toBeGreaterThan(60);
+    const order = toOrderRecord(
+      createMockOrderRow({
+        order_status: 'delivered',
+        delivery_override_reason: reason,
+        delivery_override_by: 'owner',
+      })
+    );
+    render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    const badge = screen.getByText(/Owner override/i);
+    expect(badge).toHaveAttribute('title', reason);
+    expect(badge.textContent).toContain('…');
+    expect(badge.textContent).not.toContain(reason);
+  });
 });
