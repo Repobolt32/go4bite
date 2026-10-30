@@ -787,6 +787,9 @@ export type Database = {
           auto_completed_at: string | null
           awaiting_pickup_otp_at: string | null
           pickup_otp_verified_at: string | null
+          delivery_override_at: string | null
+          delivery_override_reason: string | null
+          delivery_override_by: string | null
           cancellation_stage: number | null
           cancellation_refund_amount: number | null
           tax_amount: number
@@ -847,6 +850,9 @@ export type Database = {
           auto_completed_at?: string | null
           awaiting_pickup_otp_at?: string | null
           pickup_otp_verified_at?: string | null
+          delivery_override_at?: string | null
+          delivery_override_reason?: string | null
+          delivery_override_by?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
           tax_amount?: number
@@ -907,6 +913,9 @@ export type Database = {
           auto_completed_at?: string | null
           awaiting_pickup_otp_at?: string | null
           pickup_otp_verified_at?: string | null
+          delivery_override_at?: string | null
+          delivery_override_reason?: string | null
+          delivery_override_by?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
           tax_amount?: number
