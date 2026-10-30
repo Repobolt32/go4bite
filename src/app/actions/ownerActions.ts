@@ -31,6 +31,7 @@ import { Database } from '@/types/database.types';
 import { issuePickupOtpForOrder } from '@/lib/otpIssuer';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
+import { verifyPickupOtpByOwner as verifyPickupOtpByOwnerCore } from './riderActions.server';
 
 
 
@@ -1960,7 +1961,9 @@ export async function getRiderInfoById(riderId: string): Promise<{ name: string;
   return { name: data.name || '', phone: data.phone || '', is_online: data.is_online ?? null };
 }
 
-export { verifyPickupOtpByOwner } from './riderActions.server';
+export async function verifyPickupOtpByOwner(orderId: string, code: string) {
+  return verifyPickupOtpByOwnerCore(orderId, code);
+}
 
 export async function getOrderPickupOtp(orderId: string) {
   const auth = await verifyAdminSession();
