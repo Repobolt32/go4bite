@@ -296,7 +296,7 @@ function OrderCardInner({
               </span>
             </p>
             <p className="text-[10px] font-bold text-amber-700">
-              1 rider · 1 trip · 2 stops · saves ₹{recommendation.ownerSaving} vs 2 solo trips
+              1 rider · 1 trip · 2 stops
             </p>
             <div className="flex gap-2">
               <button
@@ -321,7 +321,7 @@ function OrderCardInner({
             <p className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
               <Zap size={13} className="shrink-0" />
               <span>
-                {`Both stops already with ${mergeAlert.riderName || 'Rider'} — tap Merge to combine into 1 trip, saves ₹${mergeAlert.ownerSaving}.`}
+                {`Both stops already with ${mergeAlert.riderName || 'Rider'} — tap Merge to combine into 1 trip.`}
               </span>
             </p>
             <p className="text-[10px] font-bold text-emerald-700">

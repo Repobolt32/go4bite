@@ -2,11 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { applyOffers, validateOfferConfig } from '@/lib/offers';
 import {
   isDelayBatchable,
-  estimateOwnerSaving,
   haversineKm,
   type LatLng,
 } from '@/lib/batch';
-import { calculateRiderEarning, calculateDeliveryFee } from '@/lib/pricing';
+import { calculateRiderPayout } from '@/lib/riderPayout';
+import { calculateDeliveryFee } from '@/lib/pricing';
 
 const RESTO: LatLng = { lat: 24.7975, lng: 85.0100 };
 const KM_PER_DEG_LAT = 111.19;
@@ -69,13 +69,12 @@ describe('BUG-PROOF BUG-001: simplified batch rule tripKm <= distA + distB', () 
   const stopB = stopAtBearing(km, 70);
   const distA = haversineKm(RESTO, stopA);
   const distB = haversineKm(RESTO, stopB);
-  const tripKm = haversineKm(RESTO, stopA) + haversineKm(stopA, stopB);
 
-  it('slab sanity: both solo legs sit in the flat-fee slab (fee 45, earning 55)', () => {
+  it('slab sanity: both solo legs sit in the per-km band', () => {
     expect(calculateDeliveryFee(distA)).toBe(45);
     expect(calculateDeliveryFee(distB)).toBe(45);
-    expect(calculateRiderEarning(distA)).toBe(55);
-    expect(calculateRiderEarning(distB)).toBe(55);
+    expect(calculateRiderPayout(distA)).toBe(58);
+    expect(calculateRiderPayout(distB)).toBe(58);
   });
 
   it('delay rule: trip ETA past stop-2 promise is NOT batchable, within it is', () => {
@@ -83,15 +82,6 @@ describe('BUG-PROOF BUG-001: simplified batch rule tripKm <= distA + distB', () 
     expect(isDelayBatchable(15, 8, 18)).toBe(true);
     expect(isDelayBatchable(19, 8, 18)).toBe(false); // buffer: 19 > 8+10
     expect(isDelayBatchable(17, 8, 16)).toBe(false); // promise: 17 > 16
-  });
-
-  it('estimateOwnerSaving clamps negative to 0 via ceil math', () => {
-    const soloTotal = calculateRiderEarning(distA) + calculateRiderEarning(distB);
-    const tripEarning =
-      calculateDeliveryFee(distA) + calculateDeliveryFee(distB) + Math.ceil(tripKm) * 2;
-    expect(tripEarning).toBeGreaterThan(soloTotal);
-    expect(estimateOwnerSaving(distA, distB, tripKm)).toBe(0);
-    expect(estimateOwnerSaving(2.2, 2.2, 4.3)).toBe(2);
   });
 });
 

@@ -28,6 +28,14 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn().mockResolvedValue({
+    upTo2Km: 30,
+    upTo3_5Km: 40,
+    perKmRate: 12,
+  }),
+}));
+
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }));
@@ -71,7 +79,7 @@ vi.mock('@/lib/orderRoute', () => ({
 }));
 
 import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
-import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
+import { calculateRiderPayout } from '@/lib/riderPayout';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
 
@@ -181,7 +189,7 @@ describe('ownerActions', () => {
       expect(result.data![0].riderPhone).toBe('');
     });
 
-    it('should calculate nightly bonus across multiple days', async () => {
+    it('does not add a nightly bonus to the weekly payout', async () => {
       const mockOrders = Array.from({ length: 6 }, () => ({
         rider_id: 'rider-1', rider_earning: 50, distance_km: 2.0, delivered_at: '2026-05-31T10:00:00.000Z',
       })).concat(
@@ -189,19 +197,19 @@ describe('ownerActions', () => {
           rider_id: 'rider-1', rider_earning: 50, distance_km: 2.0, delivered_at: '2026-05-30T10:00:00.000Z',
         }))
       );
-      const mockRiders = [{ id: 'rider-1', name: 'Bonus Rider', phone: '9999999999' }];
+      const mockRiders = [{ id: 'rider-1', name: 'Slab Rider', phone: '9999999999' }];
 
       mocks.mockOrder.mockResolvedValueOnce({ data: mockOrders, error: null });
       mocks.mockIn.mockResolvedValueOnce({ data: mockRiders, error: null });
 
       const result = await getWeeklyRiderPayouts();
       const payout = result.data![0];
-      expect(payout.weekBonus).toBe(100);
+      expect(payout.weekBonus).toBe(0);
       expect(payout.weekDeliveries).toBe(10);
-      expect(payout.weekTotalDue).toBe(600);
+      expect(payout.weekTotalDue).toBe(500);
     });
 
-    it('should deduplicate batch orders to avoid double-counting dead miles', async () => {
+    it('pays both stops of a batch in full', async () => {
       const mockOrders = [
         { rider_id: 'rider-1', rider_earning: 53, distance_km: 3.5, delivered_at: '2026-05-31T10:00:00.000Z', batch_id: 'batch-abc' },
         { rider_id: 'rider-1', rider_earning: 41, distance_km: 2.0, delivered_at: '2026-05-31T10:30:00.000Z', batch_id: 'batch-abc' },
@@ -213,32 +221,11 @@ describe('ownerActions', () => {
 
       const result = await getWeeklyRiderPayouts();
       const payout = result.data![0];
-      // First order: full breakdown (deliveryFee + pickupPay)
-      // Second order (same batch): pickupPay=0, deliveryFee=rider_earning
-      // Total earnings = 53 + 41 = 94
       expect(payout.weekDeliveries).toBe(2);
+      expect(payout.weekBonus).toBe(0);
       expect(payout.weekTotalDue).toBe(94);
-    });
-
-    it('column reconciliation (F17): Delivery + Pickup must equal the ledger total', async () => {
-      // 7 km fee is now 64: 15 + ceil(7)*7 = 15+49=64 (F2). First batched leg earns fee only (64), second leg earns fee (30) => total 94
-      // Old code invents pickupPay 14 (ceil7*2) for the 7km leg, making columns sum to 108 vs ledger 94
-      const mockOrders = [
-        { rider_id: 'rider-1', rider_earning: 64, distance_km: 7, delivered_at: '2026-05-31T10:00:00.000Z', batch_id: 'batch-abc' },
-        { rider_id: 'rider-1', rider_earning: 30, distance_km: 2.0, delivered_at: '2026-05-31T10:30:00.000Z', batch_id: 'batch-abc' },
-      ];
-      const mockRiders = [{ id: 'rider-1', name: 'Batch Rider', phone: '7777777777' }];
-
-      mocks.mockOrder.mockResolvedValueOnce({ data: mockOrders, error: null });
-      mocks.mockIn.mockResolvedValueOnce({ data: mockRiders, error: null });
-
-      const result = await getWeeklyRiderPayouts();
-      const batchedRider = result.data!.find(p => p.weekDeliveries === 2);
-      expect(batchedRider).toBeDefined();
-      expect(batchedRider!.weekDeliveryFees + batchedRider!.weekPickupPay)
-        .toBeCloseTo(batchedRider!.weekTotalDue - batchedRider!.weekBonus, 2);
-      // solo breakdown pickup for 7km is 14 (ceil7*2); batched leg must not invent it when earning is fee-only
-      expect(batchedRider!.weekPickupPay).toBeLessThan(14);
+      expect(payout.weekDeliveryFees).toBe(94);
+      expect(payout.weekPickupPay).toBe(0);
     });
 
     it('should include settlement status for already-settled riders', async () => {
@@ -1153,10 +1140,9 @@ describe('ownerActions', () => {
       const result = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
       expect(result.success).toBe(true);
 
-      const tripDead = Math.ceil(successRoute.distanceKm) * DEAD_MILES_PER_KM;
-      expect(tripDead).toBe(6);
-      const feeA = calculateDeliveryFee(1.5);
-      const feeB = calculateDeliveryFee(2.2);
+      // A batch pays each stop its own slab payout; no dead-mile term.
+      const feeA = calculateRiderPayout(1.5);
+      const feeB = calculateRiderPayout(2.2);
 
       expect(mocks.mockRpc).toHaveBeenCalledWith(
         'join_batch',
@@ -1166,12 +1152,12 @@ describe('ownerActions', () => {
           p_rider_id: RIDER_ID,
           p_stop_order: [ORDER_A_ID, ORDER_B_ID],
           p_earning_a: feeA,
-          p_earning_b: feeB + tripDead,
+          p_earning_b: feeB,
           p_trip_km: successRoute.distanceKm,
           p_batched_eta_min_stop2: 600 / 60,
           p_solo_eta_min_stop2: 480 / 60,
           p_promise_min_stop2: 480 / 60 + 10,
-          p_trip_dead_miles: tripDead,
+          p_trip_dead_miles: 0,
           p_created_by: 'admin',
         })
       );
@@ -1214,9 +1200,8 @@ describe('ownerActions', () => {
 
       const result = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
       expect(result.success).toBe(true);
-      const tripDead = Math.ceil(successRoute.distanceKm) * DEAD_MILES_PER_KM;
-      const feeA = calculateDeliveryFee(1.5);
-      const feeB = calculateDeliveryFee(2.2);
+      const feeA = calculateRiderPayout(1.5);
+      const feeB = calculateRiderPayout(2.2);
       expect(mocks.mockRpc).toHaveBeenCalledWith(
         'join_batch',
         expect.objectContaining({
@@ -1224,7 +1209,7 @@ describe('ownerActions', () => {
           p_order_b_id: ORDER_A_ID,
           p_stop_order: [ORDER_B_ID, ORDER_A_ID],
           p_earning_a: feeB,
-          p_earning_b: feeA + tripDead,
+          p_earning_b: feeA,
         }),
       );
     });

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   findLostBatchPairs,
-  estimateOwnerSaving,
   isDelayBatchable,
   type BatchableOrder,
 } from '@/lib/batch';
@@ -97,12 +96,6 @@ describe('findLostBatchPairs (simplified rule)', () => {
       heldSolo({ id: 'order-b', ...STOP_B }),
     ]);
     expect(pairs).toEqual([]);
-  });
-
-  it('owner saving uses ceil math and stays >=0', () => {
-    expect(estimateOwnerSaving(2.2, 2.2, 4.3)).toBe(2 * (3 + 3 - 5));
-    expect(estimateOwnerSaving(3, 4, 7)).toBe(0);
-    expect(estimateOwnerSaving(1, 1, 5)).toBe(0);
   });
 
   it('isDelayBatchable allows within buffer+promise, blocks beyond', () => {

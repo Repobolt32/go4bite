@@ -1,23 +1,21 @@
 import {
-  calculateDeliveryFee,
-  calculateRiderEarning,
-  DEAD_MILES_PER_KM,
-} from '@/lib/pricing';
+  DEFAULT_RIDER_PAYOUT,
+  calculateRiderPayout,
+  type RiderPayoutConfig,
+} from '@/lib/riderPayout';
 
 /**
  * Shared trip pricing for both combine paths (combineAndDispatch + combineHeldPair).
- * Solo earnings come from stored solo legs; the trip earns both delivery fees
- * plus dead miles for the WHOLE trip distance. DRY: a single formula, one place.
- *
- * Lives here (not in ownerActions.ts) because 'use server' modules may only
- * export async functions — a sync export breaks the production build.
+ * A batch pays each stop its own slab payout; there is no trip discount and no
+ * dead-mile term. Live in a non-'use server' module so the sync export is legal.
  */
-export function priceTrip(distA: number, distB: number, tripKm: number) {
-  const feeA = calculateDeliveryFee(distA);
-  const feeB = calculateDeliveryFee(distB);
-  const tripDeadMiles = Math.ceil(tripKm) * DEAD_MILES_PER_KM;
-  const tripEarning = feeA + feeB + tripDeadMiles;
-  const ownerSaving =
-    calculateRiderEarning(distA) + calculateRiderEarning(distB) - tripEarning;
-  return { feeA, feeB, tripDeadMiles, tripEarning, ownerSaving };
+export function priceTrip(
+  distA: number,
+  distB: number,
+  config: RiderPayoutConfig = DEFAULT_RIDER_PAYOUT,
+) {
+  const feeA = calculateRiderPayout(distA, config);
+  const feeB = calculateRiderPayout(distB, config);
+  const tripEarning = feeA + feeB;
+  return { feeA, feeB, tripDeadMiles: 0, tripEarning, ownerSaving: 0 };
 }

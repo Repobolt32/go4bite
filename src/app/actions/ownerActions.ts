@@ -6,13 +6,6 @@ import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from './distanceAc
 import { calculateETA } from '@/lib/distance';
 import { resolveBatchGate, estimateOnlyMatrixFetch, type GatePair } from '@/lib/batchMatrix';
 import {
-  calculateDeliveryFee,
-  calculateEarningBreakdown,
-  calculateNightlyBonus,
-  calculateRiderEarning,
-} from '@/lib/pricing';
-import {
-  estimateOwnerSaving,
   estimateRoadRoute,
   findLostBatchPairs,
   isDelayBatchable,
@@ -36,6 +29,8 @@ import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { Database } from '@/types/database.types';
 import { issuePickupOtpForOrder } from '@/lib/otpIssuer';
+import { calculateRiderPayout } from '@/lib/riderPayout';
+import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 
 
 
@@ -688,7 +683,7 @@ export async function getBatchRecommendations(): Promise<{
         riderName: riderLookup.get(riderId) || '',
         orderAId: p.orderA.id,
         tripKm: Math.round(verdict.tripKm * 100) / 100,
-        ownerSaving: estimateOwnerSaving(verdict.distA, verdict.distB, verdict.tripKm),
+        ownerSaving: 0,
       });
     }
     return { success: true, data: results };
@@ -832,13 +827,14 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
     if (!isDelayBatchable(batchedEtaMinEffective, soloEtaMin, promiseMin)) {
       return { success: false, error: 'Combine blocked: stop-2 would miss its promise' };
     }
-    const { feeA: feeFirst, feeB: feeSecond, tripDeadMiles: tripDead } = priceTrip(distFirstLeg, distSecondLeg, tripKm);
-    const ownerSaving = estimateOwnerSaving(distFirstLeg, distSecondLeg, tripKm);
+    const payoutConfig = await getRiderPayoutConfig();
+    const { feeA: feeFirst, feeB: feeSecond, tripDeadMiles: tripDead } = priceTrip(distFirstLeg, distSecondLeg, payoutConfig);
 
     // Split: fee(stop) + trip dead miles ride on the final stop (settlement
     // convention: 2nd stop carries no separate pickup pay).
     const earningFirstStop = feeFirst;
     const earningSecondStop = feeSecond + tripDead;
+    const ownerSaving = 0;
 
     const batchId = randomUUID();
     const { error: rpcError } = await supabaseAdmin.rpc('join_batch', {
@@ -1016,6 +1012,7 @@ export async function getLostBatchAlerts(): Promise<{
     );
 
     const alerts: LostBatchAlert[] = [];
+    const payoutConfig = await getRiderPayoutConfig();
     for (const p of pairs) {
       const verdict = verdicts.get(p.key);
       if (!verdict || !verdict.feasible) continue;
@@ -1027,10 +1024,10 @@ export async function getLostBatchAlerts(): Promise<{
         orderAId: p.orderA.id,
         orderBId: p.orderB.id,
         tripKm: Math.round(verdict.tripKm * 100) / 100,
-        soloA: calculateRiderEarning(verdict.distA),
-        soloB: calculateRiderEarning(verdict.distB),
-        tripEarning: priceTrip(verdict.distA, verdict.distB, verdict.tripKm).tripEarning,
-        ownerSaving: estimateOwnerSaving(verdict.distA, verdict.distB, verdict.tripKm),
+        soloA: calculateRiderPayout(verdict.distA, payoutConfig),
+        soloB: calculateRiderPayout(verdict.distB, payoutConfig),
+        tripEarning: priceTrip(verdict.distA, verdict.distB, payoutConfig).tripEarning,
+        ownerSaving: 0,
       });
     }
     return { success: true, data: alerts };
@@ -1201,12 +1198,13 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
     if (!isDelayBatchable(batchedEtaMinEffective, soloEtaMin, promiseMin)) {
       return { success: false, error: 'Merge blocked: stop-2 would miss its promise' };
     }
-    const { feeA: feeFirst, feeB: feeSecond, tripDeadMiles: tripDead } = priceTrip(distFirstLeg, distSecondLeg, tripKm);
-    const ownerSaving = estimateOwnerSaving(distFirstLeg, distSecondLeg, tripKm);
+    const payoutConfig = await getRiderPayoutConfig();
+    const { feeA: feeFirst, feeB: feeSecond, tripDeadMiles: tripDead } = priceTrip(distFirstLeg, distSecondLeg, payoutConfig);
     // Split: fee(stop) + trip dead miles ride on the final stop (settlement
     // convention: 2nd stop carries no separate pickup pay).
     const earningFirstStop = feeFirst;
     const earningSecondStop = feeSecond + tripDead;
+    const ownerSaving = 0;
 
     const batchId = randomUUID();
     const { error: rpcError } = await supabaseAdmin.rpc('join_batch_held_pair', {
@@ -1747,60 +1745,20 @@ export async function getWeeklyRiderPayouts() {
     deliveryFees: number;
     pickupPay: number;
     earnings: number;
-    dailyCounts: Map<string, number>;
   }>();
-
-  // Track seen batches per rider to avoid double-counting dead miles
-  const seenBatchesPerRider = new Map<string, Set<string>>();
 
   for (const order of orders) {
     if (!order.rider_id) continue;
     let rider = riderMap.get(order.rider_id);
     if (!rider) {
-      rider = { deliveries: 0, deliveryFees: 0, pickupPay: 0, earnings: 0, dailyCounts: new Map() };
+      rider = { deliveries: 0, deliveryFees: 0, pickupPay: 0, earnings: 0 };
       riderMap.set(order.rider_id, rider);
     }
 
     rider.deliveries += 1;
     rider.earnings += order.rider_earning || 0;
-
-    // Batch deduplication: if batch already seen, avoid double-counting dead miles
-    const isBatchedDuplicate = order.batch_id && (() => {
-      let seen = seenBatchesPerRider.get(order.rider_id);
-      if (!seen) {
-        seen = new Set();
-        seenBatchesPerRider.set(order.rider_id, seen);
-      }
-      if (seen.has(order.batch_id)) return true;
-      seen.add(order.batch_id);
-      return false;
-    })();
-
-    if (isBatchedDuplicate) {
-      // Second order in batch: its rider_earning IS its leg's delivery fee
-      rider.deliveryFees += order.rider_earning || 0;
-      rider.pickupPay += 0;
-    } else if (order.batch_id && order.distance_km != null) {
-      // First order of a batch: its rider_earning = fee + (dead miles only on the
-      // final stop). Recharging full solo pickup pay overcounts — take the real
-      // leg fee and let the remainder (dead miles of the trip) ride in Pickup.
-      const fee = calculateDeliveryFee(order.distance_km);
-      rider.deliveryFees += fee;
-      rider.pickupPay += Math.max(0, (order.rider_earning || 0) - fee);
-    } else if (order.distance_km != null) {
-      const bd = calculateEarningBreakdown(order.distance_km);
-      rider.deliveryFees += bd.deliveryFee;
-      rider.pickupPay += bd.pickupPay;
-    } else {
-      rider.deliveryFees += order.rider_earning || 0;
-    }
-
-    // Track daily counts for bonus calculation (batched duplicate order counts as 1 step)
-    if (!isBatchedDuplicate && order.delivered_at) {
-      const orderIndia = new Date(new Date(order.delivered_at).getTime() + 5.5 * 60 * 60 * 1000);
-      const dateKey = orderIndia.toISOString().split('T')[0];
-      rider.dailyCounts.set(dateKey, (rider.dailyCounts.get(dateKey) || 0) + 1);
-    }
+    rider.deliveryFees += order.rider_earning || 0;
+    rider.pickupPay += 0;
   }
 
   // Fetch rider names
@@ -1821,15 +1779,10 @@ export async function getWeeklyRiderPayouts() {
   const settledMap = new Map((settlements || []).map(s => [s.rider_id, s.total_amount]));
 
   const payouts = Array.from(riderMap.entries()).map(([riderId, stats]) => {
-    // Sum nightly bonuses across all days
-    let weekBonus = 0;
-    for (const count of stats.dailyCounts.values()) {
-      weekBonus += calculateNightlyBonus(count);
-    }
-
+    const weekBonus = 0;
     const riderInfo = riderLookup.get(riderId);
     const settledAmount = settledMap.get(riderId) || 0;
-    const weekTotalDue = stats.earnings + weekBonus;
+    const weekTotalDue = stats.earnings;
     const isSettled = settledMap.has(riderId) && (settledAmount >= weekTotalDue - 0.01);
     const remainingDue = Math.max(0, weekTotalDue - (settledAmount || 0));
     return {

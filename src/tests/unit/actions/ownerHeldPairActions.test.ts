@@ -26,6 +26,14 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn().mockResolvedValue({
+    upTo2Km: 30,
+    upTo3_5Km: 40,
+    perKmRate: 12,
+  }),
+}));
+
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }));
@@ -48,7 +56,7 @@ vi.mock('@/app/actions/distanceActions', () => ({
 }));
 
 import { getLostBatchAlerts, combineHeldPair } from '@/app/actions/ownerActions';
-import { calculateDeliveryFee, DEAD_MILES_PER_KM } from '@/lib/pricing';
+import { calculateRiderPayout } from '@/lib/riderPayout';
 import { clearTripRouteCaches, matrixLegKey } from '@/lib/tripRouteCache';
 import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
 
@@ -405,9 +413,9 @@ describe('combineHeldPair', () => {
     const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
     expect(result.success).toBe(true);
 
-    const tripDead = Math.ceil(tripRoute.distanceKm) * DEAD_MILES_PER_KM;
-    const feeA = calculateDeliveryFee(1.5);
-    const feeB = calculateDeliveryFee(2.2);
+    // A batch pays each stop its own slab payout; no dead-mile term.
+    const feeA = calculateRiderPayout(1.5);
+    const feeB = calculateRiderPayout(2.2);
 
     expect(mocks.mockRpc).toHaveBeenCalledWith(
       'join_batch_held_pair',
@@ -417,12 +425,12 @@ describe('combineHeldPair', () => {
         p_rider_id: RIDER_ID,
         p_stop_order: [ORDER_A_ID, ORDER_B_ID],
         p_earning_a: feeA,
-        p_earning_b: feeB + tripDead,
+        p_earning_b: feeB,
         p_trip_km: tripRoute.distanceKm,
         p_batched_eta_min_stop2: 400 / 60,
         p_solo_eta_min_stop2: 5,
         p_promise_min_stop2: 15,
-        p_trip_dead_miles: tripDead,
+        p_trip_dead_miles: 0,
         p_created_by: 'admin',
       }),
     );

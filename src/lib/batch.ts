@@ -9,8 +9,6 @@
 // The identical rule lives exactly once in SQL
 // (supabase/migrations/20260923000000_batch_delay_gate.sql).
 
-import { DEAD_MILES_PER_KM } from './pricing';
-
 export const BATCH_MAX_SIZE = 2;
 
 export interface LatLng {
@@ -143,20 +141,6 @@ export function isDelayBatchable(
     batchedEtaMinStop2 <= soloEtaMinStop2 + PROMISE_BUFFER_MIN &&
     batchedEtaMinStop2 <= promiseMinStop2
   );
-}
-
-/**
- * Owner's rupee saving when two orders share one trip.
- * Mathematically identical to (solo rider earnings) - (batched trip earning):
- * both orders still pay their full delivery fee, only dead miles compress,
- * so saving = DEAD_MILES_PER_KM * (ceil(dA) + ceil(dB) - ceil(tripKm)) >= 0
- * whenever the batch rule holds. Display only — never a gate.
- */
-export function estimateOwnerSaving(distA: number, distB: number, tripKm: number): number {
-  if (!Number.isFinite(distA) || !Number.isFinite(distB) || !Number.isFinite(tripKm)) {
-    return 0;
-  }
-  return Math.max(0, DEAD_MILES_PER_KM * (Math.ceil(distA) + Math.ceil(distB) - Math.ceil(tripKm)));
 }
 
 /**

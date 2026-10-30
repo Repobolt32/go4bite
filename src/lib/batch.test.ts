@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   ASSUMED_TWO_WHEELER_KMPH,
   BATCH_MAX_SIZE,
-  estimateOwnerSaving,
   estimateRoadRoute,
   estimateTripRoute,
   findLostBatchPairs,
@@ -116,23 +115,6 @@ describe('batch — simplified rule tripKm <= distA + distB', () => {
   describe('PROMISE_BUFFER_MIN', () => {
     it('is 10 minutes', () => {
       expect(PROMISE_BUFFER_MIN).toBe(10);
-    });
-  });
-
-  describe('estimateOwnerSaving', () => {
-    it('owner saving uses ceil math and stays >= 0 under the rule', () => {
-      expect(estimateOwnerSaving(2.2, 2.2, 4.3)).toBe(2 * (3 + 3 - 5)); // 2
-      expect(estimateOwnerSaving(3, 4, 7)).toBe(0);
-    });
-
-    it('clamps negative saving to 0 (trip longer than sum)', () => {
-      // Without the clamp this would be 2*(1+1-5) = -6; must stay >=0
-      expect(estimateOwnerSaving(1, 1, 5)).toBe(0);
-    });
-
-    it('returns 0 for non-finite inputs', () => {
-      expect(estimateOwnerSaving(NaN, 4, 3)).toBe(0);
-      expect(estimateOwnerSaving(3, 4, Infinity)).toBe(0);
     });
   });
 
