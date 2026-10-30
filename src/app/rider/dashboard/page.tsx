@@ -406,6 +406,13 @@ export default function RiderDashboardPage() {
     if (!rider) return { success: false, error: 'No active session' };
     setActionLoading(true);
     try {
+      // Best-effort fresh fix so the server's 0.2 km gate judges the CURRENT
+      // position, not the last background write. Server stays fail-closed.
+      try {
+        await getCurrentPosition();
+      } catch (gpsErr) {
+        logger.warn('[RiderDashboard] Deliver-tap GPS refresh failed; using last known fix:', gpsErr);
+      }
       const result = await markOrderAsDeliveredRider(rider.token, orderId, rider.id);
       if (result.success) {
         try { await refreshData(); } catch (e) {
