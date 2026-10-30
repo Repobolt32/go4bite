@@ -152,11 +152,22 @@ describe('quoteOrder (price preview — no DB write)', () => {
 
   it('fails closed when restaurant_settings reports a closed window, before any route or Google call', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T03:00:00'));
+    vi.setSystemTime(new Date('2026-01-01T03:00:00Z'));
     try {
+      const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+      let openMinutes = nowMinutes + 60;
+      let closeMinutes = nowMinutes + 120;
+      if (closeMinutes >= 24 * 60) {
+        openMinutes -= 180;
+        closeMinutes -= 180;
+      }
+      const formatHours = (minutes: number) =>
+        `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+      const openTime = formatHours(openMinutes);
+      const closeTime = formatHours(closeMinutes);
       svc.from.mockImplementation((table: string) =>
         table === 'restaurant_settings'
-          ? { select: () => ({ eq: () => ({ single: async () => ({ data: { open_time: '09:00', close_time: '22:00' }, error: null }) }) }) }
+          ? { select: () => ({ eq: () => ({ single: async () => ({ data: { open_time: openTime, close_time: closeTime }, error: null }) }) }) }
           : chainFor(table)
       );
       const result = await quoteOrder(validInput);

@@ -79,6 +79,7 @@ vi.mock('@/lib/orderRoute', () => ({
 }));
 
 import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, updateOperatingHours, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
+import { revalidatePath } from 'next/cache';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
@@ -125,7 +126,7 @@ describe('ownerActions', () => {
     chain.eq = vi.fn().mockReturnValue(chain);
     chain.is = vi.fn().mockReturnValue(chain);
     chain.select = vi.fn().mockResolvedValue({ data, error: err });
-    return { update: vi.fn().mockReturnValue(chain) };
+    return { update: vi.fn().mockReturnValue(chain), eq: chain.eq };
   }
 
   describe('getWeeklyRiderPayouts', () => {
@@ -1353,10 +1354,25 @@ describe('ownerActions', () => {
 
     it('enforces strict HH:MM', async () => {
       mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
-      for (const bad of ['9:00', '24:00', 'ab:cd', '9:000', '0900']) {
+      for (const bad of ['9:00', '24:00', 'ab:cd', '9:000', '0900', '', '   ']) {
         expect((await updateOperatingHours(bad, '22:00')).success).toBe(false);
       }
       expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('treats empty strings as cleared hours instead of persisting them', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
+
+      const halfEmpty = await updateOperatingHours('', '22:00');
+      expect(halfEmpty.success).toBe(false);
+      expect(halfEmpty.error).toContain('Both');
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+
+      const updateChain = makeUpdateChain([{ id: 1 }], null);
+      mocks.mockFrom.mockReturnValueOnce(updateChain as unknown as ReturnType<typeof mocks.mockFrom>);
+      const cleared = await updateOperatingHours('', '');
+      expect(cleared.success).toBe(true);
+      expect((updateChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ open_time: null, close_time: null });
     });
 
     it('refuses open === close (ambiguous 24h window)', async () => {
@@ -1377,6 +1393,9 @@ describe('ownerActions', () => {
       expect(payload).toMatchObject({ open_time: '09:00', close_time: '22:00' });
       expect((updateChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0].updated_at).toBeDefined();
       expect(updateChain.update).toHaveBeenCalled();
+      expect(updateChain.eq as ReturnType<typeof vi.fn>).toHaveBeenCalledWith('id', 1);
+      expect(revalidatePath).toHaveBeenCalledWith('/admin/settings');
+      expect(revalidatePath).toHaveBeenCalledWith('/checkout');
     });
 
     it('clearing hours to always-open passes nulls through', async () => {

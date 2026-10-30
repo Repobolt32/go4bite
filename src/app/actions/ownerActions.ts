@@ -1652,23 +1652,24 @@ export async function updateOperatingHours(
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
-  const hasOpen = openTime !== null;
-  const hasClose = closeTime !== null;
-  if (hasOpen !== hasClose) {
+  const open = openTime?.trim() === '' ? null : openTime;
+  const close = closeTime?.trim() === '' ? null : closeTime;
+
+  if ((open === null) !== (close === null)) {
     return { success: false, error: 'Both opening and closing times are required together (or leave both blank).' };
   }
-  if (openTime && closeTime) {
-    if (!OPERATING_HOURS_RE.test(openTime) || !OPERATING_HOURS_RE.test(closeTime)) {
+  if (open !== null && close !== null) {
+    if (!OPERATING_HOURS_RE.test(open) || !OPERATING_HOURS_RE.test(close)) {
       return { success: false, error: 'Operating hours must use the 24-hour HH:MM format.' };
     }
-    if (openTime === closeTime) {
+    if (open === close) {
       return { success: false, error: 'Opening and closing times cannot be identical.' };
     }
   }
 
   const { error } = await supabaseAdmin
     .from('restaurant_settings')
-    .update({ open_time: openTime, close_time: closeTime, updated_at: new Date().toISOString() })
+    .update({ open_time: open, close_time: close, updated_at: new Date().toISOString() })
     .eq('id', 1);
 
   if (error) return { success: false, error: error.message };
