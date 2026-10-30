@@ -2,7 +2,6 @@
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession } from '@/lib/auth';
-import { calculateNightlyBonus } from '@/lib/pricing';
 
 export interface DailyReport {
   today: {
@@ -77,17 +76,16 @@ export async function getDailyReport(): Promise<{ success: boolean; data?: Daily
     }
 
     // Process weekly data - group by date
-    const dailyMap = new Map<string, { orderCount: number; revenue: number; grossRevenue: number; riderPayout: number; dailyRiderCounts: Map<string, number> }>();
+    const dailyMap = new Map<string, { orderCount: number; revenue: number; grossRevenue: number; riderPayout: number }>();
 
     // Initialize all 7 days with zero counts in India Timezone
     for (let i = 6; i >= 0; i--) {
       const d = new Date(new Date(startOfToday).getTime() - i * 24 * 60 * 60 * 1000);
       const dIndia = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
       const dateKey = dIndia.toISOString().split('T')[0];
-      dailyMap.set(dateKey, { orderCount: 0, revenue: 0, grossRevenue: 0, riderPayout: 0, dailyRiderCounts: new Map() });
+      dailyMap.set(dateKey, { orderCount: 0, revenue: 0, grossRevenue: 0, riderPayout: 0 });
     }
 
-    const weeklyBatches = new Set<string>();
     for (const order of weekOrders || []) {
       if (!order.created_at) continue;
       const orderDate = new Date(order.created_at);
@@ -104,39 +102,20 @@ export async function getDailyReport(): Promise<{ success: boolean; data?: Daily
           // deducted from — subtracting the fee here too double-counts it.
           existing.grossRevenue += order.total_amount || 0;
         }
-        // Track rider earnings and daily rider order counts for bonus calc (F16: batched pair deduped)
         if (order.rider_id && order.order_status === 'delivered') {
-          const batchKey = (order as unknown as { batch_id?: string | null }).batch_id
-            ? `${order.rider_id}:${dateKey}:${(order as unknown as { batch_id: string }).batch_id}`
-            : null;
-          const isDuplicateBatch = batchKey !== null && weeklyBatches.has(batchKey);
-          if (batchKey !== null) weeklyBatches.add(batchKey);
-
-          if (!isDuplicateBatch) {
-            existing.riderPayout += order.rider_earning || 0;
-            const riderKey = order.rider_id as string;
-            existing.dailyRiderCounts.set(riderKey, (existing.dailyRiderCounts.get(riderKey) || 0) + 1);
-          }
+          existing.riderPayout += order.rider_earning || 0;
         }
       }
     }
 
     const weekly = Array.from(dailyMap.entries())
-      .map(([date, stats]) => {
-        // Add nightly bonus per rider per day
-        let bonusTotal = 0;
-        for (const count of stats.dailyRiderCounts.values()) {
-          bonusTotal += calculateNightlyBonus(count);
-        }
-        const totalRiderPayout = stats.riderPayout + bonusTotal;
-        return {
-          date,
-          orderCount: stats.orderCount,
-          revenue: stats.revenue,
-          riderPayout: totalRiderPayout,
-          netMargin: stats.grossRevenue - totalRiderPayout,
-        };
-      })
+      .map(([date, stats]) => ({
+        date,
+        orderCount: stats.orderCount,
+        revenue: stats.revenue,
+        riderPayout: stats.riderPayout,
+        netMargin: stats.grossRevenue - stats.riderPayout,
+      }))
       .sort((a, b) => a.date.localeCompare(b.date));
 
     return {

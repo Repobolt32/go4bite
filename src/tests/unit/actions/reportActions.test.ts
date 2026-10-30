@@ -19,13 +19,7 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
-vi.mock('@/lib/pricing', () => ({
-  calculateNightlyBonus: (count: number) => (count >= 5 ? 100 : 0),
-}));
-
-import { getDailyReport } from '@/app/actions/reportActions';
-
-describe('reportActions', () => {
+import { getDailyReport } from '@/app/actions/reportActions';describe('reportActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
@@ -280,44 +274,43 @@ describe('reportActions', () => {
     expect(mocks.mockGte).toHaveBeenCalledTimes(2);
   });
 
-  it('counts a delivered batched pair once for the nightly bonus (F16)', async () => {
+  it('pays both stops of a delivered batch (no dedup, no bonus)', async () => {
     const nowIso = new Date().toISOString();
-    const todayOrders: unknown[] = [];
     const weekOrders = [
       { id: 'x1', order_status: 'delivered', payment_status: 'paid', total_amount: 200, delivery_fee: 30, created_at: nowIso, rider_id: 'r1', rider_earning: 50, distance_km: 2, batch_id: 'b1' },
       { id: 'x2', order_status: 'delivered', payment_status: 'paid', total_amount: 200, delivery_fee: 30, created_at: nowIso, rider_id: 'r1', rider_earning: 50, distance_km: 2, batch_id: 'b1' },
     ];
     mocks.mockOrder
-      .mockResolvedValueOnce({ data: todayOrders, error: null })
+      .mockResolvedValueOnce({ data: [], error: null })
       .mockResolvedValueOnce({ data: weekOrders, error: null });
 
     const result = await getDailyReport();
     const todayStr = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
     const weeklyToday = result.data!.weekly.find(w => w.date === todayStr)!;
-    // Two delivered orders same batch → counted once: payout 50 not 100, bonus 0
-    expect(weeklyToday.riderPayout).toBe(50);
+    expect(weeklyToday.riderPayout).toBe(100);
   });
 
-  it('a rider completing 5 solo + 1 batched member still gets DOWN-weighted bonus (F16)', async () => {
+  it('sums every delivered order with no nightly bonus', async () => {
     const nowIso = new Date().toISOString();
-    const todayOrders: unknown[] = [];
-    const weekOrders = [
-      { id: 's1', order_status: 'delivered', payment_status: 'paid', total_amount: 200, delivery_fee: 20, created_at: nowIso, rider_id: 'r1', rider_earning: 10, distance_km: 2, batch_id: null },
-      { id: 's2', order_status: 'delivered', payment_status: 'paid', total_amount: 200, delivery_fee: 20, created_at: nowIso, rider_id: 'r1', rider_earning: 10, distance_km: 2, batch_id: null },
-      { id: 's3', order_status: 'delivered', payment_status: 'paid', total_amount: 200, delivery_fee: 20, created_at: nowIso, rider_id: 'r1', rider_earning: 10, distance_km: 2, batch_id: null },
-      { id: 's4', order_status: 'delivered', payment_status: 'paid', total_amount: 200, delivery_fee: 20, created_at: nowIso, rider_id: 'r1', rider_earning: 10, distance_km: 2, batch_id: null },
-      { id: 's5', order_status: 'delivered', payment_status: 'paid', total_amount: 200, delivery_fee: 20, created_at: nowIso, rider_id: 'r1', rider_earning: 10, distance_km: 2, batch_id: 'b1' },
-      { id: 's6', order_status: 'delivered', payment_status: 'paid', total_amount: 200, delivery_fee: 20, created_at: nowIso, rider_id: 'r1', rider_earning: 10, distance_km: 2, batch_id: 'b1' },
-    ];
-    // Distinct deliveries: 4 solo + 1 batch (b1) = 5 → bonus 100, payout 50 → total 150
-    // Without dedup: 6 deliveries → payout 60 → total 160
+    const weekOrders = Array.from({ length: 6 }, (_, i) => ({
+      id: `s${i}`,
+      order_status: 'delivered',
+      payment_status: 'paid',
+      total_amount: 200,
+      delivery_fee: 20,
+      created_at: nowIso,
+      rider_id: 'r1',
+      rider_earning: 10,
+      distance_km: 2,
+      batch_id: i < 2 ? 'b1' : null,
+    }));
     mocks.mockOrder
-      .mockResolvedValueOnce({ data: todayOrders, error: null })
+      .mockResolvedValueOnce({ data: [], error: null })
       .mockResolvedValueOnce({ data: weekOrders, error: null });
 
     const result = await getDailyReport();
     const todayStr = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
     const weeklyToday = result.data!.weekly.find(w => w.date === todayStr)!;
-    expect(weeklyToday.riderPayout).toBe(150);
+    expect(weeklyToday.riderPayout).toBe(60);
   });
 });
