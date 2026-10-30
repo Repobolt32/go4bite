@@ -176,5 +176,37 @@ describe('settingsActions', () => {
       expect(result.error).toContain('at least ₹12/km');
       expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
+
+    it('saves all five delivery fee fields together', async () => {
+      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
+      mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
+      const result = await updateAppSettings({
+        delivery_fee_upto_2_km: 40, delivery_fee_upto_3_km: 50, delivery_fee_upto_5_km: 60,
+        delivery_fee_after_5_base: 20, delivery_fee_after_5_per_km: 9,
+      });
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate.mock.calls[0][0]).toMatchObject({
+        delivery_fee_upto_2_km: 40, delivery_fee_upto_3_km: 50, delivery_fee_upto_5_km: 60,
+        delivery_fee_after_5_base: 20, delivery_fee_after_5_per_km: 9,
+      });
+    });
+
+    it('rejects a partial fee update', async () => {
+      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
+      const result = await updateAppSettings({ delivery_fee_upto_2_km: 40 });
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('All five delivery fee fields are required together.');
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects a non-monotonic fee ladder before any DB write', async () => {
+      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
+      const result = await updateAppSettings({
+        delivery_fee_upto_2_km: 60, delivery_fee_upto_3_km: 50, delivery_fee_upto_5_km: 45,
+        delivery_fee_after_5_base: 20, delivery_fee_after_5_per_km: 9,
+      });
+      expect(result.success).toBe(false);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
   });
 });
