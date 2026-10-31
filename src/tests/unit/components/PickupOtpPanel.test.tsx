@@ -23,7 +23,7 @@ describe('PickupOtpPanel', () => {
   it('never displays the code and verifies the entered code', async () => {
     mocks.getOrderPickupOtp.mockResolvedValue({
       success: true,
-      data: { otp: '13579', expiresAt: '2026-10-31T10:05:00.000Z', attempts: 0, lockedUntil: null },
+      data: { expiresAt: '2026-10-31T10:05:00.000Z', attempts: 0, lockedUntil: null },
     });
     mocks.verifyPickupOtpByOwner.mockResolvedValue({ success: true });
 
@@ -46,7 +46,7 @@ describe('PickupOtpPanel', () => {
   it('surfaces wrong-code errors with remaining attempts from the server', async () => {
     mocks.getOrderPickupOtp.mockResolvedValue({
       success: true,
-      data: { otp: '24680', expiresAt: '2026-10-31T10:05:00.000Z', attempts: 1, lockedUntil: null },
+      data: { expiresAt: '2026-10-31T10:05:00.000Z', attempts: 1, lockedUntil: null },
     });
     mocks.verifyPickupOtpByOwner.mockResolvedValue({
       success: false,
@@ -67,7 +67,7 @@ describe('PickupOtpPanel', () => {
   it('shows the lockout state and disables input when locked', async () => {
     mocks.getOrderPickupOtp.mockResolvedValue({
       success: true,
-      data: { otp: null, expiresAt: null, attempts: 3, lockedUntil: '2036-01-01T00:00:00.000Z' },
+      data: { expiresAt: null, attempts: 3, lockedUntil: '2036-01-01T00:00:00.000Z' },
     });
 
     render(<PickupOtpPanel orderId="o1" />);

@@ -16,9 +16,15 @@ vi.mock('@/lib/orderRoute', () => ({ ensureOrderRoutePolyline: vi.fn() }));
 vi.mock('@/lib/razorpay', () => ({ getRazorpayClient: vi.fn() }));
 
 const single = vi.fn();
+const select = vi.fn();
 vi.mock('@/lib/supabaseAdmin', () => ({
   supabaseAdmin: {
-    from: () => ({ select: () => ({ eq: () => ({ single }) }) }),
+    from: () => ({
+      select: (columns: string) => {
+        select(columns);
+        return { eq: () => ({ single }) };
+      },
+    }),
     rpc: vi.fn(),
   },
 }));
@@ -30,38 +36,31 @@ const ORDER = '22222222-2222-4222-8222-222222222222';
 beforeEach(() => vi.clearAllMocks());
 
 describe('getOrderPickupOtp', () => {
-  it('returns nulls when no OTP exists', async () => {
+  it('returns metadata with no code when no OTP exists', async () => {
     single.mockResolvedValue({ data: null, error: { code: 'PGRST116' } });
     const res = await getOrderPickupOtp(ORDER);
     expect(res.success).toBe(true);
-    expect(res.data?.otp).toBeNull();
+    expect(res.data?.expiresAt).toBeNull();
     expect(res.data?.attempts).toBe(0);
+    expect(res.data).not.toHaveProperty('otp');
   });
 
-  it('returns the code and attempt count when present', async () => {
+  it('returns the attempt count and expiry when present', async () => {
     single.mockResolvedValue({
-      data: { otp_code: '123456', otp_code_enc: null, expires_at: '2026-10-18T10:05:00.000Z', attempts: 1, locked_until: null },
+      data: { expires_at: '2026-10-18T10:05:00.000Z', attempts: 1, locked_until: null },
       error: null,
     });
     const res = await getOrderPickupOtp(ORDER);
     expect(res.success).toBe(true);
-    expect(res.data?.otp).toBe('123456');
+    expect(res.data?.expiresAt).toBe('2026-10-18T10:05:00.000Z');
     expect(res.data?.attempts).toBe(1);
+    expect(res.data).not.toHaveProperty('otp');
   });
 
-  it('decrypts the sealed copy while the stored hash stays unreadable (VC-2.4a)', async () => {
-    const { encryptPickupOtp, hashPickupOtp } = await import('@/lib/pickupOtp');
-    single.mockResolvedValue({
-      data: {
-        otp_code: hashPickupOtp('654321', ORDER),
-        otp_code_enc: encryptPickupOtp('654321'),
-        expires_at: '2026-10-18T10:05:00.000Z',
-        attempts: 0,
-        locked_until: null,
-      },
-      error: null,
-    });
-    const res = await getOrderPickupOtp(ORDER);
-    expect(res.data?.otp).toBe('654321');
+  it('never selects the stored code columns', async () => {
+    single.mockResolvedValue({ data: null, error: { code: 'PGRST116' } });
+    await getOrderPickupOtp(ORDER);
+    expect(select).toHaveBeenCalled();
+    expect(select.mock.calls[0][0]).not.toMatch(/otp_code/);
   });
 });

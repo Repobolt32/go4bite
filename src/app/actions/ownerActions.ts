@@ -16,7 +16,6 @@ import {
   type LatLng,
 } from '@/lib/batch';
 import { randomUUID } from 'crypto';
-import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { revalidatePath } from 'next/cache';
 import { priceTrip } from '@/lib/batchPricing';
 import { getRestoCoordinates, isValidUUID } from '@/lib/validation';
@@ -1972,19 +1971,15 @@ export async function getOrderPickupOtp(orderId: string) {
   try {
     const { data, error } = await supabaseAdmin
       .from('order_pickup_otps')
-      .select('otp_code, otp_code_enc, expires_at, attempts, locked_until')
+      .select('expires_at, attempts, locked_until')
       .eq('order_id', orderId)
       .single();
     if (error && error.code !== 'PGRST116') return { success: false, error: error.message };
-    // VC-2.4a: the DB stores a keyed hash; the owner panel needs the code, so
-    // it is held in an encrypted column (key lives in env, not the DB dump).
-    // Legacy plaintext rows (pre-migration) are still readable during rollout.
-    const legacyPlaintext =
-      typeof data?.otp_code === 'string' && /^\d{4,10}$/.test(data.otp_code) ? data.otp_code : null;
+    // The owner verifies a code the rider shows; the plaintext never leaves the
+    // rider app. Return only status metadata for the owner panel.
     return {
       success: true,
       data: {
-        otp: decryptPickupOtp(data?.otp_code_enc) ?? legacyPlaintext,
         expiresAt: data?.expires_at ?? null,
         attempts: data?.attempts ?? 0,
         lockedUntil: data?.locked_until ?? null,

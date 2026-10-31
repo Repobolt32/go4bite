@@ -14,30 +14,36 @@ export default function DeliverySettingsForm() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
+    const failLoad = () => {
+      if (cancelled) return;
+      setLoadError('Could not load current delivery settings. Reload the page before saving.');
+      setLoading(false);
+    };
     Promise.all([getAppSettings(), getRestaurantSettings()])
       .then(([appRes, restoRes]) => {
         if (cancelled) return;
-        if (appRes.success && appRes.data) {
-          const d = appRes.data as Record<string, unknown>;
-          setConfig({
-            upTo2Km: Number(d.delivery_fee_upto_2_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo2Km),
-            upTo3Km: Number(d.delivery_fee_upto_3_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo3Km),
-            upTo5Km: Number(d.delivery_fee_upto_5_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo5Km),
-            after5Base: Number(d.delivery_fee_after_5_base ?? DEFAULT_DELIVERY_FEE_CONFIG.after5Base),
-            after5PerKm: Number(d.delivery_fee_after_5_per_km ?? DEFAULT_DELIVERY_FEE_CONFIG.after5PerKm),
-          });
+        if (!appRes.success || !appRes.data || !restoRes.success || !restoRes.data) {
+          failLoad();
+          return;
         }
-        if (restoRes.success && restoRes.data) {
-          const r = restoRes.data as { open_time?: string | null; close_time?: string | null };
-          setOpenAt(r.open_time ? r.open_time.slice(0, 5) : '');
-          setCloseAt(r.close_time ? r.close_time.slice(0, 5) : '');
-        }
+        const d = appRes.data as Record<string, unknown>;
+        setConfig({
+          upTo2Km: Number(d.delivery_fee_upto_2_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo2Km),
+          upTo3Km: Number(d.delivery_fee_upto_3_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo3Km),
+          upTo5Km: Number(d.delivery_fee_upto_5_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo5Km),
+          after5Base: Number(d.delivery_fee_after_5_base ?? DEFAULT_DELIVERY_FEE_CONFIG.after5Base),
+          after5PerKm: Number(d.delivery_fee_after_5_per_km ?? DEFAULT_DELIVERY_FEE_CONFIG.after5PerKm),
+        });
+        const r = restoRes.data as { open_time?: string | null; close_time?: string | null };
+        setOpenAt(r.open_time ? r.open_time.slice(0, 5) : '');
+        setCloseAt(r.close_time ? r.close_time.slice(0, 5) : '');
         setLoading(false);
       })
-      .catch(() => { if (!cancelled) setLoading(false); });
+      .catch(failLoad);
     return () => { cancelled = true; };
   }, []);
 
@@ -48,6 +54,7 @@ export default function DeliverySettingsForm() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (loadError) return;
     setError('');
     const validation = validateDeliveryFeeConfig(config);
     if (validation) { setError(validation); return; }
@@ -96,7 +103,7 @@ export default function DeliverySettingsForm() {
         step={1}
         value={Number.isNaN(config[key]) ? '' : config[key]}
         onChange={setField(key)}
-        disabled={loading || submitting}
+        disabled={loading || submitting || !!loadError}
         className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
       />
     </label>
@@ -108,6 +115,12 @@ export default function DeliverySettingsForm() {
         <h2 className="font-heading text-xl font-bold tracking-tight text-slate-900">Delivery &amp; fees</h2>
         <p className="mt-1 text-sm text-slate-500">Customer delivery fee slabs and the hours checkout is open. Charges apply on the next order.</p>
       </div>
+
+      {loadError && (
+        <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-100 p-3 rounded-xl">
+          {loadError}
+        </p>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-100 p-3 rounded-xl">
@@ -124,18 +137,18 @@ export default function DeliverySettingsForm() {
       <div className="grid grid-cols-2 gap-4">
         <label className="block text-xs font-bold uppercase text-slate-500">
           Opens at
-          <input aria-label="Opens at" type="time" value={openAt} onChange={(e) => setOpenAt(e.target.value)} disabled={loading || submitting} className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900" />
+          <input aria-label="Opens at" type="time" value={openAt} onChange={(e) => setOpenAt(e.target.value)} disabled={loading || submitting || !!loadError} className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900" />
         </label>
         <label className="block text-xs font-bold uppercase text-slate-500">
           Closes at
-          <input aria-label="Closes at" type="time" value={closeAt} onChange={(e) => setCloseAt(e.target.value)} disabled={loading || submitting} className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900" />
+          <input aria-label="Closes at" type="time" value={closeAt} onChange={(e) => setCloseAt(e.target.value)} disabled={loading || submitting || !!loadError} className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900" />
         </label>
       </div>
       <p className="text-xs text-slate-400">Leave both time fields blank for always-open.</p>
 
       <button
         type="submit"
-        disabled={loading || submitting}
+        disabled={loading || submitting || !!loadError}
         className="inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-primary/20 disabled:opacity-50"
       >
         {submitting ? 'Saving…' : 'Save delivery settings'}

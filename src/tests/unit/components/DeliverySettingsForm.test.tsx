@@ -59,4 +59,17 @@ describe('DeliverySettingsForm', () => {
     expect(mocks.updateOperatingHours).toHaveBeenCalledWith('09:00', '22:00');
     expect(mocks.push).toHaveBeenCalledWith(expect.stringMatching(/saved/i), 'success');
   });
+
+  it('blocks saving and shows a load error when settings cannot be read', async () => {
+    mocks.getAppSettings.mockResolvedValue({ success: false, error: 'Database unreachable' });
+    render(<DeliverySettingsForm />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not load current delivery settings/i);
+    const save = screen.getByRole('button', { name: /save delivery settings/i });
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    const form = save.closest('form');
+    if (form) fireEvent.submit(form);
+    expect(mocks.updateAppSettings).not.toHaveBeenCalled();
+    expect(mocks.updateOperatingHours).not.toHaveBeenCalled();
+  });
 });
