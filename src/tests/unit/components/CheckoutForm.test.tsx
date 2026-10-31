@@ -65,7 +65,10 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: vi.fn().mockResolvedValue({ distanceKm: 2.5, durationSeconds: 300 }),
 }));
 
-vi.mock('@/lib/pricing', () => ({ calculateDeliveryFee: () => 0 }));
+vi.mock('@/lib/deliveryFee', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/deliveryFee')>('@/lib/deliveryFee');
+  return { ...actual, calculateDeliveryFee: () => 0 };
+});
 vi.mock('@/lib/batch', () => ({ estimateRoadRoute: () => ({ distanceKm: 0 }) }));
 vi.mock('@/lib/validation', () => ({ getRestoCoordinates: () => ({ lat: 28.6, lng: 77.2 }) }));
 

@@ -75,9 +75,10 @@ vi.mock('@/lib/validation', () => ({
   getRestoCoordinates: () => ({ lat: 28.6, lng: 77.2 }),
 }));
 
-vi.mock('@/lib/pricing', () => ({
-  calculateDeliveryFee: () => 30,
-}));
+vi.mock('@/lib/deliveryFee', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/deliveryFee')>('@/lib/deliveryFee');
+  return { ...actual, calculateDeliveryFee: () => 30 };
+});
 
 describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration', () => {
   beforeEach(() => {
