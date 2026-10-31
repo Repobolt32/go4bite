@@ -67,6 +67,7 @@ export default defineConfig({
         'failure-path-sweep.spec.ts',
         'offer-scenarios.spec.ts',
         'discount-offer.spec.ts',
+        'checkout-fee-display.spec.ts',
       ],
       // Run global-state mutators alone first; by the time this project
       // starts, their try/finally restores have already run.
@@ -83,6 +84,7 @@ export default defineConfig({
         'failure-path-sweep.spec.ts',
         'offer-scenarios.spec.ts',
         'discount-offer.spec.ts',
+        'checkout-fee-display.spec.ts',
       ],
       fullyParallel: false,
       workers: 1,

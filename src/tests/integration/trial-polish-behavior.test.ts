@@ -277,7 +277,7 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
   });
 
   describe('VC-3 audited override credits exactly once', () => {
-    it('settles, stamps, moves rider aggregates once, and is idempotent on retry with refusals intact', async () => {
+    it('settles, stamps, moves rider aggregates once, and is idempotent on retry with refusals intact (proof-less action refusal is unit-covered)', async () => {
       const riderId = await seedTestRider();
       const orderId = await seedCodOrder({ rider_id: riderId, distance_km: 4, outForDelivery: true });
       await supabase
@@ -320,6 +320,10 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
 
       expect((await ownerConfirmDelivery(orderId, 'x')).error).toMatch(/reason/i);
 
+      // The action-level "pickup code was not verified" refusal is unit-covered
+      // (src/tests/unit/actions/ownerActions.test.ts). It cannot be seeded here:
+      // the DB CHECK rejects a proof-less out_for_delivery row, so this test only
+      // proves that invariant holds at the real-DB boundary.
       const proofless = await supabase
         .from('orders')
         .insert({

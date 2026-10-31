@@ -15,12 +15,14 @@ const SEED_LNG = Number(process.env.NEXT_PUBLIC_RESTO_LNG ?? 85.01);
 
 let testRiderId: string;
 const createdOrderIds: string[] = [];
+let seedSeq = 0;
 
-async function seedOrder(customerSuffix: string): Promise<string> {
+async function seedOrder(customerSuffix: string): Promise<{ orderId: string; customerName: string }> {
+  const customerName = `${TEST_PREFIX}_${customerSuffix}_${++seedSeq}_${Date.now()}`;
   const { data, error } = await supabase
     .from('orders')
     .insert({
-      customer_name: `${TEST_PREFIX}_${customerSuffix}`,
+      customer_name: customerName,
       customer_phone: '9000000017',
       delivery_address: '467 Override Road, Test City',
       items: [{ id: 'i1', name: 'Dish', price: 200, quantity: 1 }],
@@ -41,7 +43,7 @@ async function seedOrder(customerSuffix: string): Promise<string> {
     .single();
   if (error || !data) throw new Error(`Failed to seed override order: ${error?.message}`);
   createdOrderIds.push(data.id);
-  return data.id;
+  return { orderId: data.id, customerName };
 }
 
 async function loginAsAdmin(context: import('@playwright/test').BrowserContext): Promise<void> {
@@ -51,8 +53,8 @@ async function loginAsAdmin(context: import('@playwright/test').BrowserContext):
   ]);
 }
 
-function cardFor(page: import('@playwright/test').Page, customerSuffix: string) {
-  return page.locator('.glass-card', { hasText: `${TEST_PREFIX}_${customerSuffix}` });
+function cardFor(page: import('@playwright/test').Page, customerName: string) {
+  return page.locator('.glass-card', { hasText: customerName });
 }
 
 test.beforeAll(async () => {
@@ -86,13 +88,13 @@ test.afterAll(async () => {
 test.describe.serial('Owner delivery override', () => {
   test('override settles the delivery, credits the rider and stamps the audit reason', async ({ page, context }) => {
     test.setTimeout(120000);
-    const orderId = await seedOrder('POS');
+    const { orderId, customerName } = await seedOrder('POS');
     await loginAsAdmin(context);
 
     page.on('dialog', (dialog) => dialog.accept('rider stuck at door — GPS stale'));
 
     await page.goto('/admin/orders');
-    const card = cardFor(page, 'POS');
+    const card = cardFor(page, customerName);
     await card.waitFor({ timeout: 30000 });
     await card.getByRole('button', { name: 'Override' }).click();
 
@@ -122,17 +124,20 @@ test.describe.serial('Owner delivery override', () => {
 
   test('short reason is refused client-side with a toast and no state change', async ({ page, context }) => {
     test.setTimeout(120000);
-    const orderId = await seedOrder('NEG');
+    const { orderId, customerName } = await seedOrder('NEG');
     await loginAsAdmin(context);
 
     page.on('dialog', (dialog) => dialog.accept('no'));
 
     await page.goto('/admin/orders');
-    const card = cardFor(page, 'NEG');
+    const card = cardFor(page, customerName);
     await card.waitFor({ timeout: 30000 });
     await card.getByRole('button', { name: 'Override' }).click();
 
-    await expect(page.getByText(/Give a short reason/i)).toBeVisible({ timeout: 15000 });
+    await expect(
+      page.locator('[aria-live="polite"]').getByText(/Give a short reason/i),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(card.getByText(/Override failed:/i)).toHaveCount(0);
 
     const { data: unchanged } = await supabase
       .from('orders')
