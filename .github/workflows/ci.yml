@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run verify:static
       - run: npm run test
@@ -71,7 +71,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run test:e2e:install
       - run: npm run test:e2e:smoke
       - uses: actions/upload-artifact@v4
@@ -101,7 +101,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Run integration suite
         run: npx vitest run --config vitest.integration.config.ts --reporter=json --outputFile=integration-results.json
       - name: Fail when the suite silently skipped
