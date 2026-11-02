@@ -33,6 +33,10 @@ process.env.RAZORPAY_KEY_SECRET ||= 'test_secret';
 process.env.RAZORPAY_WEBHOOK_SECRET ||= 'whsec_test';
 process.env.NEXT_PUBLIC_ENABLE_COD ||= 'true';
 
+// Maps: distance/quote actions exit early without a key. Provide a test-only
+// default so clean checkouts (CI, fresh clones) don't depend on .env.
+process.env.GOOGLE_MAPS_API_KEY ||= 'test-google-maps-key';
+
 // Polyfill for TextEncoder/TextDecoder (required by some tools in Node environment)
 if (typeof global.TextEncoder === 'undefined') {
   const { TextEncoder: TE, TextDecoder: TD } = util as unknown as {
