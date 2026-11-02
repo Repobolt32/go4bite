@@ -50,6 +50,42 @@ async function main() {
   `);
   console.log('Purge function contains 48 hours:', purge.rows[0]?.pg_get_functiondef?.includes('48 hours'));
 
+  // 5. VC-4.5: privileged RPCs must deny anon EXECUTE.
+  const rpcPriv = await client.query(`
+    SELECT proname, has_function_privilege('anon', oid, 'EXECUTE') AS anon_exec
+      FROM pg_proc
+     WHERE proname IN ('settle_rider_week','force_close_stale_returns','deliver_order','ensure_return_otp','db_now')
+     ORDER BY proname;
+  `);
+  console.log('Anon EXECUTE on privileged RPCs:', rpcPriv.rows);
+
+  // 6. VC-4.5: rider_locations anon read must be the only table exception.
+  const anonGrants = await client.query(`
+    SELECT table_name, privilege_type FROM information_schema.role_table_grants
+     WHERE grantee = 'anon'
+     ORDER BY table_name, privilege_type;
+  `);
+  console.log('Anon table grants:', anonGrants.rows);
+
+  // 7. VC-OPEN-1: dish_ratings hardened (RLS on, service_role only, threshold bound).
+  const drRls = await client.query(`
+    SELECT relrowsecurity FROM pg_class WHERE relname = 'dish_ratings';
+  `);
+  console.log('dish_ratings RLS enabled:', drRls.rows[0]?.relrowsecurity);
+  const drGrants = await client.query(`
+    SELECT grantee, privilege_type FROM information_schema.role_table_grants
+     WHERE table_name = 'dish_ratings' ORDER BY grantee, privilege_type;
+  `);
+  console.log('dish_ratings grantees:', drGrants.rows);
+  const drConstraint = await client.query(`
+    SELECT conname FROM pg_constraint WHERE conname = 'chk_app_settings_rating_threshold';
+  `);
+  console.log('rating threshold constraint:', drConstraint.rows);
+  const drIndex = await client.query(`
+    SELECT indexname FROM pg_indexes WHERE indexname = 'idx_dish_ratings_order_deleted';
+  `);
+  console.log('deleted-dish unique index:', drIndex.rows);
+
   await client.end();
 }
 

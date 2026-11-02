@@ -1,6 +1,6 @@
 # Phase 3 — Return Money Rules, Evidence, SLA Implementation Plan (R-4, R-5, R-6, R-8)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal-session kickoff** — paste into `goal_set` when running this plan as a goal:
 
@@ -34,7 +34,7 @@
 **Files:**
 - Create: `supabase/migrations/20261026200000_return_penalty_evidence.sql`
 
-- [ ] **Step 1: Write the migration**
+- [x] **Step 1: Write the migration**
 
 ```sql
 -- R-4/R-5/R-8: penalized handbacks, force-close evidence, rider penalty counter.
@@ -54,7 +54,7 @@ CREATE INDEX IF NOT EXISTS idx_order_returns_rider_penalty
   WHERE penalty_amount > 0 OR status = 'force_closed';
 ```
 
-- [ ] **Step 2:** Regenerate DB types; verify `order_returns` Update/Row gain the new columns and `riders` gains `penalty_count`.
+- [x] **Step 2:** Regenerate DB types; verify `order_returns` Update/Row gain the new columns and `riders` gains `penalty_count`.
 
 ### Task 2: Resolution actions with penalty + evidence (TDD)
 
@@ -62,7 +62,7 @@ CREATE INDEX IF NOT EXISTS idx_order_returns_rider_penalty
 - Modify: `src/app/actions/ownerActions.ts` (`confirmFoodReturn` 1869-1895, `forceCloseReturn` 1901-1933)
 - Test: `src/tests/unit/actions/ownerReturnActions.test.ts` (new)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // ownerReturnActions.test.ts — covers:
@@ -86,9 +86,9 @@ CREATE INDEX IF NOT EXISTS idx_order_returns_rider_penalty
 
 Stub `order_returns` (select single → pending row), `orders` (select → `cancellation_refund_amount`), `riders` (update). Assert exact update payloads.
 
-- [ ] **Step 2: Run** → FAIL.
+- [x] **Step 2: Run** → FAIL.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```ts
 export async function confirmFoodReturn(
@@ -256,7 +256,7 @@ async function enforcePenaltySuspension(riderId: string): Promise<void> {
 }
 ```
 
-- [ ] **Step 4: Run** → PASS.
+- [x] **Step 4: Run** → PASS.
 
 ### Task 3: Owner UI — penalty vs normal confirm + evidence (R-4/R-5)
 
@@ -264,7 +264,7 @@ async function enforcePenaltySuspension(riderId: string): Promise<void> {
 - Modify: `src/components/owner/ReturnControl.tsx`
 - Test: `src/tests/unit/components/owner/ReturnControl.test.tsx`
 
-- [ ] **Step 1: Rewrite ReturnControl**
+- [x] **Step 1: Rewrite ReturnControl**
 
 Props: `orderId`, `canForceClose`, `returnLegEarning?: number`, `maxPenalty?: number`, `handedBackAt?: string | null`, `onDone`. Layout:
 - Two primary buttons: **Confirm returned** and **Confirm with penalty**.
@@ -288,7 +288,7 @@ Props: `orderId`, `canForceClose`, `returnLegEarning?: number`, `maxPenalty?: nu
     }));
 ```
 
-- [ ] **Step 2: Tests** — penalty without reason shows the error; penalty clamps the amount; force-close sends reason + evidence. Run → PASS.
+- [x] **Step 2: Tests** — penalty without reason shows the error; penalty clamps the amount; force-close sends reason + evidence. Run → PASS.
 
 ### Task 4: Settlement money rules (R-8, TDD)
 
@@ -296,7 +296,7 @@ Props: `orderId`, `canForceClose`, `returnLegEarning?: number`, `maxPenalty?: nu
 - Modify: `src/app/actions/settlementActions.ts:55-70,148-168`
 - Test: `src/tests/unit/settlementCancelled.test.ts` (extend), `src/tests/unit/actions/settlementActions.test.ts` (add `order_returns` mock)
 
-- [ ] **Step 1: Extend the failing tests**
+- [x] **Step 1: Extend the failing tests**
 
 ```ts
 // settlementCancelled.test.ts additions:
@@ -335,7 +335,7 @@ export async function computeSettlementEarnings(
 }
 ```
 
-- [ ] **Step 2: Update the query in `executeSettlement` (lines 159-165)**
+- [x] **Step 2: Update the query in `executeSettlement` (lines 159-165)**
 
 ```ts
   const { data: returnRows } = await supabaseAdmin
@@ -349,7 +349,7 @@ export async function computeSettlementEarnings(
 
 (`computeSettlementEarnings` now ignores the leg for `force_closed`; penalties subtract in both states. No RPC change — `settle_rider_week` receives the final numbers and its delta math already handles negatives.)
 
-- [ ] **Step 3: Run the settlement tests** → PASS (add the missing `order_returns` mock table to `settlementActions.test.ts` setup).
+- [x] **Step 3: Run the settlement tests** → PASS (add the missing `order_returns` mock table to `settlementActions.test.ts` setup).
 
 ### Task 5: SLA cron (R-6)
 
@@ -358,7 +358,7 @@ export async function computeSettlementEarnings(
 - Modify: `vercel.json`
 - Test: `src/tests/unit/actions/returnsSla.test.ts`
 
-- [ ] **Step 1: Route** (mirror `recover-refunds/route.ts` exactly — CRON_SECRET bearer check, heartbeat write, error handling):
+- [x] **Step 1: Route** (mirror `recover-refunds/route.ts` exactly — CRON_SECRET bearer check, heartbeat write, error handling):
 
 ```ts
 import { NextResponse } from 'next/server';
@@ -383,16 +383,16 @@ export async function GET(request: Request) {
 }
 ```
 
-- [ ] **Step 2: `vercel.json`** — add to `crons`: `{ "path": "/api/cron/returns-sla", "schedule": "*/10 * * * *" }`.
+- [x] **Step 2: `vercel.json`** — add to `crons`: `{ "path": "/api/cron/returns-sla", "schedule": "*/10 * * * *" }`.
 
-- [ ] **Step 3: Test** — unauthorized (401 without secret), authorized (rpc called with the env-derived timeout), rpc error → 500. Run → PASS.
+- [x] **Step 3: Test** — unauthorized (401 without secret), authorized (rpc called with the env-derived timeout), rpc error → 500. Run → PASS.
 
 ### Task 6: Verification
 
-- [ ] `npm run lint` → 0 errors.
-- [ ] `npx vitest run src/tests/unit/actions/ownerReturnActions.test.ts src/tests/unit/components/owner/ReturnControl.test.tsx src/tests/unit/settlementCancelled.test.ts src/tests/unit/actions/settlementActions.test.ts src/tests/unit/actions/returnsSla.test.ts` → PASS.
-- [ ] `npm run build` → success.
-- [ ] Commit: `feat(returns): penalty economics, force-close evidence, SLA cron, suspension (R-4..R-6, R-8)`.
+- [x] `npm run lint` → 0 errors.
+- [x] `npx vitest run src/tests/unit/actions/ownerReturnActions.test.ts src/tests/unit/components/owner/ReturnControl.test.tsx src/tests/unit/settlementCancelled.test.ts src/tests/unit/actions/settlementActions.test.ts src/tests/unit/actions/returnsSla.test.ts` → PASS.
+- [x] `npm run build` → success.
+- [x] Commit: `feat(returns): penalty economics, force-close evidence, SLA cron, suspension (R-4..R-6, R-8)`.
 
 ---
 

@@ -390,6 +390,68 @@ describe('settleWeeklyPayout', () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain('active orders in flight');
   });
+
+  it('penalties and return legs flow into p_total_earnings/p_total_amount (negative allowed)', async () => {
+    const mockOrders = [
+      { rider_id: VALID_RIDER_ID, rider_earning: 10, distance_km: 1, delivered_at: '2026-06-15T10:00:00.000Z' },
+    ];
+    const mockReturnRows = [
+      { id: 'ret1', status: 'returned', return_leg_earning: 20, penalty_amount: 50 },
+      { id: 'ret2', status: 'force_closed', return_leg_earning: 30, penalty_amount: 20 },
+    ];
+
+    const ordersChain: Record<string, unknown> = {
+      select: () => ordersChain,
+      is: () => ordersChain,
+      eq: () => ordersChain,
+      not: () => ordersChain,
+      gte: () => ordersChain,
+      lte: () => ordersChain,
+      order: () => Promise.resolve({ data: mockOrders, error: null }),
+      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
+    };
+
+    const orderReturnsChain = {
+      select: () => orderReturnsChain,
+      eq: () => orderReturnsChain,
+      in: () => orderReturnsChain,
+      gte: () => orderReturnsChain,
+      lte: () => Promise.resolve({ data: mockReturnRows, error: null }),
+    };
+
+    const settlementChain = {
+      select: () => settlementChain,
+      eq: () => settlementChain,
+      neq: () => settlementChain,
+      lt: () => settlementChain,
+      gt: () => settlementChain,
+      limit: () => Promise.resolve({ data: [], error: null }),
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      single: () => Promise.resolve({ data: { id: 'settlement-1' }, error: null }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'orders') return ordersChain;
+      if (table === 'order_returns') return orderReturnsChain;
+      if (table === 'rider_settlements') return settlementChain;
+      return emptyChain;
+    });
+
+    supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+    const result = await settleWeeklyPayout({
+      riderId: VALID_RIDER_ID,
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+    });
+
+    expect(result.success).toBe(true);
+    // delivered 10 + returned 20 =30, minus penalties 50+20=70 => -40
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', expect.objectContaining({
+      p_total_earnings: -40,
+      p_total_amount: -40,
+    }));
+  });
 });
 
 describe('settleWeeklyPayout window validation (F5)', () => {

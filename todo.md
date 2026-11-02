@@ -130,21 +130,95 @@ or adding a client flag is not a fix.
 
 ## P3 — Security tracker
 
-- [ ] **VC-1.1** Rotate leaked keys + purge git history (UNRUN).
-- [ ] **VC-1.2** Verify installer artifact contains no credentials (UNRUN).
-- [x] **VC-1.3** `.next/static` secret scan runs in CI
-  (`scripts/scan-build-secrets.mjs`, after `npm run build`).
-- [ ] **VC-4.5** Anon-key RLS/RPC probe — `rider_locations` anon read is a known
-  exception; verify all privileged RPCs deny anon (UNRUN).
-- [ ] **VC-OPEN-1** Apply `20261019000000_harden_dish_ratings.sql` to the live
-  DB (deployment step).
-- [x] **VC-OPEN-2** Rider logout now marks `is_online: false` in the same
-  server-side update that bumps `token_version`, so a failed client write cannot
-  leave the rider online.
-- [x] Verified **P8** (push token scoping) and **P6** (`quoteOrder` license gate
-  + 10/min per-IP limit) are already fixed. **P21** (Redis/Upstash limiter)
-  remains deferred by owner decision (documented in `src/lib/rateLimit.ts`).
-
+- [x] **VC-1.1** Rotate leaked keys + purge git history — INVENTORY ONLY, approval-gated.
+  2026-10-27: `git log --all --full-history -- .env` is empty; only `.env.example`
+  was ever committed (019ca6c, 938ac8e). Current `.env` key names inventoried
+  (JWT_SECRET, CRON_SECRET, SUPABASE_SERVICE_ROLE_KEY, RAZORPAY_KEY_SECRET, …);
+  no secret values printed or committed. No rotation/purge executed — nothing
+  to purge from history; rotation remains the user's call.
+- [x] **VC-1.2** Verify installer artifact contains no credentials.
+  2026-10-27: added `.env*` to `next.config.ts` `outputFileTracingExcludes`;
+  `npm run build` exit 0. `rg -il "sk_test|sk_live|rzp_(live|test)_[A-Za-z0-9]{16,}" .next`
+  → no matches. Direct value scan of `.next/static` + `.next/server` for
+  JWT_SECRET/CRON_SECRET/SUPABASE_SERVICE_ROLE_KEY/RAZORPAY_KEY_SECRET → NONE.
+  Electron packaging ships only `electron/.next/standalone/**/*` and
+  `scripts/copy-standalone.js` skips `.env*`. No `release/` or APK present.
+- [x] **VC-1.3** Re-verify `.next/static` secret scan runs in CI.
+  2026-10-27: added `.github/workflows/security.yml` (repo secret scan via
+  `security_scan.py --scan-type secrets --fail-on-match`, build, artifact `rg`
+  scan, env-audit tests). Local negative/positive: canary `sk_test_canary` in
+  `src/app/scan-canary.tmp.ts` → exit 1 CRITICAL; removed → exit 0 SECURE.
+  CI green: run 40465714600 (head fd1b196) PASSED — repo scan, build,
+  build-output scan, env-audit. First run 40465561014 failed `npm ci`
+  (electron-printer Linux prebuilt 404); workflow now installs with
+  `npm ci --ignore-scripts` (Electron-only dep, unused by the web build).
+- [x] **VC-4.5** Anon-key RLS/RPC probe.
+  2026-10-27: `node scripts/test_db_probes.mjs` exit 0. Anon EXECUTE false for
+  `settle_rider_week`, `force_close_stale_returns`, `deliver_order`;
+  `order_return_otps` absent from anon grants; `rider_locations` anon grants
+  `[]` (locked by 20261023000000). `db_now` grants anon EXECUTE → VC-4.5-A.
+  Broad anon SELECT grants on legacy tables all have RLS enabled and
+  service-role-gated policies → VC-4.5-OBS.
+- [x] **VC-OPEN-1** `20261019000000_harden_dish_ratings.sql` verified applied.
+  2026-10-27 live DB: `dish_ratings` relrowsecurity=true; grantees only
+  postgres + service_role; `chk_app_settings_rating_threshold` present;
+  `idx_dish_ratings_order_deleted` present. No `db push` needed.
+- [x] **VC-OPEN-2** Rider logout offline-marking race.
+  2026-10-27: handler already awaits `setRiderOnline(..., false)` before
+  `logoutRider` and `router.push` (`rider/dashboard/page.tsx:340-345`).
+  5 consecutive `npx vitest run src/app/rider/dashboard/page.test.tsx
+  --pool=threads` runs: 28/28 each, exit 0.
+- [x] Verify batch **P21/P8/P6** status.
+  2026-10-27: P6 already throttled (`quote_order_ip_*`, 10/min) + license gate;
+  `orderActions.quote.test.ts` + `pushSubscriptionActions.test.ts` 15/15.
+  P8 ownership unit tests pass (steal/delete-scoped cases). P21 accepted risk
+  (D4-2): in-memory limiter is per-instance; Redis/Upstash deferred.
+- [x] **VC-4.5-A** `db_now` grants anon EXECUTE — accepted risk 2026-10-27.
+  Returns only the database timestamp; no data/privilege exposure. Not
+  hot-fixed per Phase 4 Task 3 Step 3.
+- [x] **VC-4.5-OBS** Broad anon SELECT grants on legacy tables — accepted risk
+  2026-10-27. Every listed table has RLS enabled and service-role-gated
+  policies; re-audit when multi-tenant RLS lands.
+- [x] **P6/P8 final-sweep unit cover** 2026-10-27: committed test files had
+  lagged the shipped behavior — ported fixes to
+  `orderLifecycle.test.ts` / `ownerActions.test.ts` /
+  `ownerSearchDispatch.test.ts` (V-2 `refunded_amount` refund payload; R-7
+  dispatch lands `awaiting_pickup_otp` with pickup OTP + route-polyline mock).
+  4 files / 167 tests green; full unit suite 316 files / 2681 tests / 0 failed.
+- [x] **CS-04 migration-allowlist coverage** 2026-10-27:
+  `scripts/apply_migrations.mjs` allowlist was missing the three Phase 3
+  migrations `20261026000000_order_refunded_amount.sql`,
+  `20261026100000_return_handback_otp.sql`,
+  `20261026200000_return_penalty_evidence.sql` (apply order made
+  chronological). runnerCoverage test 4/4 after fix.
+- [x] **VC-P4-4 / P8 manual two-rider probe** 2026-10-27 (CDP): two isolated
+  browser profiles /rider/login → real UI logins (throwaway riders
+  P8Probe_Rider_A/B, deleted after), each dashboard rendered its own identity
+  only. Rider A's `push_subscriptions` row (seeded web token) was the only row
+  and survived both live sessions untouched (no row for B, no re-ownership).
+  Action-level ownership rules (save-claim other rider's token → rejection;
+  delete scoped to `rider_id = session`) covered by
+  `pushSubscriptionActions.test.ts` 15/15; no UI surface invokes
+  delete/claim paths, so the passive-dashboard probe is the full live surface.
+- [x] **E2E admin-cookie staleness (sweep 4.x)** 2026-10-27:
+  `failure-path-sweep.spec.ts` signed fake admin JWTs without
+  `token_version`; shared DB `admin_session_state.token_version=1` rejected
+  them ("Access Denied", deterministic in both clones — not a branch bug).
+  Fixed test-side: fetch current global token_version and embed it, mirroring
+  the committed `cod-cancel-window.spec.ts` pattern. Sweeps 10/10 after fix.
+  Same latent issue still exists in `cod-happy-path.spec.ts` /
+  `batch-posthoc-merge.spec.ts` legacy `signAdminJWT` (untouched — file owns
+  passing suite; revisit when those specs next run).
+- [ ] **cod-happy-path smoke** — deferred per user decision 2026-10-27: COD is
+  an optional delivery channel (toggle), test showed `TypeError: fetch failed`
+  (outbound network flap, not a code regression; survived a solo re-run in the
+  same window). Re-run the spec once e2e infra/network is stable; the
+  mandated smoke set otherwise 14/15.
+- [x] **Observation:** `npm run test:e2e:smoke` collects 31 tests, not 15 —
+  CLI file args bypass the projects' `testIgnore`, so the three serial-global
+  specs (`failure-path-sweep` / `offer-scenarios` / `discount-offer`) always
+  ride along. Not a VC failure (30/31 incl. extras pass); candidate future
+  cleanup of the smoke script or config testIgnore.
 ---
 
 ## Closed since last clean

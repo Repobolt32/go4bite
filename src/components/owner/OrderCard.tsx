@@ -480,7 +480,12 @@ function OrderCardInner({
         {hasPendingReturn && (
           <>
             {showReturnOtp && <ReturnOtpPanel orderId={order.id} />}
-            <ReturnControl orderId={order.id} canForceClose onDone={onReturnResolved} />
+            <ReturnControl
+              orderId={order.id}
+              canForceClose
+              maxPenalty={Number(order.cancellation_refund_amount ?? 0)}
+              onDone={onReturnResolved}
+            />
           </>
         )}
       </div>

@@ -33,7 +33,7 @@ export async function getOrderReturnOtp(orderId: string): Promise<ActionResult<{
       .single();
     if (error && error.code !== 'PGRST116') return { success: false, error: error.message };
     const row = data as OtpRow | null;
-    const legacy = row && /^\d{6}$/.test(row.otp_code) ? row.otp_code : null;
+    const legacy = row && /^\d{4,10}$/.test(row.otp_code) ? row.otp_code : null;
     return {
       success: true,
       data: {

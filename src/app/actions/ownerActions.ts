@@ -22,6 +22,7 @@ import { getRestoCoordinates, isValidUUID } from '@/lib/validation';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
 import { logger } from '@/lib/logger';
 import { RETURN_FORCE_CLOSE_MINUTES } from '@/lib/cancellation';
+import { envInt } from '@/lib/envNumber';
 import { executeRefund, loadRazorpayClient } from '@/lib/refundExecution';
 import { resolveRefundAmountPaise } from '@/lib/refundAmount';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
@@ -2015,22 +2016,57 @@ export async function getPendingReturnOrderIds(): Promise<{ success: boolean; da
  * Part C: owner confirms the rider handed the cancelled food back. Closes the
  * pending return so the rider can take new work again.
  */
-export async function confirmFoodReturn(orderId: string) {
+export async function confirmFoodReturn(
+  orderId: string,
+  opts: { withPenalty?: boolean; penaltyReason?: string; penaltyAmount?: number } = {},
+) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
   if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
+  if (opts.withPenalty && (opts.penaltyReason ?? '').trim().length < 3) {
+    return { success: false, error: 'Penalty reason is required' };
+  }
   try {
     const { data, error } = await supabaseAdmin
       .from('order_returns')
-      .select('id, status')
+      .select('id, status, return_leg_earning, rider_id')
       .eq('order_id', orderId)
       .single();
     if (error || !data) return { success: false, error: 'No return found for this order' };
-    if (data.status !== 'pending') return { success: true };
+    if ((data as { status: string }).status !== 'pending') return { success: true };
+
+    const nowIso = new Date().toISOString();
+    const patch: Record<string, unknown> = {
+      status: 'returned',
+      confirmed_by: 'owner',
+      confirmed_at: nowIso,
+    };
+
+    if (opts.withPenalty) {
+      const { data: orderRow } = await supabaseAdmin
+        .from('orders')
+        .select('cancellation_refund_amount')
+        .eq('id', orderId)
+        .single();
+      const capRaw = (orderRow as { cancellation_refund_amount?: unknown } | null)?.cancellation_refund_amount;
+      const capNum = Number(capRaw);
+      const cap = Number.isFinite(capNum) ? Math.max(0, capNum) : 0;
+      const requested = opts.penaltyAmount ?? cap;
+      const penalty = Math.max(0, Math.min(Number.isFinite(requested) ? requested : cap, cap));
+      patch.penalty_amount = penalty;
+      patch.penalty_reason = (opts.penaltyReason ?? '').trim();
+      const riderId = (data as { rider_id: string | null }).rider_id;
+      if (riderId) {
+        const current = await getRiderPenaltyCount(riderId);
+        const next = current + 1;
+        await supabaseAdmin.from('riders').update({ penalty_count: next }).eq('id', riderId);
+        await enforcePenaltySuspension(riderId);
+      }
+    }
 
     const { error: updateError } = await supabaseAdmin
       .from('order_returns')
-      .update({ status: 'returned', confirmed_by: 'owner', confirmed_at: new Date().toISOString() })
+      .update(patch)
       .eq('order_id', orderId)
       .eq('status', 'pending');
     if (updateError) return { success: false, error: updateError.message };
@@ -2047,36 +2083,98 @@ export async function confirmFoodReturn(orderId: string) {
  * Part C: owner force-closes a return the rider never completed, but only once
  * RETURN_FORCE_CLOSE_MINUTES have elapsed since the return was created.
  */
-export async function forceCloseReturn(orderId: string) {
+export async function forceCloseReturn(
+  orderId: string,
+  opts: { reason?: string; evidenceUrl?: string; deductFoodCost?: boolean } = {},
+) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
   if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
+  if ((opts.reason ?? '').trim().length < 3) {
+    return { success: false, error: 'Reason is required to force-close' };
+  }
   try {
     const { data, error } = await supabaseAdmin
       .from('order_returns')
-      .select('id, status, created_at')
+      .select('id, status, created_at, return_leg_earning, rider_id')
       .eq('order_id', orderId)
       .single();
     if (error || !data) return { success: false, error: 'No return found for this order' };
-    if (data.status !== 'pending') return { success: true };
+    if ((data as { status: string }).status !== 'pending') return { success: true };
 
-    const ageMin = (Date.now() - new Date(data.created_at).getTime()) / 60_000;
+    const ageMin = (Date.now() - new Date((data as { created_at: string }).created_at).getTime()) / 60_000;
     if (!Number.isFinite(ageMin) || ageMin < RETURN_FORCE_CLOSE_MINUTES) {
       return { success: false, error: `You can force-close after ${RETURN_FORCE_CLOSE_MINUTES} minutes` };
     }
 
+    let penalty = 0;
+    if (opts.deductFoodCost) {
+      const { data: orderRow } = await supabaseAdmin
+        .from('orders')
+        .select('cancellation_refund_amount')
+        .eq('id', orderId)
+        .single();
+      const raw = (orderRow as { cancellation_refund_amount?: unknown } | null)?.cancellation_refund_amount;
+      const n = Number(raw);
+      penalty = Number.isFinite(n) ? Math.max(0, n) : 0;
+    }
+
+    const reason = (opts.reason ?? '').trim();
     const nowIso = new Date().toISOString();
     const { error: updateError } = await supabaseAdmin
       .from('order_returns')
-      .update({ status: 'force_closed', confirmed_by: 'owner_force', confirmed_at: nowIso, force_closed_at: nowIso })
+      .update({
+        status: 'force_closed',
+        confirmed_by: 'owner_force',
+        confirmed_at: nowIso,
+        force_closed_at: nowIso,
+        force_close_reason: reason,
+        evidence_url: opts.evidenceUrl?.trim() || null,
+        penalty_amount: penalty,
+        penalty_reason: penalty > 0 ? `Force-closed without handback: ${reason}` : null,
+      })
       .eq('order_id', orderId)
       .eq('status', 'pending');
     if (updateError) return { success: false, error: updateError.message };
+
+    const riderId = (data as { rider_id: string | null }).rider_id;
+    if (riderId) {
+      const current = await getRiderPenaltyCount(riderId);
+      const next = current + 1;
+      await supabaseAdmin.from('riders').update({ penalty_count: next }).eq('id', riderId);
+      await enforcePenaltySuspension(riderId);
+    }
 
     revalidatePath('/admin/orders');
     return { success: true };
   } catch (err) {
     logger.error('[forceCloseReturn] failed:', err);
     return { success: false, error: 'Failed to force-close return' };
+  }
+}
+
+const RETURN_PENALTY_SUSPEND_THRESHOLD = envInt('RETURN_PENALTY_SUSPEND_THRESHOLD', 3);
+
+async function getRiderPenaltyCount(riderId: string): Promise<number> {
+  try {
+    const { data } = await supabaseAdmin.from('riders').select('penalty_count').eq('id', riderId).single();
+    return Number((data as { penalty_count?: unknown } | null)?.penalty_count ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+async function enforcePenaltySuspension(riderId: string): Promise<void> {
+  try {
+    const count = await getRiderPenaltyCount(riderId);
+    if (count >= RETURN_PENALTY_SUSPEND_THRESHOLD) {
+      const { error } = await supabaseAdmin
+        .from('riders')
+        .update({ is_active: false, is_online: false })
+        .eq('id', riderId);
+      if (error) logger.error('[enforcePenaltySuspension] failed:', error);
+    }
+  } catch (err) {
+    logger.warn('[enforcePenaltySuspension] failed:', err);
   }
 }

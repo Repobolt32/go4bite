@@ -91,6 +91,7 @@ async function main() {
   'supabase/migrations/20261023000003_cron_heartbeats.sql',
   'supabase/migrations/20261026000000_order_refunded_amount.sql',
   'supabase/migrations/20261026100000_return_handback_otp.sql',
+  'supabase/migrations/20261026200000_return_penalty_evidence.sql',
   'supabase/migrations/20261027000000_orders_tax_amount.sql',
   'supabase/migrations/20261028000000_delivery_proof_backfill.sql',
   'supabase/migrations/20261030000000_rider_payout_slabs.sql',
