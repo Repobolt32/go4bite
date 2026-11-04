@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import {
   getRiderDashboardData,
   startRiding,
-  markArrivedAtRestaurant,
   markOrderAsDeliveredRider,
   updateLocation,
   setRiderOnline,
@@ -360,26 +359,6 @@ export default function RiderDashboardPage() {
     }
   };
 
-  const handleArrived = async (orderId: string) => {
-    if (!rider) return;
-    setActionLoading(true);
-    try {
-      const result = await markArrivedAtRestaurant(rider.token, orderId, rider.id);
-      if (result.success) {
-        try { await refreshData(); } catch (e) {
-          logger.error('[RiderDashboard] refreshData after markArrived failed:', e);
-        }
-      } else {
-        push(result.error || 'Failed to mark arrival', 'error');
-      }
-    } catch (err) {
-      logger.error('[RiderDashboard] handleArrived error:', err);
-      push('A network error occurred. Please try again.', 'error');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   const handleDelivered = async (orderId: string): Promise<{ success: boolean; error?: string }> => {
     if (!rider) return { success: false, error: 'No active session' };
     setActionLoading(true);
@@ -499,7 +478,6 @@ export default function RiderDashboardPage() {
           actionLoading={actionLoading}
           onToggleOnline={toggleOnline}
           onStartRiding={handleStartRiding}
-          onArrived={handleArrived}
           onDelivered={handleDelivered}
           onAcceptBroadcast={handleAcceptBroadcast}
           pendingReturns={pendingReturns}

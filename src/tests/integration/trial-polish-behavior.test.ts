@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { createOrder, quoteOrder } from '@/app/actions/orderActions';
-import { updateOperatingHours, ownerConfirmDelivery } from '@/app/actions/ownerActions';
-import { getRiderPickupOtp, verifyPickupOtpByOwner } from '@/app/actions/riderActions';
-import { issuePickupOtpForOrder } from '@/lib/otpIssuer';
+import { updateOperatingHours, ownerConfirmDelivery, dispatchOrder } from '@/app/actions/ownerActions';
+import { getRiderPickupOtp } from '@/app/actions/riderActions';
+import { mintPickupCode } from '@/lib/pickupCode';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 import bcrypt from 'bcryptjs';
@@ -351,52 +351,51 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
     }, 60000);
   });
 
-  describe('VC-4 flip: rider reads, owner verifies, DB stays hash-only', () => {
-    it('issues → rider reads → owner verifies → status/proof set WITHOUT rider_started_at → single use + lockout guarded', async () => {
+  describe('Stable visual pickup code: mint -> rider reads -> owner dispatches', () => {
+    it('mints on accept/ready -> rider reads -> owner dispatch sets out_for_delivery + proof and closes code', async () => {
       const riderId = await seedTestRider();
-      const orderId = await seedCodOrder({ rider_id: riderId, awaitingPickup: true });
+      const orderId = await seedCodOrder({ rider_id: riderId });
       authMocks.verifyRiderToken.mockResolvedValue({ success: true, session: { id: riderId } });
 
-      const issued = await issuePickupOtpForOrder(orderId);
-      expect(issued.success).toBe(true);
+      const mint = await mintPickupCode(orderId, null);
+      expect(mint.success).toBe(true);
 
       const read = await getRiderPickupOtp(RIDER_TOKEN, orderId, riderId);
       expect(read.success).toBe(true);
       const code = read.data?.otp as string;
-      expect(code).toMatch(/^[0-9]{4,10}$/);
+      expect(code).toMatch(/^[0-9]{6}$/);
 
-      const { data: otpRow } = await supabase
-        .from('order_pickup_otps')
-        .select('otp_code')
+      const { data: codeRow } = await supabase
+        .from('order_pickup_codes')
+        .select('code_hash, closed_at')
         .eq('order_id', orderId)
         .single();
-      expect(otpRow?.otp_code).toMatch(/^[0-9a-f]{64}$/);
+      expect(codeRow?.code_hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(codeRow?.closed_at).toBeNull();
 
-      const verify = await verifyPickupOtpByOwner(orderId, code);
-      expect(verify.success).toBe(true);
+      const dispatch = await dispatchOrder(orderId);
+      expect(dispatch.success).toBe(true);
+
       const { data: order } = await supabase
         .from('orders')
-        .select('order_status, rider_started_at, pickup_otp_verified_at')
+        .select('order_status, rider_started_at, pickup_otp_verified_at, manual_dispatch')
         .eq('id', orderId)
         .single();
       expect(order?.order_status).toBe('out_for_delivery');
       expect(order?.pickup_otp_verified_at).toBeTruthy();
-      expect(order?.rider_started_at).toBeNull();
+      expect(order?.manual_dispatch).toBe(true);
 
-      const { data: consumedOtp } = await supabase
-        .from('order_pickup_otps')
-        .select('otp_code')
+      const { data: closedCodeRow } = await supabase
+        .from('order_pickup_codes')
+        .select('closed_at, closed_reason')
         .eq('order_id', orderId)
-        .maybeSingle();
-      expect(consumedOtp).toBeNull();
+        .single();
+      expect(closedCodeRow?.closed_at).toBeTruthy();
+      expect(closedCodeRow?.closed_reason).toBe('dispatched');
 
-      const orderId2 = await seedCodOrder({ rider_id: riderId, awaitingPickup: true });
-      await issuePickupOtpForOrder(orderId2);
-      for (let i = 0; i < 10; i++) await verifyPickupOtpByOwner(orderId2, '000000');
-      const blocked = (await verifyPickupOtpByOwner(orderId2, '111111')) as {
-        remainingAttempts?: number;
-      };
-      expect(blocked.remainingAttempts).toBe(0);
+      // Once closed, rider cannot read code
+      const readAfter = await getRiderPickupOtp(RIDER_TOKEN, orderId, riderId);
+      expect(readAfter.data?.otp).toBeNull();
     }, 60000);
   });
 });

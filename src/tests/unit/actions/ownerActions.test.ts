@@ -87,6 +87,7 @@ import { clearBatchMatrixCaches } from '@/lib/batchMatrix';
 describe('ownerActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.mockRpc.mockReset();
     clearTripRouteCaches();
     clearBatchMatrixCaches();
     tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValue(null);
@@ -566,6 +567,7 @@ describe('ownerActions', () => {
       razorpayMocks.payments.refund.mockResolvedValueOnce({
         id: 'rfnd_rr1',
         amount: 50000,
+        status: 'processed',
       });
 
       const result = await recoverStuckRefunds();
@@ -621,6 +623,7 @@ describe('ownerActions', () => {
       razorpayMocks.payments.refund.mockResolvedValueOnce({
         id: 'rfnd_partial',
         amount: 19048,
+        status: 'processed',
       });
 
       const result = await recoverStuckRefunds();
@@ -1590,12 +1593,11 @@ describe('ownerActions', () => {
       return { select: vi.fn().mockReturnValue(selectChain) };
     }
 
-    function makeRiderlessUpdateChain(data: unknown, err: unknown = null) {
-      const chain: Record<string, unknown> = {};
-      chain.eq = vi.fn().mockReturnValue(chain);
-      chain.is = vi.fn().mockReturnValue(chain);
-      chain.select = vi.fn().mockResolvedValue({ data, error: err });
-      return { update: vi.fn().mockReturnValue(chain) };
+    function makeMaybeSingleChain(data: unknown, err: unknown = null) {
+      const maybeSingle = vi.fn().mockResolvedValue({ data, error: err });
+      const eqChain = { maybeSingle };
+      const selectChain = { eq: vi.fn().mockReturnValue(eqChain) };
+      return { select: vi.fn().mockReturnValue(selectChain) };
     }
 
     it('should reject unauthenticated', async () => {
@@ -1621,25 +1623,37 @@ describe('ownerActions', () => {
     });
 
     it('should dispatch riderless ready order with dispatchedVia owner', async () => {
-      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null };
+      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null, restaurant_id: null };
       mocks.mockFrom
         .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
-        .mockReturnValueOnce(makeRiderlessUpdateChain([{ id: ORDER_ID }], null) as unknown as ReturnType<typeof mocks.mockFrom>);
+        .mockReturnValueOnce(makeMaybeSingleChain({ order_id: ORDER_ID }, null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      mocks.mockRpc.mockResolvedValueOnce({
+        data: [{ order_id: ORDER_ID, dispatched: true }],
+        error: null,
+      });
       const result = await dispatchOrder(ORDER_ID);
       expect(result.success).toBe(true);
       expect(result.dispatchedVia).toBe('owner');
+      expect(mocks.mockRpc).toHaveBeenCalledWith('dispatch_pickup_order', {
+        p_order_ids: [ORDER_ID],
+        p_dispatched_by: 'owner',
+      });
       // Manual dispatch must ensure the road-route polyline (straight-line + frozen-ETA fix)
       expect(orderRouteMocks.ensureOrderRoutePolyline).toHaveBeenCalledWith(ORDER_ID);
     });
 
     it('should fail when guarded riderless update returns zero rows', async () => {
-      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null };
+      const order = { id: ORDER_ID, order_status: 'ready', rider_id: null, restaurant_id: null };
       mocks.mockFrom
         .mockReturnValueOnce(makeFetchChain(order, null) as unknown as ReturnType<typeof mocks.mockFrom>)
-        .mockReturnValueOnce(makeRiderlessUpdateChain([], null) as unknown as ReturnType<typeof mocks.mockFrom>);
+        .mockReturnValueOnce(makeMaybeSingleChain({ order_id: ORDER_ID }, null) as unknown as ReturnType<typeof mocks.mockFrom>);
+      mocks.mockRpc.mockResolvedValueOnce({
+        data: [{ order_id: ORDER_ID, dispatched: false }],
+        error: null,
+      });
       const result = await dispatchOrder(ORDER_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Order state changed — refresh and try again');
+      expect(result.error).toBe('Order is not ready to dispatch');
     });
   });
 

@@ -1433,6 +1433,90 @@ export type Database = {
           },
         ]
       }
+      webhook_events: {
+        Row: {
+          attempts: number
+          event_id: string
+          event_type: string
+          last_error: string | null
+          payload: Json | null
+          processed_at: string | null
+          received_at: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          event_id: string
+          event_type: string
+          last_error?: string | null
+          payload?: Json | null
+          processed_at?: string | null
+          received_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          event_id?: string
+          event_type?: string
+          last_error?: string | null
+          payload?: Json | null
+          processed_at?: string | null
+          received_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      order_pickup_codes: {
+        Row: {
+          closed_at: string | null
+          closed_by: string | null
+          closed_reason: string | null
+          code_enc: string
+          code_hash: string
+          created_at: string
+          order_id: string
+          restaurant_id: string | null
+        }
+        Insert: {
+          closed_at?: string | null
+          closed_by?: string | null
+          closed_reason?: string | null
+          code_enc: string
+          code_hash: string
+          created_at?: string
+          order_id: string
+          restaurant_id?: string | null
+        }
+        Update: {
+          closed_at?: string | null
+          closed_by?: string | null
+          closed_reason?: string | null
+          code_enc?: string
+          code_hash?: string
+          created_at?: string
+          order_id?: string
+          restaurant_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_pickup_codes_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: true
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_pickup_codes_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: false
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -1446,8 +1530,27 @@ export type Database = {
         Args: {
           p_event_id: string
           p_event_type: string
+          p_payload?: Json | null
+        }
+        Returns: string
+      }
+      finalize_webhook_event: {
+        Args: {
+          p_event_id: string
+          p_last_error?: string | null
+          p_status: string
         }
         Returns: boolean
+      }
+      dispatch_pickup_order: {
+        Args: {
+          p_dispatched_by?: string
+          p_order_ids: string[]
+        }
+        Returns: {
+          dispatched: boolean
+          order_id: string
+        }[]
       }
       auto_complete_stuck_orders: {
         Args: Record<PropertyKey, never>

@@ -9,7 +9,11 @@ const vercel = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8'));
 const crons = Array.isArray(vercel.crons) ? vercel.crons : [];
 const scheduled = new Set(crons.map((c) => c.path));
 
-for (const path of ['/api/cron/recover-refunds', '/api/cron/reconcile-payments']) {
+for (const path of [
+  '/api/cron/recover-refunds',
+  '/api/cron/reconcile-payments',
+  '/api/cron/reconcile-webhook-events',
+]) {
   if (!scheduled.has(path)) {
     failures.push(`vercel.json is missing a cron entry for ${path}`);
     continue;

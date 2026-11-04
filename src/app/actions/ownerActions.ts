@@ -26,11 +26,10 @@ import { executeRefund, loadRazorpayClient } from '@/lib/refundExecution';
 import { resolveRefundAmountPaise } from '@/lib/refundAmount';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
-import { Database } from '@/types/database.types';
-import { issuePickupOtpForOrder } from '@/lib/otpIssuer';
+import { mintPickupCode } from '@/lib/pickupCode';
+import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
-import { verifyPickupOtpByOwner as verifyPickupOtpByOwnerCore } from './riderActions.server';
 
 
 
@@ -86,7 +85,7 @@ export async function acceptOrder(orderId: string) {
   // Fetch order
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, order_status, lat, lng, total_amount, distance_km, duration_seconds')
+    .select('id, order_status, lat, lng, total_amount, distance_km, duration_seconds, restaurant_id')
     .eq('id', orderId)
     .single();
 
@@ -142,6 +141,18 @@ export async function acceptOrder(orderId: string) {
 
   if (updateError) return { success: false, error: updateError.message };
   if (!updated) return { success: false, error: 'Order state changed — refresh and try again' };
+
+  try {
+    const mintRes = await mintPickupCode(
+      order.id,
+      (order as { restaurant_id?: string | null }).restaurant_id ?? null,
+    );
+    if (!mintRes.success) {
+      logger.error('[acceptOrder] mint pickup code failed:', mintRes.error);
+    }
+  } catch (err) {
+    logger.error('[acceptOrder] mint pickup code threw:', err);
+  }
 
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
@@ -202,7 +213,7 @@ export async function dispatchOrder(orderId: string) {
 
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, order_status, rider_id, batch_id, lat, lng, duration_seconds')
+    .select('id, order_status, rider_id, batch_id, restaurant_id, lat, lng, duration_seconds')
     .eq('id', orderId)
     .single();
 
@@ -211,45 +222,9 @@ export async function dispatchOrder(orderId: string) {
     return { success: false, error: 'Can only dispatch ready orders' };
   }
 
-  // Riderless branch (Gap 1 rev. + R-7 explicit audited bypass): owner moves a
-  // ready, unassigned order to out_for_delivery themselves. Satisfies the
-  // deliver_order RPC invariant (pickup_otp_verified_at IS NOT NULL) via the
-  // audited manual_dispatch_note — never a silent bypass.
-  if (!order.rider_id) {
-    const now = new Date().toISOString();
-    const { data, error } = await supabaseAdmin
-      .from('orders')
-      .update({
-        order_status: 'out_for_delivery',
-        manual_dispatch: true,
-        pickup_otp_verified_at: now,
-        manual_dispatch_note: 'Owner dispatch: pickup verified in person by owner',
-        rider_started_at: now,
-      })
-      .eq('id', orderId)
-      .eq('order_status', 'ready')
-      .is('rider_id', null)
-      .select();
-
-    if (error) return { success: false, error: error.message };
-    if (!data || (Array.isArray(data) && data.length === 0)) {
-      return { success: false, error: 'Order state changed — refresh and try again' };
-    }
-
-    revalidatePath('/admin/orders');
-    revalidatePath('/admin/reports');
-    revalidatePath(`/track/order/${orderId}`);
-    // Manual dispatch must also fetch the road route: without it the customer
-    // map shows a straight line and live ETAs have no route to measure along.
-    await ensureOrderRoutePolyline(orderId);
-    return { success: true, dispatchedVia: 'owner' as const };
-  }
-
-  // Batch-aware branch (§9.1): both stops ride one trip, so they dispatch
-  // together. Pre-checks run BEFORE any write so a failed sibling never leaves
-  // a half-dispatched trip. E4: rider online/active is re-checked here.
-  let siblingId: string | null = null;
-  if (order.batch_id) {
+  let stopIds: string[] = [orderId];
+  let siblingOrder: { id: string; restaurant_id: string | null } | null = null;
+  if (order.batch_id && order.rider_id) {
     const { data: rider } = await supabaseAdmin
       .from('riders')
       .select('name, is_online, is_active')
@@ -257,8 +232,6 @@ export async function dispatchOrder(orderId: string) {
       .single();
 
     if (!rider || rider.is_online !== true || rider.is_active === false) {
-      // Structured refusal (not just a string): the owner UI renders an
-      // inline offline chip from `code` instead of a generic alert.
       return {
         success: false,
         error: 'Rider is offline or inactive — trip not dispatched',
@@ -269,7 +242,7 @@ export async function dispatchOrder(orderId: string) {
 
     const { data: sibling } = await supabaseAdmin
       .from('orders')
-      .select('id, order_status')
+      .select('id, order_status, restaurant_id')
       .eq('batch_id', order.batch_id)
       .neq('id', orderId)
       .single();
@@ -277,100 +250,52 @@ export async function dispatchOrder(orderId: string) {
     if (!sibling || sibling.order_status !== 'ready') {
       return { success: false, error: 'Batch sibling is not ready — trip not dispatched' };
     }
-    siblingId = sibling.id;
+    stopIds = [orderId, sibling.id];
+    siblingOrder = sibling;
   }
 
-  const updateData: Database['public']['Tables']['orders']['Update'] = {
-    manual_dispatch: true,
-    order_status: 'awaiting_pickup_otp',
-    awaiting_pickup_otp_at: new Date().toISOString(),
-    rider_started_at: new Date().toISOString(),
-  };
+  // Ensure code row exists for all stops (pre-deploy orders)
+  for (const id of stopIds) {
+    const { data: existingCode } = await supabaseAdmin
+      .from('order_pickup_codes')
+      .select('order_id')
+      .eq('order_id', id)
+      .maybeSingle();
 
-  // BUG-046: single atomic statement for main+sibling — no window for
-  // a concurrent deliver_order to leave a half-dispatched batch.
-  const idsToDispatch = siblingId ? [orderId, siblingId] : [orderId];
-  const expected = idsToDispatch.length;
-
-  const { data: updatedRows, error: dispatchError } = await supabaseAdmin
-    .from('orders')
-    .update(updateData)
-    .in('id', idsToDispatch)
-    .eq('order_status', 'ready')
-    .select();
-
-  if (dispatchError || !updatedRows || updatedRows.length !== expected) {
-    const updatedIds = (updatedRows ?? []).map((r: { id: string }) => r.id);
-    if (updatedIds.length > 0) {
-      logger.error(
-        `[BUG-015] Batch sibling dispatch failed (order ${orderId}, sibling ${siblingId}):`,
-        dispatchError,
-      );
-      const { error: revertError } = await supabaseAdmin
-        .from('orders')
-        .update({
-          order_status: 'ready',
-          manual_dispatch: false,
-          rider_started_at: null,
-          awaiting_pickup_otp_at: null,
-        })
-        .in('id', updatedIds)
-        .eq('order_status', 'awaiting_pickup_otp');
-
-      if (revertError) {
-        logger.error(
-          `[BUG-015] CRITICAL: rollback failed — order ${orderId} may be half-dispatched:`,
-          revertError,
-        );
-      }
-      return {
-        success: false,
-        error: 'Batch dispatch failed — rolled back; trip not dispatched',
-      };
-    }
-    // Zero rows updated — no revert, just surface the error.
-    if (dispatchError) {
-      logger.error(
-        `[BUG-015] Batch sibling dispatch failed (order ${orderId}, sibling ${siblingId}):`,
-        dispatchError,
-      );
-      return { success: false, error: dispatchError.message };
-    }
-    if (siblingId) {
-      return {
-        success: false,
-        error: 'Batch dispatch failed — rolled back; trip not dispatched',
-      };
-    }
-    return { success: false, error: 'Order state changed — refresh and try again' };
-  }
-
-  // R-7: rider-assigned manual dispatch must go through the OTP handshake.
-  // Issue a pickup OTP per dispatched stop; failure is logged and owner panel
-  // shows retry — the rider verifies via existing verifyPickupOtp.
-  for (const id of idsToDispatch) {
-    const otpRes = await issuePickupOtpForOrder(id);
-    if (!otpRes.success) {
-      logger.error('[dispatchOrder] OTP issue failed for', id, otpRes.error);
+    if (!existingCode) {
+      const restId = id === orderId
+        ? (order as { restaurant_id?: string | null }).restaurant_id ?? null
+        : siblingOrder?.restaurant_id ?? null;
+      await mintPickupCode(id, restId);
     }
   }
 
-  if (siblingId) {
-    revalidatePath(`/track/order/${siblingId}`);
+  const { data, error } = await supabaseAdmin.rpc('dispatch_pickup_order', {
+    p_order_ids: stopIds,
+    p_dispatched_by: 'owner',
+  });
+
+  if (error) {
+    logger.error('[dispatchOrder] dispatch_pickup_order RPC failed:', error);
+    return { success: false, error: 'Could not dispatch order' };
+  }
+
+  const missed = (data ?? []).filter((r) => !r.dispatched);
+  if (missed.length > 0) {
+    return { success: false, error: 'Order is not ready to dispatch' };
+  }
+
+  for (const id of stopIds) {
+    revalidatePath(`/track/order/${id}`);
+    await ensureOrderRoutePolyline(id);
   }
 
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
-  revalidatePath(`/track/order/${orderId}`);
-  // Same straight-line fix for the rider branch (batched or solo).
-  await Promise.all(idsToDispatch.map((id) => ensureOrderRoutePolyline(id)));
-  const mainRow = (updatedRows as Array<{ id: string } & typeof updateData>).find(
-    (r) => r.id === orderId,
-  ) ?? updatedRows[0];
+
   return {
     success: true,
-    dispatchedVia: 'rider' as const,
-    data: mainRow as unknown as (typeof updatedRows)[number],
+    dispatchedVia: (order.rider_id ? 'rider' : 'owner') as 'rider' | 'owner',
   };
 }
 
@@ -1596,24 +1521,33 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
           continue;
         }
 
-        await razorpay.payments.refund(order.razorpay_payment_id, {
+        const refundReceipt = await razorpay.payments.refund(order.razorpay_payment_id, {
           amount: refundAmount,
           speed: 'normal',
         });
 
-        const autoRes2 = await supabaseAdmin
-          .from('orders')
-          .update(
-            {
-              payment_status: 'refunded',
-              refund_status: 'refunded',
-              refunded_amount: Number(alreadyRefundedPaise + refundAmount) / 100,
-            } as unknown as Record<string, unknown>,
-            { count: 'exact' },
-          )
-          .eq('id', order.id);
-        if (isVerifiedWrite(autoRes2)) autoRefunded++;
-        else failed++;
+        // BUG-A: only a 'processed' receipt may close the order. A pending
+        // receipt keeps refund_processing so the next sweep (or the refund
+        // webhook) closes it after re-reading amount_refunded.
+        if (refundReceipt.status === 'processed') {
+          const autoRes2 = await supabaseAdmin
+            .from('orders')
+            .update(
+              {
+                payment_status: 'refunded',
+                refund_status: 'refunded',
+                refunded_amount: Number(alreadyRefundedPaise + refundAmount) / 100,
+              } as unknown as Record<string, unknown>,
+              { count: 'exact' },
+            )
+            .eq('id', order.id);
+          if (isVerifiedWrite(autoRes2)) autoRefunded++;
+          else failed++;
+        } else {
+          logger.log(
+            `[recoverStuckRefunds] Refund for order ${order.id} submitted (provider status '${refundReceipt.status}') — left in refund_processing; next sweep re-reads amount_refunded.`,
+          );
+        }
       } catch (err) {
         // F2/BUG-2: Razorpay unreachable OR the call succeeded but the response
         // was lost. A thrown refund() is NOT proof of no-refund — verify
@@ -1631,6 +1565,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
         }
         let resolvedByProvider = false;
         let verifySucceeded = false;
+        let topUpInFlight = false;
         try {
           const verifyPayment = await razorpay.payments.fetch(order.razorpay_payment_id);
           verifySucceeded = true;
@@ -1672,11 +1607,15 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
               let closed = providerRemaining <= 0;
               if (!closed) {
                 try {
-                  await razorpay.payments.refund(order.razorpay_payment_id, {
+                  const topUpReceipt = await razorpay.payments.refund(order.razorpay_payment_id, {
                     amount: providerRemaining,
                     speed: 'normal',
                   });
-                  closed = true;
+                  // BUG-A: only a 'processed' receipt closes. A pending top-up
+                  // keeps refund_processing so the next sweep re-reads
+                  // amount_refunded instead of releasing/duplicating the claim.
+                  closed = topUpReceipt.status === 'processed';
+                  topUpInFlight = !closed;
                 } catch (topUpErr) {
                   // Next sweep re-reads amount_refunded, so a lost top-up
                   // response self-heals instead of double-refunding.
@@ -1713,7 +1652,10 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
           // refund_processing until next sweep; do not roll back.
           logger.error(`[recoverStuckRefunds] Verify fetch failed for order ${order.id} — keeping refund_processing:`, verifyErr);
         }
-        if (!resolvedByProvider && verifySucceeded) {
+        // BUG-A: never release the claim while a top-up refund is in flight
+        // (receipt received but not yet 'processed') — the provider is still
+        // moving money, so refund_processing stands for the next sweep.
+        if (!resolvedByProvider && verifySucceeded && !topUpInFlight) {
           // Verify SUCCEEDED and confirmed the refund did not land — release
           // the claim so the next sweep retries the remainder.
           const rollbackRes = await supabaseAdmin
@@ -1960,33 +1902,38 @@ export async function getRiderInfoById(riderId: string): Promise<{ name: string;
   return { name: data.name || '', phone: data.phone || '', is_online: data.is_online ?? null };
 }
 
-export async function verifyPickupOtpByOwner(orderId: string, code: string) {
-  return verifyPickupOtpByOwnerCore(orderId, code);
-}
-
-export async function getOrderPickupOtp(orderId: string) {
+export async function getOrderPickupCode(orderId: string) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
   if (!isValidUUID(orderId)) return { success: false, error: 'Invalid order ID' };
   try {
-    const { data, error } = await supabaseAdmin
-      .from('order_pickup_otps')
-      .select('expires_at, attempts, locked_until')
-      .eq('order_id', orderId)
+    const { data: order, error: orderErr } = await supabaseAdmin
+      .from('orders')
+      .select('order_status')
+      .eq('id', orderId)
       .single();
-    if (error && error.code !== 'PGRST116') return { success: false, error: error.message };
-    // The owner verifies a code the rider shows; the plaintext never leaves the
-    // rider app. Return only status metadata for the owner panel.
-    return {
-      success: true,
-      data: {
-        expiresAt: data?.expires_at ?? null,
-        attempts: data?.attempts ?? 0,
-        lockedUntil: data?.locked_until ?? null,
-      },
-    };
+
+    if (orderErr || !order) return { success: false, error: 'Order not found' };
+
+    if (order.order_status !== 'preparing' && order.order_status !== 'ready') {
+      return { success: true, data: { code: null } };
+    }
+
+    const { data: codeRow, error: codeErr } = await supabaseAdmin
+      .from('order_pickup_codes')
+      .select('code_enc, closed_at')
+      .eq('order_id', orderId)
+      .maybeSingle();
+
+    if (codeErr) return { success: false, error: codeErr.message };
+    if (!codeRow || codeRow.closed_at) {
+      return { success: true, data: { code: null } };
+    }
+
+    const code = decryptPickupOtp(codeRow.code_enc);
+    return { success: true, data: { code } };
   } catch (err) {
-    logger.error('[getOrderPickupOtp] failed:', err);
+    logger.error('[getOrderPickupCode] failed:', err);
     return { success: false, error: 'Failed to load pickup code' };
   }
 }

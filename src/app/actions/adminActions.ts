@@ -11,6 +11,7 @@ import { initiateRefund } from '@/app/actions/ownerActions';
 import { ensureReturnOtp } from '@/lib/otpIssuer';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { computeOrderCancellation, type CancelStage } from '@/lib/cancellation';
+import { closePickupCode } from '@/lib/pickupCode';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 import { detectImageType, extensionForImageType } from '@/lib/imageSignature';
 
@@ -33,7 +34,7 @@ const VALID_ORDER_TRANSITIONS: Record<string, string[]> = {
   created: ['confirmed', 'cancelled'],
   confirmed: ['preparing', 'cancelled'],
   preparing: ['ready', 'cancelled'],
-  ready: ['out_for_delivery', 'cancelled', 'awaiting_pickup_otp'],
+  ready: ['out_for_delivery', 'cancelled'],
   awaiting_pickup_otp: ['out_for_delivery', 'cancelled'],
   // Part B/C: out_for_delivery can now be cancelled through the stage-3 return
   // flow (the food comes back to the restaurant). A raw flip is still only
@@ -227,6 +228,10 @@ export async function updateOrderStatus(
 
   if (!updated) {
     return { success: false, error: 'Order status changed concurrently — please refresh.' };
+  }
+
+  if (status === 'cancelled') {
+    void closePickupCode(orderId, 'cancelled', 'admin');
   }
 
   if (status === 'cancelled' && (order as { batch_id?: string | null }).batch_id) {

@@ -88,7 +88,7 @@ describe('OrderCard unified action buttons [Gap1 rev.]', () => {
     expect(onDispatch).toHaveBeenCalledTimes(1);
   });
 
-  it('ready + assigned hides dispatch and shows an Awaiting rider arrival chip', () => {
+  it('ready + assigned shows Out for Delivery and fires onDispatch when clicked', () => {
     const onDispatch = vi.fn();
     const order = toOrderRecord(
       createMockOrderRow({ order_status: 'ready', rider_id: 'rider-uuid-1234' })
@@ -103,8 +103,11 @@ describe('OrderCard unified action buttons [Gap1 rev.]', () => {
         onMarkDelivered={vi.fn()}
       />
     );
-    expect(screen.getByText(/Awaiting rider arrival/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Out for Delivery/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Awaiting rider arrival/i)).not.toBeInTheDocument();
+    const btn = screen.getByRole('button', { name: /Out for Delivery/i });
+    expect(btn).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(onDispatch).toHaveBeenCalledWith(order.id);
   });
 
   it('out_for_delivery + unassigned shows enabled Delivered and fires onMarkDelivered', () => {

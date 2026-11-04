@@ -142,6 +142,20 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
       receipt: `refund_${order.id.slice(0, 20)}`,
     });
 
+    // BUG-A: Razorpay refunds start 'pending' and can later fail. A resolved
+    // refund() call proves the request was accepted, not that money moved, so
+    // only a 'processed' receipt may close the order. Anything else keeps the
+    // claimed refund_processing row open; the refund.processed webhook or the
+    // recovery sweep (re-reading amount_refunded) performs the close-out.
+    if (refund.status !== 'processed') {
+      logger.log(
+        `[executeRefund] Refund ${refund.id} for order ${orderId} submitted (provider status '${refund.status}') — left in refund_processing until the provider confirms.`,
+      );
+      revalidatePath('/admin/orders');
+      revalidatePath('/admin/reports');
+      return { success: true, data: refund };
+    }
+
     const { error: dbUpdateError } = await supabaseAdmin
       .from('orders')
       .update({

@@ -2,19 +2,33 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   mockEq: vi.fn(),
+  mockIs: vi.fn(),
+  mockIn: vi.fn(),
   mockSelect: vi.fn(),
   mockSingle: vi.fn(),
+  mockMaybeSingle: vi.fn(),
   mockInsert: vi.fn(),
   mockUpdate: vi.fn(),
   mockUpsert: vi.fn(),
   mockDelete: vi.fn(),
   mockOrder: vi.fn(),
+  mockRpc: vi.fn(),
   mockFrom: vi.fn(),
   mockVerifyAdminSession: vi.fn(),
 }));
 
 const ownerMocks = vi.hoisted(() => ({
   mockInitiateRefund: vi.fn().mockResolvedValue({ success: true }),
+}));
+
+const pickupCodeMocks = vi.hoisted(() => ({
+  mockMintPickupCode: vi.fn().mockResolvedValue({ success: true }),
+  mockClosePickupCode: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('@/lib/pickupCode', () => ({
+  mintPickupCode: pickupCodeMocks.mockMintPickupCode,
+  closePickupCode: pickupCodeMocks.mockClosePickupCode,
 }));
 
 vi.mock('@/app/actions/ownerActions', () => ({
@@ -75,23 +89,31 @@ describe('adminActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
-    const chain = {
+    const chain: Record<string, unknown> = {
       select: mocks.mockSelect,
       insert: mocks.mockInsert,
       update: mocks.mockUpdate,
       upsert: mocks.mockUpsert,
       delete: mocks.mockDelete,
       eq: mocks.mockEq,
+      is: mocks.mockIs,
+      in: mocks.mockIn,
       order: mocks.mockOrder,
       single: mocks.mockSingle,
+      maybeSingle: mocks.mockMaybeSingle,
+      then: (resolve: (value: unknown) => void) => resolve({ data: null, error: null }),
     };
     mocks.mockFrom.mockReturnValue(chain);
     mocks.mockSelect.mockReturnValue(chain);
     mocks.mockInsert.mockReturnValue(chain);
     mocks.mockUpdate.mockReturnValue(chain);
     mocks.mockEq.mockReturnValue(chain);
+    mocks.mockIs.mockReturnValue(chain);
+    mocks.mockIn.mockReturnValue(chain);
     mocks.mockUpsert.mockReturnValue(chain);
     mocks.mockDelete.mockReturnValue(chain);
+    mocks.mockSingle.mockResolvedValue({ data: null, error: null });
+    mocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
   });
 
   describe('auth guards', () => {
@@ -261,11 +283,11 @@ describe('adminActions', () => {
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid', payment_method: 'online', total_amount: 240 }, error: null }) }) }) })
         .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'paid' }, error: null }) }) }) }) }) });
-      
+
       ownerMocks.mockInitiateRefund.mockResolvedValueOnce({ success: true });
 
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
-      
+
       expect(result.success).toBe(true);
       expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 240);
     });
@@ -275,11 +297,11 @@ describe('adminActions', () => {
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid', payment_method: 'online', total_amount: 240 }, error: null }) }) }) })
         .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'paid' }, error: null }) }) }) }) }) });
-      
+
       ownerMocks.mockInitiateRefund.mockResolvedValueOnce({ success: false, error: 'Razorpay error' });
 
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
-      
+
       expect(result.success).toBe(true);
       expect(result.warning).toContain('Order cancelled and refund flagged for retry: Razorpay error.');
       expect(mocks.mockUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund' });
@@ -822,10 +844,14 @@ describe('adminActions', () => {
 
   describe('reorderCategory', () => {
     it('renormalizes 1..n via a single atomic upsert on up', async () => {
-      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [
-        { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 1 },
-        { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 2 },
-      ], error: null }) });
+      mocks.mockSelect.mockReturnValue({
+        order: () => Promise.resolve({
+          data: [
+            { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 1 },
+            { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 2 },
+          ], error: null
+        })
+      });
       mocks.mockUpsert.mockReturnValue({ select: () => Promise.resolve({ data: [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 1 }, { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 2 }], error: null }) });
       const result = await reorderCategory('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'up');
       expect(result.success).toBe(true);
@@ -837,10 +863,14 @@ describe('adminActions', () => {
     });
 
     it('is a no-op at the top', async () => {
-      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [
-        { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 1 },
-        { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 2 },
-      ], error: null }) });
+      mocks.mockSelect.mockReturnValue({
+        order: () => Promise.resolve({
+          data: [
+            { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 1 },
+            { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 2 },
+          ], error: null
+        })
+      });
       const result = await reorderCategory('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'up');
       expect(result.success).toBe(true);
       expect(mocks.mockUpsert).not.toHaveBeenCalled();
@@ -985,10 +1015,14 @@ describe('adminActions', () => {
     });
 
     it('repairs tied display_order values instead of silently no-oping', async () => {
-      mocks.mockSelect.mockReturnValue({ order: () => Promise.resolve({ data: [
-        { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 5 },
-        { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 5 },
-      ], error: null }) });
+      mocks.mockSelect.mockReturnValue({
+        order: () => Promise.resolve({
+          data: [
+            { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'A', display_order: 5 },
+            { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'B', display_order: 5 },
+          ], error: null
+        })
+      });
       mocks.mockUpsert.mockReturnValue({ select: () => Promise.resolve({ data: [], error: null }) });
       const result = await reorderCategory('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'up');
       expect(result.success).toBe(true);

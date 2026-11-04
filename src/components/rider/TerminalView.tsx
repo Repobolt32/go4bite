@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Power, TrendingUp, ShoppingBag, Route, Navigation, CheckCircle, AlertCircle, MapPin,
+  Power, TrendingUp, ShoppingBag, Route, Navigation, CheckCircle, AlertCircle,
 } from 'lucide-react';
 import OrderBroadcast from './OrderBroadcast';
 import DeliveryConfirmationModal from './DeliveryConfirmationModal';
@@ -51,7 +51,6 @@ interface TerminalViewProps {
   actionLoading: boolean;
   onToggleOnline: () => void;
   onStartRiding: (orderId: string) => void;
-  onArrived: (orderId: string) => void;
   onDelivered: (orderId: string) => Promise<{ success: boolean; error?: string }>;
   onAcceptBroadcast: () => void;
   pendingReturns?: { returnId: string; orderId: string; createdAt: string | null }[];
@@ -63,7 +62,7 @@ interface TerminalViewProps {
 
 export default function TerminalView({
   riderId, sessionToken, isOnline, geoError, stats, activeOrder, activeOrders, riderPos, actionLoading,
-  onToggleOnline, onDelivered, onAcceptBroadcast, onArrived,
+  onToggleOnline, onDelivered, onAcceptBroadcast,
   pendingReturns, restoLat, restoLng, onReturnVerified, payoutConfig = DEFAULT_RIDER_PAYOUT,
 }: TerminalViewProps) {
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
@@ -200,28 +199,9 @@ export default function TerminalView({
   const renderOrderActions = (order: ActiveOrder, isBatch = false) => (
     <>
       {/* Status-based actions */}
-      {order.order_status === 'preparing' && (
-        <div className="w-full py-4 bg-[#1C1C1C] text-[#696969] border border-[#363636] rounded-xl font-semibold uppercase tracking-wider text-xs flex items-center justify-center gap-2 cursor-not-allowed">
-          ⏳ Waiting for Restaurant Handover...
-        </div>
-      )}
-
-      {/* Part A: rider arrival hands over to the server-enforced OTP gate. */}
-      {order.order_status === 'ready' && (
-        <button
-          onClick={() => onArrived(order.id)}
-          disabled={actionLoading}
-          className="w-full py-4 bg-[#3AB757] hover:bg-[#2b9241] text-white rounded-xl font-semibold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-        >
-          {actionLoading ? (
-            <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-          ) : (
-            <><MapPin size={16} /> Arrived at restaurant</>
-          )}
-        </button>
-      )}
-
-      {order.order_status === 'awaiting_pickup_otp' && (
+      {(order.order_status === 'preparing' ||
+        order.order_status === 'ready' ||
+        order.order_status === 'awaiting_pickup_otp') && (
         <PickupCodeDisplay orderId={order.id} sessionToken={sessionToken} riderId={riderId} />
       )}
 
