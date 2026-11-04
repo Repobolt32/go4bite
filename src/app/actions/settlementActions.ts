@@ -177,9 +177,7 @@ async function executeSettlement(payload: SettlePayload) {
   );
   const totalBonus = 0;
 
-  for (const order of orders) {
-    totalDeliveries += 1;
-  }
+  totalDeliveries += orders.length;
 
   const calculatedTotalAmount = totalEarnings;
 

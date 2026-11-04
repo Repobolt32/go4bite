@@ -219,6 +219,41 @@ or adding a client flag is not a fix.
   specs (`failure-path-sweep` / `offer-scenarios` / `discount-offer`) always
   ride along. Not a VC failure (30/31 incl. extras pass); candidate future
   cleanup of the smoke script or config testIgnore.
+- [x] **SEC-1a (CRITICAL, shipped) — Guest order recovery must not mint a
+  session from a phone number alone.** `recoverOrdersByPhone`
+  (`trackActions.ts:294`) used to sign `customer_session('', orderIds, false)`
+  after any valid 10-digit phone, so a guessed number unlocked `getOrderById`
+  (address/PII), rider location, cancel + refund, help messages and ratings.
+  Phone is the only identity anchor in checkout — no email is collected, so
+  email verification is not a fix.
+  - Shipped: lookup disabled entirely — no DB query, no order IDs, no session,
+    no cookie; `/track` shows static "use the ordering device / call the
+    restaurant" guidance. Cancel/help/ratings still require the original
+    session cookie from the ordering device.
+  - Residual: sessions minted through the old path before deploy remain valid
+    until their 7-day expiry (customer JWT has no iat/epoch); no key rotation
+    performed because it would log out every customer incl. active orders.
+- [ ] **SEC-1b (follow-up) — Verified recovery via phone OTP.** 6-digit SMS OTP
+  bound to a **server-side pending-recovery record** (never client-supplied
+  phone), latest code only, 3 attempts, 5-min expiry, single use; mint a
+  session scoped to the verified order IDs (≤30 min); cancel/help/ratings
+  require a fresh OTP. Send 3/15 min per phone, 10/hr per IP; generic
+  responses to prevent enumeration. New billable SMS API (MSG91/Twilio/…)
+  needs approval; add tests for no-session-without-OTP, replay/expired code,
+  and enumeration-safe response.
+- [ ] **SEC-2 (IMPORTANT) — Webhook ledger drops events that fail processing.**
+  `webhook_events` records only "seen" (`20261020000000_webhook_event_ledger.sql`):
+  a 500 after the claim makes the Razorpay retry look like a duplicate (ACK
+  200), so a refund event can be lost. Add `status` (pending/processing/
+  processed/failed), `attempts`, `last_error`, `processed_at`; ACK only after
+  the event is durably stored; process via a worker with retry/backoff +
+  dead-letter + admin replay; extend the reconcile cron to refunds.
+- [ ] **SEC-3 (LOW, hardening) — Internal helper exported from a `'use server'`
+  file.** `runRefundRecovery` (`ownerActions.ts:1404`) is imported by the cron
+  route; the dev build exposes an action ID (the prod manifest currently does
+  not). Move the core to `src/lib/refundRecovery.ts` (`import 'server-only'`),
+  keep only an admin-authenticated wrapper in `ownerActions.ts`, and add a
+  static gate so `'use server'` modules cannot export internal helpers.
 ---
 
 ## Closed since last clean

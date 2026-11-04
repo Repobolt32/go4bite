@@ -15,7 +15,7 @@ touching the money/identity invariants that P-7, VC-2.4 and VC-5.2 established:
 | A — Owner alert decision | T-3 | Docs + UI copy | Electron-only decision recorded, admin UI states the constraint |
 | B — Editable customer fees + hours | P-2 | Code, pricing path | Owner edits delivery fee slabs and opening hours; server stays authoritative |
 | C — Owner delivery override | P-8 | Code, dispatch path | Audited bypass so a rider stuck at the door is not blocked by stale GPS |
-| D — Rider-shows-OTP handover | P-9 | Code, dispatch path | Rider displays the pickup code; owner verifies it |
+| D — Visual pickup code handshake | P-9 | Code, dispatch path | Stable 6-digit visual code; owner + rider both display; owner taps Out for Delivery |
 | E — Customer WhatsApp/SMS | P-5 | **Deferred** | No new messaging dependency during trials |
 
 ## 2. Decisions (binding)
@@ -31,9 +31,10 @@ touching the money/identity invariants that P-7, VC-2.4 and VC-5.2 established:
 4. **P-8:** owner override is a **delivery-completion** bypass only. Pickup proof
    (`pickup_otp_verified_at`) is still mandatory; the 200 m GPS arrival check is the only gate
    that is bypassed, and every use is audited (`delivery_override_at/by/reason`).
-5. **P-9:** flip the handover direction. Rider sees the code, owner enters it. The sealed
-   encrypted copy already in `order_pickup_otps.otp_code_enc` makes this possible without a
-   migration. The DB keeps only the keyed hash + sealed copy; no plaintext at rest.
+5. **P-9:** visual pickup code handshake (superseded by `2026-10-31-stable-pickup-code-PLAN.md`).
+   Owner accepts order → stable 6-digit code minted (`order_pickup_codes`). Both owner card
+   and rider card display it. Rider says it aloud, owner eye-checks and taps Out for Delivery
+   (`dispatch_pickup_order` RPC). Replaces the old arrival check-in and numeric OTP entry.
 
 ## 3. Current behaviour (verified 2026-10-31, `67628c5`)
 
@@ -188,49 +189,34 @@ and the status guard stay enforced inside the DB.
 - **AC-C5** The owner override is visible in the order card and in DB rows (audited).
 
 ## 7. Workstream D — P-9 rider-shows-OTP handover
+*(Superseded by `docs/plans/2026-10-31-stable-pickup-code-PLAN.md` — stable visual pickup code handshake minted at accept, displayed on both owner and rider cards, atomic dispatch RPC `dispatch_pickup_order`, and arrival check-in removed)*
 
-### D1. Server contract (no migration)
+### As-built (stable visual pickup code — shipped 2026-11-02)
 
-Refactor the existing verification core out of `verifyPickupOtp` into a shared helper
-(`verifyPickupCodeForOrder(orderId, code, { orderLimitUntil })`) that keeps: status checks,
-expiry refresh, hashed compare, attempts increment, lockout. Two callers:
+Design pivoted from "rider shows code / owner enters it" to a **fully visual handshake** with
+no numeric entry on either side:
 
-- `verifyPickupOtp(sessionToken, orderId, riderId, code)` — unchanged externally (rider auth +
-  ownership), still used by API/tests.
-- **New** `verifyPickupOtpByOwner(orderId, code)` (admin-gated): per-order `rateLimit(10/min)`
-  plus the existing attempts/lockout row budget; on success sets
-  `order_status='out_for_delivery'` + `pickup_otp_verified_at` (same transition the rider path
-  performs).
+**Server contract**
+- `order_pickup_codes` table: minted at owner-accept (`acceptOrder`), with lazy self-healing mint at dispatch if missing; stores `code_hash` (SHA-256) + `code_enc` (AES-GCM sealed copy), `closed_at` / `closed_reason` set at dispatch or cancel.
+- `getRiderPickupOtp(sessionToken, orderId, riderId)` — rider-gated read; decrypts `code_enc` and returns the 6-digit plaintext; never exposes hash or attempts internals.
+- `dispatch_pickup_order(p_order_ids UUID[], p_dispatched_by TEXT)` — atomic Postgres RPC (handles single and batched stops): sets `order_status = 'out_for_delivery'`, writes `pickup_otp_verified_at` + `rider_started_at`, closes open code rows (`closed_reason = 'dispatched'`), and records manual dispatch proof in one transaction.
+- Arrival GPS check-in step removed; owner taps "Out for Delivery" after eye-checking the code.
 
-**New** `getRiderPickupOtp(sessionToken, orderId, riderId)` (rider-gated):
-- verify rider session matches `riderId`; require `orders.rider_id = riderId` and
-  `order_status='awaiting_pickup_otp'`;
-- rate-limited per rider/order;
-- returns `{ otp, expiresAt }` by decrypting `otp_code_enc`; never returns the hash, attempts
-  internals, or another order's code. Legacy plaintext rows fall back the same way the owner
-  read does today.
+**UI**
+- **Rider card:** displays the 6-digit code prominently while status is `ready` / `assigned`.
+- **Owner card:** displays the same code for the assigned order; "Out for Delivery" button calls
+  `dispatchOrder` which delegates to `dispatch_pickup_order` RPC.
+- No numeric input on either side; no polling for status flip from owner verification.
 
-### D2. UI swap
-
-- **Owner:** `PickupOtpPanel` becomes a *verify* panel — numeric input, submit, error/remaining
-  attempts, locked-out state. It no longer displays the code.
-- **Rider:** `TerminalView` at `awaiting_pickup_otp` replaces `OtpEntry` with a
-  `PickupCodeDisplay` that polls `getRiderPickupOtp` every 5 s and shows the big code + countdown;
-  the owner's verification flips the status and the rider dashboard refresh advances the card.
-- Return-handback OTP (`ReturnOtpPanel`) is out of scope and unchanged.
-
-### D3. Acceptance
-
-- **AC-D1** On arrival the rider app shows the code; the owner app no longer renders it.
-- **AC-D2** Owner entering the correct code moves the order to `out_for_delivery` and sets
-  `pickup_otp_verified_at`; the rider card advances after refresh.
-- **AC-D3** Wrong codes increment attempts, trigger lockout after the existing budget, and never
-  change status; 11 owner attempts/minute are throttled.
-- **AC-D4** A rider can read only their own assigned `awaiting_pickup_otp` order's code; another
-  rider, an unassigned order, or a non-awaiting order returns an error; anon cannot read it.
-- **AC-D5** DB still stores only the keyed hash + sealed copy (VC-2.4a holds).
-- **AC-D6** Updated tests: vc-2.4 pickup tests, lifecycle tests, and E2E handover flows now drive
-  owner-verify/rider-display instead of the old direction.
+**Acceptance (as-built)**
+- **AC-D1** Code minted at accept; both owner and rider cards display it.
+- **AC-D2** Owner tapping "Out for Delivery" atomically closes the code, sets
+  `pickup_otp_verified_at`, and moves the order to `out_for_delivery` in one RPC.
+- **AC-D3** DB stores only hash + sealed copy; plaintext never persisted (VC-2.4a holds).
+- **AC-D4** Rider can read only their own assigned order's code; unassigned / wrong rider returns
+  an error.
+- **AC-D5** Integration test (`full-lifecycle.test.ts`) asserts code row `closed_at` and
+  `closed_reason = 'dispatched'` after dispatch; unit suite (320 files / 2 774 tests) green.
 
 ## 8. Non-goals
 

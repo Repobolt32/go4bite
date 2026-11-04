@@ -19,7 +19,11 @@ vi.mock('@/app/actions/ownerActions', () => ({
 
 vi.mock('@/lib/otpIssuer', () => ({
   ensureReturnOtp: returnOtpMocks.mockEnsureReturnOtp,
-  issuePickupOtpForOrder: vi.fn().mockResolvedValue({ success: true }),
+}));
+
+vi.mock('@/lib/pickupCode', () => ({
+  closePickupCode: vi.fn().mockResolvedValue(undefined),
+  mintPickupCode: vi.fn().mockResolvedValue('123456'),
 }));
 
 vi.mock('@/lib/riderPayoutConfig', () => ({

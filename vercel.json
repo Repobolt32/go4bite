@@ -15,6 +15,10 @@
     {
       "path": "/api/cron/returns-sla",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/reconcile-webhook-events",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

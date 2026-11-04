@@ -2,12 +2,12 @@
 
 import { useState, useEffect, memo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Truck, MapPin, Zap, Bike, Printer, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Truck, Printer, AlertTriangle, Bike, MapPin, Zap } from 'lucide-react';
 import type { OrderRecord } from '@/types/orders';
 import type { BatchRecommendationResult, LostBatchAlert } from '@/app/actions/ownerActions';
 import PrepTimer from './PrepTimer';
 import RiderPanel from './RiderPanel';
-import PickupOtpPanel from './PickupOtpPanel';
+import PickupCodePanel from './PickupCodePanel';
 import ReturnControl from './ReturnControl';
 import ReturnOtpPanel from './ReturnOtpPanel';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
@@ -420,19 +420,13 @@ function OrderCardInner({
                   <Printer size={14} /> Bill
                 </button>
               )}
-              {order.rider_id ? (
-                <div className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-50 text-blue-600 rounded-xl border border-blue-200 text-[10px] font-semibold uppercase tracking-wide cursor-not-allowed">
-                  <Bike size={14} /> Awaiting rider arrival
-                </div>
-              ) : (
-                <button
-                  onClick={() => onDispatch(order.id)}
-                  title="No rider assigned — moves to Out for Delivery without a rider"
-                  className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press"
-                >
-                  <Truck size={14} /> Out for Delivery
-                </button>
-              )}
+              <button
+                onClick={() => onDispatch(order.id)}
+                title={order.rider_id ? 'Dispatch with assigned rider' : 'No rider assigned — moves to Out for Delivery without a rider'}
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press"
+              >
+                <Truck size={14} /> Out for Delivery
+              </button>
             </>
           )}
           {order.order_status === 'out_for_delivery' && (
@@ -473,8 +467,8 @@ function OrderCardInner({
           )}
         </div>
 
-        {order.order_status === 'awaiting_pickup_otp' && (
-          <PickupOtpPanel orderId={order.id} />
+        {(order.order_status === 'preparing' || order.order_status === 'ready') && (
+          <PickupCodePanel orderId={order.id} />
         )}
 
         {hasPendingReturn && (

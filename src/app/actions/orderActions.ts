@@ -16,6 +16,7 @@ import { calculateDeliveryFee, deliveryFeeConfigFromRow } from '@/lib/deliveryFe
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
+import { closePickupCode } from '@/lib/pickupCode';
 import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import {
   isValidUUID,
@@ -1218,6 +1219,10 @@ export async function cancelOrder(orderId: string, reason?: string) {
     if (updateError || !updatedOrder) {
       logger.warn(`[cancelOrder] FAILURE: Order ${orderId} status changed concurrently — cancel refused.`);
       return { success: false, error: 'Order status changed concurrently — please refresh.' };
+    }
+
+    if (order.order_status === 'preparing' || order.order_status === 'ready') {
+      void closePickupCode(orderId, 'cancelled', 'customer');
     }
 
     // A payment can be captured between the SELECT above and the guarded UPDATE

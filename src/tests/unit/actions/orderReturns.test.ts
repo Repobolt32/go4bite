@@ -21,6 +21,11 @@ vi.mock('@/lib/riderPayoutConfig', () => ({
   }),
 }));
 
+vi.mock('@/lib/pickupCode', () => ({
+  closePickupCode: vi.fn().mockResolvedValue(undefined),
+  mintPickupCode: vi.fn().mockResolvedValue('123456'),
+}));
+
 vi.mock('@/lib/auth', () => ({
   verifyAdminSession: mocks.mockVerifyAdminSession,
 }));

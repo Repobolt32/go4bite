@@ -171,7 +171,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   db.from.mockReset();
   db.rpc.mockReset();
-  db.rpc.mockResolvedValue({ data: true, error: null });
+  db.rpc.mockImplementation((name: string) => {
+    if (name === 'claim_webhook_event') return Promise.resolve({ data: 'claimed', error: null });
+    return Promise.resolve({ data: true, error: null });
+  });
   auth.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
   auth.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '1234567890', orderIds: ['order-1'] } });
   sigVerify.validate.mockReturnValue(true);

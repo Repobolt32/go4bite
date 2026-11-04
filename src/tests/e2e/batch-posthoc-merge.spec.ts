@@ -343,7 +343,7 @@ test.describe.serial('Post-hoc merge E2E', () => {
     });
   });
 
-  test('Case 1 (cont): rider sees ONE grouped trip card, dispatches, delivers both', async ({
+  test('Case 1 (cont): rider sees ONE grouped trip card, owner dispatches, rider delivers both', async ({
     page,
     browser,
   }) => {
@@ -384,9 +384,9 @@ test.describe.serial('Post-hoc merge E2E', () => {
         )
         .toBe(true);
 
-      // Pickup-OTP handover (b09c4a1): owner cards no longer dispatch a
-      // rider-held trip. The rider marks arrival, the owner reads the code,
-      // and the rider confirms it to move the whole batch out together.
+      // Stable pickup code: the owner card displays the visual code and one
+      // Out for Delivery tap dispatches the whole pair atomically. The rider
+      // no longer marks arrival or types a code.
       const ownerDialogs: string[] = [];
       page.on('dialog', async (d) => {
         ownerDialogs.push(d.message());
@@ -403,24 +403,15 @@ test.describe.serial('Post-hoc merge E2E', () => {
       const tripText = (await riderPage.locator('body').innerText()) || '';
       expect(tripText).not.toContain('##');
 
-      const m1aStop = riderPage
-        .locator('div.mt-6.pt-6')
-        .filter({ hasText: `${TAG}_M1A` });
-      await m1aStop.locator('button:has-text("Arrived at restaurant")').click();
-      // The rider now SHOWS the code; the owner types it on the stop card.
-      const riderCodeEl = m1aStop
-        .locator('[data-testid="pickup-code-display"] p')
-        .first();
-      await expect(riderCodeEl).toBeVisible({ timeout: 30000 });
-      const pickupCode = (await riderCodeEl.innerText()).trim();
-      expect(pickupCode).toMatch(/^\d{4,6}$/);
+      // Retired arrival/verify controls must not come back.
+      await expect(
+        riderPage.locator('button:has-text("Arrived at restaurant")'),
+      ).toHaveCount(0);
+      await expect(stopCard.getByLabel('Owner pickup code')).toHaveCount(0);
 
-      const ownerCodeInput = stopCard.getByLabel('Owner pickup code');
-      await expect(ownerCodeInput).toBeVisible({ timeout: 30000 });
-      await ownerCodeInput.fill(pickupCode);
-      await stopCard.getByRole('button', { name: 'Verify' }).click();
+      await stopCard.getByRole('button', { name: /Out for Delivery/ }).click();
       expect(ownerDialogs).toEqual([]);
-      // The owner's verification moves every stop in the batch out together.
+      // Owner dispatch moves every stop in the batch out together.
       await expect
         .poll(
           async () =>

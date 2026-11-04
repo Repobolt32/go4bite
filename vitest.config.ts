@@ -18,7 +18,8 @@ export default defineConfig({
       '.chrome-profile-headful/**',
       '**/.worktrees/**',
       '**/release/**',
-      '**/.next*/**'
+      '**/.next*/**',
+      '**/.superpowers/**',
     ],
   },
   resolve: {
