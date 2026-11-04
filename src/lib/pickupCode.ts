@@ -2,12 +2,14 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { generateOtpCode, hashPickupOtp, encryptPickupOtp } from '@/lib/pickupOtp';
 import { logger } from '@/lib/logger';
 
+export const PICKUP_CODE_LENGTH = 6;
+
 export async function mintPickupCode(
   orderId: string,
   restaurantId: string | null,
 ): Promise<{ success: boolean; error?: string }> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const code = generateOtpCode();
+    const code = generateOtpCode(PICKUP_CODE_LENGTH);
     const code_hash = hashPickupOtp(code, orderId);
 
     if (restaurantId) {
