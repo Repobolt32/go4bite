@@ -2,9 +2,12 @@
 
 ## Onboarding pipeline (fast path — spec: docs/superpowers/specs/2026-10-02-five-minute-onboarding.md)
 
-1. Create Supabase project + `npx supabase db push` (schema must exist before the form).
+1. Create the target Supabase project + `npx supabase db push` (schema must exist before the form).
 2. Template repo: set `SETUP_TOKEN` in `.env`, `npm run dev`, open `/setup`, fill the form → Create.
-3. `npm run clone -- <slug>` → `../go4bite-<slug>` (renames + `.env` + install + verify).
+3. Run the clone with the target project's credentials in the environment. `/setup` never writes credentials to disk, so pass them again here (this is the same Supabase project you created in step 1):
+   - PowerShell: `$env:CLONE_SUPABASE_URL="https://<ref>.supabase.co"; $env:CLONE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_..."; $env:CLONE_SUPABASE_SECRET_KEY="sb_secret_..."; npm run clone -- <slug>`
+   - Bash: `CLONE_SUPABASE_URL=https://<ref>.supabase.co CLONE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_... CLONE_SUPABASE_SECRET_KEY=sb_secret_... npm run clone -- <slug>`
+   - Result: `../go4bite-<slug>` (renames + `.env` + install + strict verify). Add `CLONE_ADMIN_PASSWORD` to reuse a known owner password; otherwise the script generates an 18-character password and prints it once.
 4. Deploy clone to Vercel; smoke-test COD order; hand over links.
 Manual fallback: `docs/clone-config.sql` + hand-editing `.env` still work.
 

@@ -183,8 +183,8 @@ export default function OnboardingForm({ apiKey }: Props) {
         <p className="text-xs text-store-muted">
           Server key: Routes API only. Browser key: Maps JavaScript API, restricted to this clone&apos;s domain.
         </p>
-        <label className="block">Google Maps Server Key<input aria-label="Google Maps Server Key" value={mapsKey} onChange={(e) => setMapsKey(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
-        <label className="block">Google Maps Browser Key<input aria-label="Google Maps Browser Key" value={browserMapsKey} onChange={(e) => setBrowserMapsKey(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" /></label>
+        <label className="block">Google Maps Server Key *<input aria-label="Google Maps Server Key" aria-required="true" value={mapsKey} onChange={(e) => setMapsKey(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" required /></label>
+        <label className="block">Google Maps Browser Key *<input aria-label="Google Maps Browser Key" aria-required="true" value={browserMapsKey} onChange={(e) => setBrowserMapsKey(e.target.value)} className="w-full mt-1 p-2 bg-white border border-black/10 rounded-xl text-store-ink" required /></label>
       </div>
 
       <details className="text-xs text-store-muted">

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { assertSlug, renamePackageJson, renameElectronPackage, renameStringsXml, composeCloneEnv, shouldSkipCopy, randomSecret } from './lib/clone-lib.mjs';
+import { assertSlug, renamePackageJson, renameElectronPackage, renameStringsXml, composeCloneEnv, shouldSkipCopy, randomSecret, resolveCloneSupabase } from './lib/clone-lib.mjs';
 
 const [slug, ...rest] = process.argv.slice(2);
 const dryRun = rest.includes('--dry-run');
@@ -29,6 +29,21 @@ if (dryRun) {
   console.log('[dry-run] would copy tree, rewrite package.json / electron/package.json / strings.xml, write .env, npm install, verify');
   process.exit(0);
 }
+
+let supabase;
+try {
+  supabase = resolveCloneSupabase(input, process.env);
+} catch (err) {
+  console.error(`❌ ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}
+const providedAdminPassword = process.env.CLONE_ADMIN_PASSWORD?.trim();
+const adminPassword = providedAdminPassword || randomSecret(9);
+if (adminPassword.length < 8) {
+  console.error('❌ CLONE_ADMIN_PASSWORD must be at least 8 characters.');
+  process.exit(1);
+}
+const cloneInput = { ...input, ...supabase, adminPassword };
 
 // 1. copy tree
 fs.cpSync(root, dest, {
@@ -60,7 +75,7 @@ if (fs.existsSync(stringsPath)) {
 
 // 3. compose .env (base = template .env if present, else .env.example)
 const baseEnvPath = fs.existsSync(path.join(root, '.env')) ? path.join(root, '.env') : path.join(root, '.env.example');
-const env = composeCloneEnv(fs.readFileSync(baseEnvPath, 'utf8'), input, { jwtSecret: randomSecret(), cronSecret: randomSecret(24) });
+const env = composeCloneEnv(fs.readFileSync(baseEnvPath, 'utf8'), cloneInput, { jwtSecret: randomSecret(), cronSecret: randomSecret(24) });
 fs.writeFileSync(path.join(dest, '.env'), env.replace(/\n{3,}/g, '\n\n'), 'utf8');
 console.log('• .env written');
 
@@ -76,6 +91,7 @@ execFileSync(process.execPath, [path.join(dest, 'scripts', 'verify-clone-names.m
 
 console.log(`
 ✅ Clone ready: ${dest}
+Admin password: ${providedAdminPassword ? 'from CLONE_ADMIN_PASSWORD' : adminPassword}
 Next:
   1. cd ${path.relative(process.cwd(), dest) || dest}
   2. npm run dev            # smoke-test /admin + checkout

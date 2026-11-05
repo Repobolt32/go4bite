@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { slugify, assertSlug, renamePackageJson, renameElectronPackage, renameStringsXml, composeCloneEnv, shouldSkipCopy } from '../../../../scripts/lib/clone-lib.mjs';
+import { slugify, assertSlug, renamePackageJson, renameStringsXml, composeCloneEnv, shouldSkipCopy, resolveCloneSupabase, isValidSupabaseUrl, isValidSupabaseKey } from '../../../../scripts/lib/clone-lib.mjs';
+
+const LEGACY_JWT = role => {
+  const payload = Buffer.from(JSON.stringify({ role })).toString('base64url');
+  return `eyJhbGciOiJIUzI1NiJ9.${payload}.signature`;
+};
 
 describe('slugify/assertSlug', () => {
   it('slugifies', () => expect(slugify('Spice Garden')).toBe('spice-garden'));
@@ -31,11 +36,67 @@ describe('renameStringsXml', () => {
   });
 });
 
+describe('resolveCloneSupabase', () => {
+  const env = {
+    CLONE_SUPABASE_URL: 'https://abcdefghijklm.supabase.co',
+    CLONE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnop',
+    CLONE_SUPABASE_SECRET_KEY: 'sb_secret_abcdefghijklmnop',
+  };
+  it('resolves CLONE_* values from the environment', () => {
+    expect(resolveCloneSupabase({ slug: 'spice-garden' }, env)).toEqual({
+      supabaseUrl: env.CLONE_SUPABASE_URL,
+      supabasePublishableKey: env.CLONE_SUPABASE_PUBLISHABLE_KEY,
+      supabaseSecretKey: env.CLONE_SUPABASE_SECRET_KEY,
+    });
+  });
+  it('lists every missing CLONE_* variable', () => {
+    expect(() => resolveCloneSupabase({ slug: 'spice-garden' }, {})).toThrow(
+      /CLONE_SUPABASE_URL, CLONE_SUPABASE_PUBLISHABLE_KEY, CLONE_SUPABASE_SECRET_KEY/
+    );
+  });
+  it('rejects a non-supabase URL', () => {
+    expect(() => resolveCloneSupabase({}, { ...env, CLONE_SUPABASE_URL: 'https://example.com' })).toThrow(/CLONE_SUPABASE_URL/);
+    expect(() => resolveCloneSupabase({}, { ...env, CLONE_SUPABASE_URL: 'http://abc.supabase.co' })).toThrow(/CLONE_SUPABASE_URL/);
+  });
+});
+
+describe('Supabase key shape', () => {
+  it('accepts new-style keys', () => {
+    expect(isValidSupabaseKey('sb_publishable_abcdefghijklmnop', 'publishable')).toBe(true);
+    expect(isValidSupabaseKey('sb_secret_abcdefghijklmnop', 'secret')).toBe(true);
+  });
+  it('accepts legacy JWT roles', () => {
+    expect(isValidSupabaseKey(LEGACY_JWT('anon'), 'publishable')).toBe(true);
+    expect(isValidSupabaseKey(LEGACY_JWT('service_role'), 'secret')).toBe(true);
+  });
+  it('rejects swapped or placeholder keys', () => {
+    expect(isValidSupabaseKey('sb_secret_abcdefghijklmnop', 'publishable')).toBe(false);
+    expect(isValidSupabaseKey('sb_publishable_abcdefghijklmnop', 'secret')).toBe(false);
+    expect(isValidSupabaseKey(LEGACY_JWT('service_role'), 'publishable')).toBe(false);
+    expect(isValidSupabaseKey('your-publishable-key', 'publishable')).toBe(false);
+  });
+  it('validates the project URL', () => {
+    expect(isValidSupabaseUrl('https://abc.supabase.co')).toBe(true);
+    expect(isValidSupabaseUrl('https://abc.supabase.co/')).toBe(true);
+    expect(isValidSupabaseUrl('https://abc.example.com')).toBe(false);
+    expect(isValidSupabaseUrl('http://abc.supabase.co')).toBe(false);
+  });
+});
+
 describe('composeCloneEnv', () => {
   const base = [
     'NEXT_PUBLIC_RESTO_NAME=Resto', 'ADMIN_PASSWORD=admin-password-here',
     'JWT_SECRET=base-jwt', 'CRON_SECRET=base-cron',
     'NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_test_old', 'RAZORPAY_KEY_ID=rzp_test_old',
+    'SUPABASE_ACCESS_TOKEN=tpl-access-token', 'SUPABASE_DB_PASSWORD=tpl-db-password',
+    'SUPABASE_DB_URL=postgresql://tpl-db', 'CENTRAL_SUPABASE_SERVICE_ROLE_KEY=tpl-central-key',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY=tpl-anon', 'SUPABASE_SERVICE_ROLE_KEY=tpl-service',
+    'SETUP_TOKEN=tpl-setup', 'SETUP_TOKEN=tpl-setup-duplicate',
+    'GEMINI_API_KEY=tpl-gemini', 'GOOGLE_CLOUD_PROJECT=tpl-project',
+    'TAVILY_API_KEY=tpl-tavily', 'CONTEXT7_API_KEY=tpl-context7',
+    'FCM_PROJECT_ID=tpl-fcm', 'FCM_CLIENT_EMAIL=tpl@fcm', 'FCM_PRIVATE_KEY=tpl-fcm-key',
+    'VAPID_PRIVATE_KEY=tpl-vapid', 'NEXT_PUBLIC_VAPID_PUBLIC_KEY=tpl-vapid-public',
+    'NEXT_PUBLIC_NATIVE_PUSH_ENABLED=true',
     'NEXT_PUBLIC_LICENSE_URL=https://license.supabase.co',
     'CAPACITOR_SERVER_URL=https://old.vercel.app',
   ].join('\n');
@@ -79,6 +140,45 @@ describe('composeCloneEnv', () => {
   it('honours an explicit COD opt-out', () => {
     const out = composeCloneEnv(base, { ...input, enableCod: false }, { jwtSecret: 'j', cronSecret: 'c' });
     expect(out).toContain('NEXT_PUBLIC_ENABLE_COD=false');
+  });
+  it('writes the primary and legacy Supabase aliases from the clone credentials', () => {
+    const out = composeCloneEnv(base, input, { jwtSecret: 'j', cronSecret: 'c' });
+    expect(out).toContain('NEXT_PUBLIC_SUPABASE_URL=https://abc.supabase.co');
+    expect(out).toContain('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=pub');
+    expect(out).toContain('NEXT_PUBLIC_SUPABASE_ANON_KEY=pub');
+    expect(out).toContain('SUPABASE_SECRET_KEY=sec');
+    expect(out).toContain('SUPABASE_SERVICE_ROLE_KEY=sec');
+    expect(out).not.toContain('tpl-anon');
+    expect(out).not.toContain('tpl-service');
+  });
+  it('clears template-only secrets and onboarding credentials', () => {
+    const out = composeCloneEnv(base, input, { jwtSecret: 'j', cronSecret: 'c' });
+    const cleared = [
+      'SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'SUPABASE_DB_URL',
+      'CENTRAL_SUPABASE_SERVICE_ROLE_KEY', 'SETUP_TOKEN', 'GEMINI_API_KEY',
+      'GOOGLE_CLOUD_PROJECT', 'TAVILY_API_KEY', 'CONTEXT7_API_KEY',
+      'FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY',
+      'VAPID_PRIVATE_KEY', 'NEXT_PUBLIC_VAPID_PUBLIC_KEY', 'NEXT_PUBLIC_NATIVE_PUSH_ENABLED',
+    ];
+    for (const key of cleared) {
+      const line = out.split('\n').find(l => l.startsWith(`${key}=`));
+      expect(line, key).toBe(`${key}=`);
+    }
+    expect(out).toContain('PUSH_VAPID_SUBJECT=mailto:admin@example.com');
+    expect(out).not.toContain('tpl-');
+  });
+  it('replaces every duplicate key and keeps a single line', () => {
+    const out = composeCloneEnv(base, input, { jwtSecret: 'j', cronSecret: 'c' });
+    expect(out.match(/^SETUP_TOKEN=/gm)).toHaveLength(1);
+    expect(out).not.toContain('tpl-setup');
+  });
+  it('never writes literal undefined or null', () => {
+    const out = composeCloneEnv('', {}, {});
+    expect(out).not.toMatch(/=(?:undefined|null)\b/);
+  });
+  it('derives the owner WhatsApp number from the restaurant phone', () => {
+    const out = composeCloneEnv(base, input, { jwtSecret: 'j', cronSecret: 'c' });
+    expect(out).toContain('NEXT_PUBLIC_OWNER_WA_NUMBER=919812345678');
   });
 });
 
