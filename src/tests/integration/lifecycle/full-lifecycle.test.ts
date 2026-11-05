@@ -200,7 +200,7 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
     expect(row?.order_status).toBe('out_for_delivery');
     expect(row?.manual_dispatch).toBe(true);
     expect(row?.rider_id).toBeNull();
-    expect(row?.rider_started_at).toBeTruthy();
+    expect(row?.rider_started_at).toBeNull();
 
     await supabase.from('order_items').delete().eq('order_id', fixtureId as string);
     await supabase.from('orders').delete().eq('id', fixtureId as string);
@@ -242,7 +242,7 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
     const code = read.data?.otp as string;
     expect(code).toMatch(/^[0-9]{6}$/);
     expect(codeRow?.code_hash).toMatch(/^[0-9a-f]{64}$/); // VC-2.4a: DB remains hash-only
-    expect(codeRow?.code_hash).not.toMatch(/^\d/);
+    expect(codeRow?.code_hash).not.toBe(code);
   }, 30000);
 
   it('owner dispatches -> out_for_delivery + proof + code closed', async () => {

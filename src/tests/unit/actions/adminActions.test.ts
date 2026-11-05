@@ -180,6 +180,7 @@ describe('adminActions', () => {
         order_status: 'out_for_delivery',
         pickup_otp_verified_at: expect.any(String),
         manual_dispatch: true,
+        manual_dispatch_note: 'Admin forced out-for-delivery: pickup verified in person',
       }));
     });
 

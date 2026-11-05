@@ -916,8 +916,6 @@ describe('ownerActions', () => {
       expect(rec.riderId).toBe(RIDER_ID);
       expect(rec.riderName).toBe('Rider X');
       expect(typeof rec.tripKm).toBe('number');
-      expect(typeof rec.ownerSaving).toBe('number');
-      expect(rec.ownerSaving).toBeGreaterThanOrEqual(0);
       expect(rec.tripKm).toBeGreaterThan(0);
     });
 
@@ -1241,6 +1239,28 @@ describe('ownerActions', () => {
       await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
         { duration_seconds: 1200, eta_minutes: 30 },
+        { count: 'exact' },
+      );
+    });
+
+    it('rounds the batched trip duration before writing stop-2 duration_seconds (T-006 class)', async () => {
+      const orderAForRound = { ...orderARow, duration_seconds: 600 };
+      const orderBForRound = { ...orderBRow, duration_seconds: 720 };
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAForRound, error: null })
+        .mockResolvedValueOnce({ data: orderBForRound, error: null })
+        .mockResolvedValueOnce({ data: riderRow, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({
+        ...tripRoute,
+        distanceKm: 3.0,
+        durationSeconds: 1199.6,
+      });
+      mocks.mockRpc.mockResolvedValueOnce({ error: null });
+      mocks.mockIn.mockResolvedValueOnce({ error: null });
+
+      await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ duration_seconds: 1200 }),
         { count: 'exact' },
       );
     });

@@ -328,17 +328,8 @@ function OrderCardInner({
         {/* Post-hoc merge banner (B4): both stops already held by one rider */}
         {showMerge && (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
-            <p className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
-              <Zap size={13} className="shrink-0" />
-              <span>
-                {`Both stops already with ${mergeAlert.riderName || 'Rider'} — tap Merge to combine into 1 trip.`}
-              </span>
-            </p>
             <p className="text-[10px] font-bold text-emerald-700">
               {`Solo ₹${mergeAlert.soloA}+₹${mergeAlert.soloB} → Trip ₹${mergeAlert.tripEarning}`}
-            </p>
-            <p className="text-[10px] font-bold text-emerald-700">
-              {`window closes when rider taps Start Riding`}
             </p>
             <div className="flex gap-2">
               <button

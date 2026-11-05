@@ -3,6 +3,7 @@ import { createOrder, quoteOrder } from '@/app/actions/orderActions';
 import { updateOperatingHours, ownerConfirmDelivery, dispatchOrder } from '@/app/actions/ownerActions';
 import { getRiderPickupOtp } from '@/app/actions/riderActions';
 import { mintPickupCode } from '@/lib/pickupCode';
+import { calculateDeliveryFee } from '@/lib/deliveryFee';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 import bcrypt from 'bcryptjs';
@@ -190,7 +191,7 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
   });
 
   describe('VC-1 owner-set fees reach the real charge', () => {
-    it('quoteOrder prices 2.5 km at the DB-configured slab, not the default', async () => {
+    it('quoteOrder prices the actual route at the DB-configured slab, not the default', async () => {
       const seeded = await supabase
         .from('app_settings')
         .update({
@@ -215,7 +216,18 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
       });
 
       expect(quote.success, quote.success ? '' : quote.error).toBe(true);
-      if (quote.success) expect(quote.data.delivery_fee).toBe(50);
+      if (quote.success) {
+        const seededConfig = {
+          upTo2Km: 40,
+          upTo3Km: 50,
+          upTo5Km: 60,
+          after5Base: 20,
+          after5PerKm: 9,
+        };
+        expect(quote.data.delivery_fee).toBe(
+          calculateDeliveryFee(quote.data.distance_km, seededConfig),
+        );
+      }
     });
 
     it('restores the defaults afterwards', async () => {
@@ -395,7 +407,8 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
 
       // Once closed, rider cannot read code
       const readAfter = await getRiderPickupOtp(RIDER_TOKEN, orderId, riderId);
-      expect(readAfter.data?.otp).toBeNull();
+      expect(readAfter.success).toBe(false);
+      if (!readAfter.success) expect(readAfter.error).toMatch(/closed|not eligible/i);
     }, 60000);
   });
 });

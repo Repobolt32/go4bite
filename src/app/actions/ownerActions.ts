@@ -116,7 +116,7 @@ export async function acceptOrder(orderId: string) {
   if ((distanceKm === null || durationSeconds === null) && order.lat != null && order.lng != null) {
     const est = estimateRoadRoute(getRestoCoordinates(), { lat: order.lat, lng: order.lng });
     if (distanceKm === null) distanceKm = est.distanceKm;
-    if (durationSeconds === null) durationSeconds = est.durationSeconds;
+    if (durationSeconds === null) durationSeconds = Math.round(est.durationSeconds);
   }
 
   // BUG-031: never accept blind — without a distance the rider payout and
@@ -540,7 +540,6 @@ export interface BatchRecommendationResult {
   riderName: string;
   orderAId: string;
   tripKm: number;
-  ownerSaving: number;
 }
 
 interface BatchOrderRow {
@@ -715,7 +714,6 @@ export async function getBatchRecommendations(): Promise<{
         riderName: riderLookup.get(riderId) || '',
         orderAId: p.orderA.id,
         tripKm: Math.round(verdict.tripKm * 100) / 100,
-        ownerSaving: 0,
       });
     }
     return { success: true, data: results };
@@ -866,7 +864,6 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
     // convention: 2nd stop carries no separate pickup pay).
     const earningFirstStop = feeFirst;
     const earningSecondStop = feeSecond + tripDead;
-    const ownerSaving = 0;
 
     const batchId = randomUUID();
     const { error: rpcError } = await supabaseAdmin.rpc('join_batch', {
@@ -896,7 +893,7 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
       const { error: etaError } = await supabaseAdmin
         .from('orders')
         .update(
-          { duration_seconds: tripRoute.durationSeconds, eta_minutes: Math.ceil(batchedEtaMinEffective + PROMISE_BUFFER_MIN) },
+          { duration_seconds: Math.round(tripRoute.durationSeconds), eta_minutes: Math.ceil(batchedEtaMinEffective + PROMISE_BUFFER_MIN) },
           { count: 'exact' },
         )
         .eq('id', secondId)
@@ -919,7 +916,6 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
         riderId: rider.id,
         riderName: rider.name || '',
         tripKm,
-        ownerSaving,
       },
     };
   } catch (err) {
@@ -938,15 +934,14 @@ export interface LostBatchAlert {
   soloA: number;
   soloB: number;
   tripEarning: number;
-  ownerSaving: number;
 }
 
 /**
  * Post-hoc merge (B4): surface same-rider solo pairs that SHOULD be one trip.
  * Read-only advisory — polled on the existing 5 s dashboard cycle. Only
- * actionable alerts (ownerSaving > 0; a ₹0 "saving" is not a lost batch).
- * Rider online status is ignored per G1 (both stops are already held);
- * inactive riders are excluded. Spec: BATCH-NIGHTLY-PROMPT.md Phase 2c.
+ * feasible alerts are surfaced. Rider online status is ignored per G1 (both
+ * stops are already held); inactive riders are excluded.
+ * Spec: BATCH-NIGHTLY-PROMPT.md Phase 2c.
  */
 export async function getLostBatchAlerts(): Promise<{
   success: boolean;
@@ -1059,7 +1054,6 @@ export async function getLostBatchAlerts(): Promise<{
         soloA: calculateRiderPayout(verdict.distA, payoutConfig),
         soloB: calculateRiderPayout(verdict.distB, payoutConfig),
         tripEarning: priceTrip(verdict.distA, verdict.distB, payoutConfig).tripEarning,
-        ownerSaving: 0,
       });
     }
     return { success: true, data: alerts };
@@ -1236,7 +1230,6 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
     // convention: 2nd stop carries no separate pickup pay).
     const earningFirstStop = feeFirst;
     const earningSecondStop = feeSecond + tripDead;
-    const ownerSaving = 0;
 
     const batchId = randomUUID();
     const { error: rpcError } = await supabaseAdmin.rpc('join_batch_held_pair', {
@@ -1266,7 +1259,7 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
       const { error: etaError } = await supabaseAdmin
         .from('orders')
         .update(
-          { duration_seconds: tripRoute.durationSeconds, eta_minutes: Math.ceil(batchedEtaMinEffective + PROMISE_BUFFER_MIN) },
+          { duration_seconds: Math.round(tripRoute.durationSeconds), eta_minutes: Math.ceil(batchedEtaMinEffective + PROMISE_BUFFER_MIN) },
           { count: 'exact' },
         )
         .eq('id', secondId)
@@ -1289,7 +1282,6 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
         riderId: rider.id,
         riderName: rider.name || '',
         tripKm,
-        ownerSaving,
       },
     };
   } catch (err) {
