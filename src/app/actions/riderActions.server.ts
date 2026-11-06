@@ -15,7 +15,9 @@ import { logger } from '@/lib/logger';
 import { estimateRoadRoute, estimateTripRoute, isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops, haversineKm } from '@/lib/batch';
 import { isOrderStale } from '@/lib/orderStaleness';
 import { recordRiderLocation } from '@/lib/riderLocationWrite';
-import { decryptPickupOtp } from '@/lib/pickupOtp';
+import { decryptPickupOtp, pickupOtpMatches } from '@/lib/pickupOtp';
+import { PICKUP_CODE_LENGTH, PICKUP_CODE_MAX_ATTEMPTS, PICKUP_CODE_LOCKOUT_SECONDS } from '@/lib/pickupCode';
+import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import type { OrderRecord } from '@/types/orders';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
@@ -528,8 +530,134 @@ export async function startRiding(sessionToken: string, orderId: string, riderId
   // Out for delivery is reached when owner dispatches.
   return {
     success: false,
-    error: 'Order has not been dispatched by the restaurant yet (pickup code handshake required)',
+    error: 'Enter the pickup code shown at the restaurant to start delivery.',
   };
+}
+
+export async function verifyRiderPickupCode(
+  sessionToken: string,
+  orderId: string,
+  riderId: string,
+  code: string,
+) {
+  if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid order or rider ID' };
+  }
+
+  const normalized = code.trim();
+  const codePattern = new RegExp(`^\\d{${PICKUP_CODE_LENGTH}}$`);
+  if (!codePattern.test(normalized)) {
+    return { success: false, error: `Enter the ${PICKUP_CODE_LENGTH}-digit pickup code` };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success) return { success: false, error: session.error };
+  if (!session.session || session.session.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+
+  const orderLimit = rateLimit(`pickup_code_order_${orderId}`, 10);
+  const riderLimit = rateLimit(`pickup_code_rider_${riderId}`, 10);
+  if (!orderLimit.allowed || !riderLimit.allowed) {
+    return { success: false, error: 'Too many attempts. Try again shortly.' };
+  }
+
+  try {
+    const { data: order, error: orderErr } = await supabaseAdmin
+      .from('orders')
+      .select('id, rider_id, order_status, pickup_otp_verified_at')
+      .eq('id', orderId)
+      .single();
+
+    if (orderErr || !order) return { success: false, error: 'Order not found' };
+    if (order.rider_id !== riderId) return { success: false, error: 'Not your order' };
+
+    if (order.order_status === 'out_for_delivery' && order.pickup_otp_verified_at) {
+      // Idempotent retry: the first verification already dispatched the batch.
+      // The UI only needs success; the entry order id is enough here.
+      return { success: true, data: { orderIds: [orderId], alreadyDispatched: true } };
+    }
+    if (order.order_status !== 'ready') {
+      return { success: false, error: 'Order is not ready for pickup yet' };
+    }
+
+    const { data: codeRow, error: codeErr } = await supabaseAdmin
+      .from('order_pickup_codes')
+      .select('code_hash, closed_at, attempts, locked_until')
+      .eq('order_id', orderId)
+      .maybeSingle();
+
+    if (codeErr) {
+      logger.error('[verifyRiderPickupCode] code read failed:', codeErr);
+      return { success: false, error: 'Could not verify pickup code' };
+    }
+    if (!codeRow) {
+      return { success: false, error: 'Pickup code is not ready — ask the restaurant to refresh' };
+    }
+    if (codeRow.closed_at) {
+      return { success: false, error: 'Pickup code is no longer active' };
+    }
+    if (codeRow.locked_until && new Date(codeRow.locked_until).getTime() > Date.now()) {
+      return { success: false, error: 'Too many wrong attempts. Try again in a few minutes.' };
+    }
+
+    if (!pickupOtpMatches(normalized, codeRow.code_hash, orderId)) {
+      const { data: failure, error: failErr } = await supabaseAdmin.rpc(
+        'record_pickup_code_failure',
+        {
+          p_order_id: orderId,
+          p_max_attempts: PICKUP_CODE_MAX_ATTEMPTS,
+          p_lockout_seconds: PICKUP_CODE_LOCKOUT_SECONDS,
+        },
+      );
+
+      if (failErr) {
+        logger.error('[verifyRiderPickupCode] failure RPC failed:', failErr);
+        return { success: false, error: 'Incorrect pickup code' };
+      }
+
+      const attemptRow = Array.isArray(failure) ? failure[0] : failure;
+      if (attemptRow?.locked_until) {
+        return { success: false, error: 'Too many wrong attempts. Try again in a few minutes.' };
+      }
+
+      const attempts = attemptRow?.attempts ?? (codeRow.attempts ?? 0) + 1;
+      const remaining = Math.max(0, PICKUP_CODE_MAX_ATTEMPTS - attempts);
+      return {
+        success: false,
+        error: `Incorrect pickup code. ${remaining} attempt${remaining === 1 ? '' : 's'} left.`,
+      };
+    }
+
+    const { data: dispatched, error: verifyErr } = await supabaseAdmin.rpc(
+      'verify_pickup_code',
+      { p_order_id: orderId, p_rider_id: riderId },
+    );
+
+    if (verifyErr) {
+      logger.error('[verifyRiderPickupCode] verify RPC failed:', verifyErr);
+      return { success: false, error: 'Could not confirm pickup' };
+    }
+
+    const rows = (dispatched ?? []) as { order_id: string; dispatched: boolean }[];
+    if (rows.length === 0 || rows.some((row) => !row.dispatched)) {
+      return { success: false, error: 'Order is not ready to dispatch' };
+    }
+
+    const orderIds = rows.filter((row) => row.dispatched).map((row) => row.order_id);
+    for (const id of orderIds) {
+      revalidatePath(`/track/order/${id}`);
+      await ensureOrderRoutePolyline(id);
+    }
+    revalidatePath('/admin/orders');
+    revalidatePath('/admin/reports');
+    revalidatePath('/rider/dashboard');
+
+    return { success: true, data: { orderIds } };
+  } catch (err) {
+    logger.error('[verifyRiderPickupCode] failed:', err);
+    return { success: false, error: 'Could not confirm pickup' };
+  }
 }
 
 export async function getRiderPickupOtp(sessionToken: string, orderId: string, riderId: string) {

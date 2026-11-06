@@ -1902,7 +1902,7 @@ export async function getOrderPickupCode(orderId: string) {
   try {
     const { data: order, error: orderErr } = await supabaseAdmin
       .from('orders')
-      .select('order_status')
+      .select('order_status, restaurant_id')
       .eq('id', orderId)
       .single();
 
@@ -1912,13 +1912,25 @@ export async function getOrderPickupCode(orderId: string) {
       return { success: true, data: { code: null } };
     }
 
-    const { data: codeRow, error: codeErr } = await supabaseAdmin
-      .from('order_pickup_codes')
-      .select('code_enc, closed_at')
-      .eq('order_id', orderId)
-      .maybeSingle();
+    const readCode = async () => {
+      const { data, error } = await supabaseAdmin
+        .from('order_pickup_codes')
+        .select('code_enc, closed_at')
+        .eq('order_id', orderId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return data;
+    };
 
-    if (codeErr) return { success: false, error: codeErr.message };
+    let codeRow = await readCode();
+
+    // Pre-deploy orders may not have a row; mint lazily so the owner can show it.
+    if (!codeRow) {
+      const minted = await mintPickupCode(orderId, order.restaurant_id ?? null);
+      if (!minted.success) return { success: false, error: minted.error };
+      codeRow = await readCode();
+    }
+
     if (!codeRow || codeRow.closed_at) {
       return { success: true, data: { code: null } };
     }
