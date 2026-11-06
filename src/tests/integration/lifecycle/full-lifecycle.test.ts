@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { createOrder } from '@/app/actions/orderActions';
-import { acceptOrder as ownerAcceptOrder, markFoodReady, dispatchOrder } from '@/app/actions/ownerActions';
+import { acceptOrder as ownerAcceptOrder, markFoodReady, dispatchOrder, getOrderPickupCode } from '@/app/actions/ownerActions';
 import { updateOrderStatus } from '@/app/actions/adminActions';
 import {
   loginRider,
   acceptOrder as riderAcceptOrder,
   startRiding,
   markOrderAsDeliveredRider,
-  getRiderPickupOtp,
+  verifyRiderPickupCode,
 } from '@/app/actions/riderActions';
 import { getOrdersByPhone } from '@/app/actions/trackActions';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
@@ -58,6 +58,7 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
   let riderBId: string | null = null;
   let riderAToken: string | null = null;
   let menuItemId: string | null = null;
+  let pickupCode = '';
   let menuPrice = 0;
   let baseDeliveries = 0;
   let baseEarnings = 0;
@@ -231,22 +232,22 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
     expect(result.success).toBe(false);
   }, 60000);
 
-  it('rider reads the stable pickup code minted at accept', async () => {
+  it('owner reads the stable pickup code minted at accept', async () => {
     const { data: codeRow } = await supabase
       .from('order_pickup_codes')
       .select('code_hash, code_enc')
       .eq('order_id', orderId as string)
       .single();
-    const read = await getRiderPickupOtp(riderAToken as string, orderId as string, riderAId as string);
+    const read = await getOrderPickupCode(orderId as string);
     expect(read.success).toBe(true);
-    const code = read.data?.otp as string;
-    expect(code).toMatch(/^[0-9]{6}$/);
+    pickupCode = (read.data?.code as string) ?? '';
+    expect(pickupCode).toMatch(/^[0-9]{6}$/);
     expect(codeRow?.code_hash).toMatch(/^[0-9a-f]{64}$/); // VC-2.4a: DB remains hash-only
-    expect(codeRow?.code_hash).not.toBe(code);
+    expect(codeRow?.code_hash).not.toBe(pickupCode);
   }, 30000);
 
-  it('owner dispatches -> out_for_delivery + proof + code closed', async () => {
-    const result = await dispatchOrder(orderId as string);
+  it('rider enters the code -> out_for_delivery + proof + code closed', async () => {
+    const result = await verifyRiderPickupCode(riderAToken as string, orderId as string, riderAId as string, pickupCode);
     expect(result.success).toBe(true);
 
     const { data: order } = await supabase
@@ -255,7 +256,7 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
       .eq('id', orderId as string)
       .single();
     expect(order?.order_status).toBe('out_for_delivery');
-    expect(order?.manual_dispatch).toBe(true);
+    expect(order?.manual_dispatch).toBe(false);
     expect(order?.pickup_otp_verified_at).toBeTruthy();
     expect(order?.rider_started_at).toBeTruthy();
 
@@ -267,7 +268,7 @@ describe('Full Lifecycle: customer -> owner -> rider -> delivered', () => {
     expect(codeRow?.closed_at).toBeTruthy();
     expect(codeRow?.closed_reason).toBe('dispatched');
 
-    // deliver_order also requires the rider GPS at the drop location.
+    // deliver_order requires the rider GPS at the drop location.
     await supabase.from('riders').update({ current_location: { lat: 24.79, lng: 85.01 } }).eq('id', riderAId as string);
   }, 45000);
 

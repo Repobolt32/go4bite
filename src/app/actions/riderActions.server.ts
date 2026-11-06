@@ -15,7 +15,7 @@ import { logger } from '@/lib/logger';
 import { estimateRoadRoute, estimateTripRoute, isDelayBatchable, prepRemainingMinutes, PROMISE_BUFFER_MIN, suggestStops, haversineKm } from '@/lib/batch';
 import { isOrderStale } from '@/lib/orderStaleness';
 import { recordRiderLocation } from '@/lib/riderLocationWrite';
-import { decryptPickupOtp, pickupOtpMatches } from '@/lib/pickupOtp';
+import { pickupOtpMatches } from '@/lib/pickupOtp';
 import { PICKUP_CODE_LENGTH, PICKUP_CODE_MAX_ATTEMPTS, PICKUP_CODE_LOCKOUT_SECONDS } from '@/lib/pickupCode';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import type { OrderRecord } from '@/types/orders';
@@ -658,47 +658,6 @@ export async function verifyRiderPickupCode(
     logger.error('[verifyRiderPickupCode] failed:', err);
     return { success: false, error: 'Could not confirm pickup' };
   }
-}
-
-export async function getRiderPickupOtp(sessionToken: string, orderId: string, riderId: string) {
-  if (!isValidUUID(orderId) || !isValidUUID(riderId)) {
-    return { success: false, error: 'Invalid order or rider ID' };
-  }
-  const session = await verifyRiderToken(sessionToken);
-  if (!session.success) return { success: false, error: session.error };
-  if (!session.session || session.session.id !== riderId) {
-    return { success: false, error: 'Unauthorized: rider session does not match' };
-  }
-  const readLimit = rateLimit(`pickup_otp_read_${orderId}_${riderId}`, 20);
-  if (!readLimit.allowed) {
-    return { success: false, error: 'Too many requests — slow down.' };
-  }
-
-  const { data: order } = await supabaseAdmin
-    .from('orders')
-    .select('rider_id, order_status')
-    .eq('id', orderId)
-    .single();
-
-  if (order?.rider_id !== riderId) return { success: false, error: 'Not your order' };
-  if (order?.order_status !== 'preparing' && order?.order_status !== 'ready') {
-    return { success: false, error: 'Order is not eligible for pickup' };
-  }
-
-  const { data, error: codeErr } = await supabaseAdmin
-    .from('order_pickup_codes')
-    .select('code_enc, closed_at')
-    .eq('order_id', orderId)
-    .maybeSingle();
-
-  if (codeErr) return { success: false, error: codeErr.message };
-  if (!data || data.closed_at) {
-    return { success: false, error: 'Pickup code is closed' };
-  }
-
-  const otp = decryptPickupOtp(data.code_enc);
-  if (!otp) return { success: false, error: 'Pickup code unavailable' };
-  return { success: true, data: { otp, code: otp, expiresAt: null } };
 }
 
 export async function markOrderAsDeliveredRider(sessionToken: string, orderId: string, riderId: string) {

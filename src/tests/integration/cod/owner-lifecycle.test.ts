@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { createOrder } from '@/app/actions/orderActions';
-import { acceptOrder, markFoodReady, dispatchOrder } from '@/app/actions/ownerActions';
-import { acceptOrder as riderAcceptOrder, getRiderPickupOtp, markOrderAsDeliveredRider } from '@/app/actions/riderActions';
+import { acceptOrder, markFoodReady, getOrderPickupCode } from '@/app/actions/ownerActions';
+import { acceptOrder as riderAcceptOrder, verifyRiderPickupCode, markOrderAsDeliveredRider } from '@/app/actions/riderActions';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { Category } from '@/types/menu';
 import bcrypt from 'bcryptjs';
@@ -179,15 +179,20 @@ describe('COD Integration: Owner Lifecycle', () => {
     expect(readyOrder?.order_status).toBe('ready');
     expect(readyOrder?.food_ready_at).toBeTruthy();
 
-    // 5. Rider reads the stable pickup code minted at accept
-    const read = await getRiderPickupOtp('mock-rider-token', testOrderId as string, testRiderId as string);
+    // 5. Owner reads the stable pickup code minted at accept
+    const read = await getOrderPickupCode(testOrderId as string);
     expect(read.success).toBe(true);
-    const code = read.data?.otp as string;
+    const code = read.data?.code as string;
     expect(code).toMatch(/^[0-9]{6}$/);
 
-    // 6. Owner eye-checks code and dispatches -> out_for_delivery + proof + code closed
-    const dispatchResult = await dispatchOrder(testOrderId as string);
-    expect(dispatchResult.success).toBe(true);
+    // 6. Rider enters the code -> out_for_delivery + proof + code closed
+    const verifyResult = await verifyRiderPickupCode(
+      'mock-rider-token',
+      testOrderId as string,
+      testRiderId as string,
+      code
+    );
+    expect(verifyResult.success).toBe(true);
 
     const { data: outForDeliveryOrder } = await supabase
       .from('orders')
@@ -197,7 +202,7 @@ describe('COD Integration: Owner Lifecycle', () => {
 
     expect(outForDeliveryOrder?.order_status).toBe('out_for_delivery');
     expect(outForDeliveryOrder?.pickup_otp_verified_at).toBeTruthy();
-    expect(outForDeliveryOrder?.manual_dispatch).toBe(true);
+    expect(outForDeliveryOrder?.manual_dispatch).toBe(false);
     expect(outForDeliveryOrder?.rider_started_at).toBeTruthy();
 
     const { data: codeRow } = await supabase

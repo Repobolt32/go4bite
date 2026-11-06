@@ -49,7 +49,7 @@ A successful refund request is not a completed refund: `executeRefund` may leave
 | Customer ordering | [orderActions.ts](../src/app/actions/orderActions.ts) | `quoteOrder`, `createOrder`, `generateRazorpayOrder`, `verifyPaymentSignature`, `cancelOrder`, `sendHelpMessage`, `updateRefundStatus` | Public create/quote; customer session for order mutations; admin for `updateRefundStatus` |
 | Menu reads / import | [menuActions.ts](../src/app/actions/menuActions.ts), [menuImportActions.ts](../src/app/actions/menuImportActions.ts) | `getMenuData`, `extractMenuDraft` | Public read; setup token for import |
 | Offers | [offerActions.ts](../src/app/actions/offerActions.ts) | `getActiveOffers`, `getAllOffers`, `createOffer`, `updateOffer`, `toggleOffer`, `deleteOffer` | Public active read; admin writes |
-| Rider delivery | [riderActions.server.ts](../src/app/actions/riderActions.server.ts) (re-exported by [riderActions.ts](../src/app/actions/riderActions.ts)) | `loginRider`, `getRiderSession`, `acceptOrder`, `startRiding`, `getRiderPickupOtp`, `markOrderAsDeliveredRider`, `updateLocation` | Rider token; admin fallback on a few reads |
+| Rider delivery | [riderActions.server.ts](../src/app/actions/riderActions.server.ts) (re-exported by [riderActions.ts](../src/app/actions/riderActions.ts)) | `loginRider`, `getRiderSession`, `acceptOrder`, `startRiding`, `verifyRiderPickupCode`, `markOrderAsDeliveredRider`, `updateLocation` | Rider token; admin fallback on a few reads |
 | Rider management | [riderManagementActions.ts](../src/app/actions/riderManagementActions.ts) | `getAllRiders`, `createRider`, `toggleRiderStatus`, `resetRiderPassword` | Admin |
 | Customer tracking | [trackActions.ts](../src/app/actions/trackActions.ts) | `getOrderById`, `getOrdersByPhone`, `getRecentOrdersForSession`, `getOrderTrackingData`, `getCancelPreview`, `getRiderLocationForOrder` | Customer session; `getServerNow` public |
 | Ratings | [ratingActions.ts](../src/app/actions/ratingActions.ts) | `submitDishRatings`, `getOrderRatings`, `getDishRatingSummary`, `getDishRatingBreakdown` | Customer for submit/own read; admin breakdown |
@@ -74,7 +74,7 @@ Statuses are defined in [payment.ts](../src/types/payment.ts): `created`, `confi
 | `confirmed` | `cancelled` | `cancelOrder`, `updateOrderStatus` | Cancellation stage computed from age/rider/status |
 | `preparing` | `ready` | `markFoodReady`, `updateOrderStatus` | Prep status only; stamps `food_ready_at` |
 | `preparing` | `cancelled` | `cancelOrder`, `updateOrderStatus` | Pickup code closed |
-| `ready` | `out_for_delivery` | `dispatchOrder`, `updateOrderStatus` | Dispatch RPC re-checks `ready`; batched sibling must also be `ready` and rider online. Admin override stamps delivery proof |
+| `ready` | `out_for_delivery` | `verifyRiderPickupCode`, `dispatchOrder`, `updateOrderStatus` | Dispatch is `verifyRiderPickupCode` or the manual `dispatchOrder`. Batched sibling must also be `ready` and rider online. Admin override stamps delivery proof |
 | `ready` | `cancelled` | `cancelOrder`, `updateOrderStatus` | Pickup code closed |
 | `awaiting_pickup_otp` | `out_for_delivery` / `cancelled` | `updateOrderStatus` only | Accepted by the admin transition map; no current server action sets this status (reserved/legacy) |
 | `out_for_delivery` | `delivered` | `markOrderAsDeliveredRider`, `markDeliveredByOwner`, `ownerConfirmDelivery`, `updateOrderStatus`, `auto_complete_stuck_orders` | Rider path requires ownership, pickup proof, GPS proximity, batch stop order; owner path is riderless-only or an audited override; cron only closes riderless orders older than two hours |
@@ -104,11 +104,12 @@ Payment statuses are `pending`, `paid`, `failed`, `requires_refund`, `refund_pro
 ## OTP and idempotency boundaries
 
 Pickup code:
-- `acceptOrder` calls `mintPickupCode` in [pickupCode.ts](../src/lib/pickupCode.ts): a six-digit visual code, HMAC-hashed with the order ID, plus an AES-GCM encrypted copy for display. Active codes are unique per restaurant.
-- The owner reads it through `getOrderPickupCode`; the assigned rider reads it through `getRiderPickupOtp` while the order is `preparing` or `ready`. Reads are rate-limited.
-- Dispatch is the handshake: `dispatchOrder` calls the `dispatch_pickup_order` RPC, which sets `out_for_delivery`, stamps `pickup_otp_verified_at`, and closes the code in one transaction. The admin forced transition stamps the same proof with an audit note.
-- Delivery actions refuse rows without `pickup_otp_verified_at`; `ownerConfirmDelivery` also refuses without it. Cancellation closes the code via `closePickupCode`; the dispatch RPC closes it itself.
-- The rider does not submit the pickup code to a server action; the owner-side dispatch records the handover.
+- `acceptOrder` calls `mintPickupCode` in [pickupCode.ts](../src/lib/pickupCode.ts): a six-digit code, HMAC-hashed with the order ID, plus an AES-GCM encrypted copy for the owner panel. Active codes are unique per restaurant.
+- The owner panel displays the code; the rider app only accepts it. `verifyRiderPickupCode` compares the submitted code to the hash and calls the `verify_pickup_code` RPC, which sets `out_for_delivery`, stamps `pickup_otp_verified_at`, sets `manual_dispatch = false`, and closes the code in one transaction.
+- Wrong codes increment `order_pickup_codes.attempts`; after `PICKUP_CODE_MAX_ATTEMPTS` the row locks for `PICKUP_CODE_LOCKOUT_SECONDS`.
+- `dispatchOrder` remains the audited manual fallback (`manual_dispatch = true`) for a rider who cannot enter the code. Cancellation closes the code via `closePickupCode`; the dispatch RPC closes it itself.
+- Delivery actions refuse rows without `pickup_otp_verified_at`; `ownerConfirmDelivery` also refuses without it.
+- The admin forced transition still stamps the same proof with an audit note.
 
 Return OTP:
 - Stage-3 cancellation inserts `order_returns` and calls `ensureReturnOtp` in [otpIssuer.ts](../src/lib/otpIssuer.ts). The owner displays it with `getOrderReturnOtp`; the assigned rider verifies with `verifyReturnHandbackOtp`.

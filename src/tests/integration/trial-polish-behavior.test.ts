@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { createOrder, quoteOrder } from '@/app/actions/orderActions';
-import { updateOperatingHours, ownerConfirmDelivery, dispatchOrder } from '@/app/actions/ownerActions';
-import { getRiderPickupOtp } from '@/app/actions/riderActions';
+import { updateOperatingHours, ownerConfirmDelivery, getOrderPickupCode } from '@/app/actions/ownerActions';
+import { verifyRiderPickupCode } from '@/app/actions/riderActions';
 import { mintPickupCode } from '@/lib/pickupCode';
 import { calculateDeliveryFee } from '@/lib/deliveryFee';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
@@ -363,8 +363,8 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
     }, 60000);
   });
 
-  describe('Stable visual pickup code: mint -> rider reads -> owner dispatches', () => {
-    it('mints on accept/ready -> rider reads -> owner dispatch sets out_for_delivery + proof and closes code', async () => {
+  describe('Rider-entered pickup code: owner displays -> rider verifies', () => {
+    it('mints on accept -> owner reads -> rider verify sets out_for_delivery + proof and closes code', async () => {
       const riderId = await seedTestRider();
       const orderId = await seedCodOrder({ rider_id: riderId });
       authMocks.verifyRiderToken.mockResolvedValue({ success: true, session: { id: riderId } });
@@ -372,9 +372,9 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
       const mint = await mintPickupCode(orderId, null);
       expect(mint.success).toBe(true);
 
-      const read = await getRiderPickupOtp(RIDER_TOKEN, orderId, riderId);
+      const read = await getOrderPickupCode(orderId);
       expect(read.success).toBe(true);
-      const code = read.data?.otp as string;
+      const code = read.data?.code as string;
       expect(code).toMatch(/^[0-9]{6}$/);
 
       const { data: codeRow } = await supabase
@@ -385,8 +385,8 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
       expect(codeRow?.code_hash).toMatch(/^[0-9a-f]{64}$/);
       expect(codeRow?.closed_at).toBeNull();
 
-      const dispatch = await dispatchOrder(orderId);
-      expect(dispatch.success).toBe(true);
+      const verify = await verifyRiderPickupCode(RIDER_TOKEN, orderId, riderId, code);
+      expect(verify.success).toBe(true);
 
       const { data: order } = await supabase
         .from('orders')
@@ -395,7 +395,7 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
         .single();
       expect(order?.order_status).toBe('out_for_delivery');
       expect(order?.pickup_otp_verified_at).toBeTruthy();
-      expect(order?.manual_dispatch).toBe(true);
+      expect(order?.manual_dispatch).toBe(false);
 
       const { data: closedCodeRow } = await supabase
         .from('order_pickup_codes')
@@ -405,10 +405,11 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
       expect(closedCodeRow?.closed_at).toBeTruthy();
       expect(closedCodeRow?.closed_reason).toBe('dispatched');
 
-      // Once closed, rider cannot read code
-      const readAfter = await getRiderPickupOtp(RIDER_TOKEN, orderId, riderId);
-      expect(readAfter.success).toBe(false);
-      if (!readAfter.success) expect(readAfter.error).toMatch(/closed|not eligible/i);
+      // Idempotent: the order is already dispatched with proof, so a retry
+      // succeeds without a second RPC dispatch.
+      const verifyAgain = await verifyRiderPickupCode(RIDER_TOKEN, orderId, riderId, code);
+      expect(verifyAgain.success).toBe(true);
+      expect(verifyAgain.data?.alreadyDispatched).toBe(true);
     }, 60000);
   });
 });
