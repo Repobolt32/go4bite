@@ -9,7 +9,7 @@ import {
   readTestRow,
   anonCentralFetch,
   validCodInput,
-  countOrdersThisMonth,
+  countBillableOrdersThisMonth,
 } from './license-helpers';
 import { checkLicense, parsePlanExpiryMs, resetLicenseCache } from '@/lib/license';
 import { logger } from '@/lib/logger';
@@ -22,6 +22,7 @@ dotenv.config();
 const mocks = vi.hoisted(() => ({
   mockSelect: vi.fn(),
   mockSingle: vi.fn(),
+  mockMaybeSingle: vi.fn(),
   mockEq: vi.fn(),
   mockNeq: vi.fn(),
   mockIn: vi.fn(),
@@ -37,6 +38,7 @@ const authMocks = vi.hoisted(() => ({
   verifyCustomerSession: vi.fn(),
   signCustomerSession: vi.fn(),
   verifyAdminSession: vi.fn(),
+  signAdminSession: vi.fn(),
 }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
@@ -59,6 +61,7 @@ vi.mock('@/lib/auth', () => ({
   verifyCustomerSession: authMocks.verifyCustomerSession,
   signCustomerSession: authMocks.signCustomerSession,
   verifyAdminSession: authMocks.verifyAdminSession,
+  signAdminSession: authMocks.signAdminSession,
 }));
 
 vi.mock('next/headers', () => ({
@@ -106,6 +109,7 @@ describe('license sad path (live central DB)', () => {
     is: mocks.mockIs,
     gte: mocks.mockGte,
     single: mocks.mockSingle,
+    maybeSingle: mocks.mockMaybeSingle,
   };
 
   beforeEach(async () => {
@@ -127,12 +131,13 @@ describe('license sad path (live central DB)', () => {
     delete process.env.LICENSE_FAIL_MODE;
 
     resetLicenseCache();
-    liveMonthOrders = (await countOrdersThisMonth()).all;
+    liveMonthOrders = await countBillableOrdersThisMonth();
 
     currentTable = '';
     mocks.mockFrom.mockReset();
     mocks.mockSelect.mockReset();
     mocks.mockSingle.mockReset();
+    mocks.mockMaybeSingle.mockReset();
     mocks.mockEq.mockReset();
     mocks.mockNeq.mockReset();
     mocks.mockIn.mockReset();
@@ -144,9 +149,12 @@ describe('license sad path (live central DB)', () => {
     authMocks.verifyCustomerSession.mockReset();
     authMocks.signCustomerSession.mockReset();
     authMocks.verifyAdminSession.mockReset();
+    authMocks.signAdminSession.mockReset();
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9876543210', orderIds: [] } });
     authMocks.signCustomerSession.mockResolvedValue('mock-jwt');
     authMocks.verifyAdminSession.mockResolvedValue({ success: true });
+    authMocks.signAdminSession.mockResolvedValue('mock-admin-jwt');
+    mocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     mocks.headerGet.mockReturnValue('127.0.0.1');
 
     mocks.mockFrom.mockImplementation((table: string) => {
@@ -298,18 +306,16 @@ describe('license sad path (live central DB)', () => {
     expect(rows[0]).toHaveProperty('active');
   });
 
-  it('S10: cancelled orders COUNT toward the monthly quota (decision #1)', async () => {
-    const counts = await countOrdersThisMonth();
+  it('S10: only delivered, non-refunded orders count toward the monthly quota (P7)', async () => {
+    const billable = await countBillableOrdersThisMonth();
     const res = await getMonthlyUsage();
     expect(res.success).toBe(true);
-    expect(res.data!.ordersUsed).toBe(counts.all);
-    // Decision #1 is about the query shape, not today's data: the only filter
-    // is `deleted_at IS NULL`; any status filter would exclude cancelled
-    // orders from the quota. Asserted here so the guard is non-vacuous even
-    // when the drill month has zero cancelled orders.
+    expect(res.data!.ordersUsed).toBe(billable);
+    // P7: cancelled/failed/refunded attempts never happened for billing.
     expect(mocks.mockIs).toHaveBeenCalledWith('deleted_at', null);
-    const statusFilters = mocks.mockEq.mock.calls.filter((c) => String(c[0]).includes('order_status'));
-    expect(statusFilters).toEqual([]);
+    expect(mocks.mockEq).toHaveBeenCalledWith('order_status', 'delivered');
+    expect(mocks.mockNeq).toHaveBeenCalledWith('payment_status', 'refunded');
+    expect(mocks.mockNeq).toHaveBeenCalledWith('payment_status', 'requires_refund');
   });
 
   it('S11: mid-month downgrade → row included_orders wins, overage uses it (decision #9)', async () => {

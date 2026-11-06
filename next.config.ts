@@ -68,6 +68,11 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
+    optimizePackageImports: ['framer-motion'],
     serverActions: {
       bodySizeLimit: '10mb',
       // Getter (not a static array) so the profile follows NODE_ENV at access
@@ -94,6 +99,7 @@ const nextConfig: NextConfig = {
   },
 
   images: {
+    formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       {
         protocol: 'https',

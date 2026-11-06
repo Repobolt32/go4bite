@@ -247,7 +247,7 @@ export async function quoteDeliveryFee(
   lat: number,
   lng: number
 ): Promise<{ success: true; data: { distanceKm: number; deliveryFee: number } } | { success: false; error: string }> {
-  const [{ getRestoCoordinatesFromDb }, { calculateDeliveryFee }, { getDeliveryFeeConfig }] = await Promise.all([
+  const [{ getCachedRestoCoordinatesFromDb }, { calculateDeliveryFee }, { getCachedDeliveryFeeConfig }] = await Promise.all([
     import('@/lib/restoLocation'),
     import('@/lib/deliveryFee'),
     import('@/lib/deliveryFeeConfig'),
@@ -257,12 +257,12 @@ export async function quoteDeliveryFee(
   }
   let origin: { lat: number; lng: number };
   try {
-    origin = await getRestoCoordinatesFromDb();
+    origin = await getCachedRestoCoordinatesFromDb();
   } catch (err) {
     logger.error('[quoteDeliveryFee] restaurant coordinates missing:', err);
     return { success: false, error: 'Restaurant location not configured' };
   }
-  const feeConfig = await getDeliveryFeeConfig();
+  const feeConfig = await getCachedDeliveryFeeConfig();
   const route = await getGoogleMapsRouteData(origin.lat, origin.lng, lat, lng);
   if (!route) {
     return { success: false, error: 'route_unavailable' };

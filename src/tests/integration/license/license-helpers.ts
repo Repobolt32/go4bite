@@ -127,3 +127,21 @@ export async function countOrdersThisMonth(): Promise<{ all: number; cancelled: 
 
   return { all: await countOf(''), cancelled: await countOf('&order_status=eq.cancelled') };
 }
+
+/** P7: billable = delivered and not refunded/requires_refund. */
+export async function countBillableOrdersThisMonth(): Promise<number> {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY;
+  if (!base || !key) throw new Error('Missing Supabase env for order count');
+
+  const { getIstBillingMonthStart } = await import('@/lib/plans');
+  const since = encodeURIComponent(getIstBillingMonthStart());
+  const res = await fetch(
+    `${base}/rest/v1/orders?select=id&created_at=gte.${since}&deleted_at=is.null` +
+      '&order_status=eq.delivered&payment_status=neq.refunded&payment_status=neq.requires_refund&limit=1',
+    { headers: { apikey: key, Authorization: `Bearer ${key}`, Prefer: 'count=exact' } }
+  );
+  if (!res.ok) throw new Error(`order count failed ${res.status}`);
+  const total = (res.headers.get('content-range') ?? '').split('/')[1];
+  return total ? parseInt(total, 10) : 0;
+}

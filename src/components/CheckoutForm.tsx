@@ -4,9 +4,8 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/hooks/useCart';
 import { createOrder, generateRazorpayOrder, verifyPaymentSignature, quoteOrder, cancelOrder } from '@/app/actions/orderActions';
-import { getPublicPaymentConfig } from '@/app/actions/paymentSettingsActions';
-import { getPublicCheckoutConfig } from '@/app/actions/restaurantProfileActions';
 import { getActiveOffers } from '@/app/actions/offerActions';
+import { getCheckoutBootstrap } from '@/app/actions/checkoutBootstrapActions';
 import { applyOffers, type ActiveOffer, type OfferResult } from '@/lib/offers';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Phone, User, MapPin, CreditCard, Loader2, Navigation, Tag, RefreshCw, AlertTriangle } from 'lucide-react';
@@ -124,6 +123,10 @@ export default function CheckoutForm({
   };
 
   useEffect(() => {
+    router.prefetch?.('/checkout/success');
+  }, [router]);
+
+  useEffect(() => {
     if (mounted && items.length === 0) clearCheckoutIdempotencyKey();
   }, [mounted, items.length]);
 
@@ -181,35 +184,7 @@ export default function CheckoutForm({
   });
   const isTestMode = paymentCfg.keyId?.startsWith('rzp_test_') ?? false;
 
-  useEffect(() => {
-    let cancelled = false;
-    getPublicPaymentConfig()
-      .then((cfg) => {
-        if (!cancelled) setPaymentCfg({ enabled: cfg.onlinePayEnabled, keyId: cfg.keyId });
-      })
-      .catch(() => {
-        // keep the env-based initial config
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const [taxCfg, setTaxCfg] = useState({ taxEnabled: false, gstRate: 5 });
-  useEffect(() => {
-    let cancelled = false;
-    getPublicCheckoutConfig()
-      .then((res) => {
-        if (!cancelled && res.success && res.data) {
-          setTaxCfg(res.data);
-          onTaxConfigChange?.(res.data);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [onTaxConfigChange]);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -228,6 +203,11 @@ export default function CheckoutForm({
   const [savingAddress, setSavingAddress] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showMap, setShowMap] = useState(false);
+  const [mapScriptNeeded, setMapScriptNeeded] = useState(false);
+
+  useEffect(() => {
+    if (showMap) setMapScriptNeeded(true);
+  }, [showMap]);
   // Map preview center shown for a MANUAL pin drop when no verified coords
   // exist (e.g. geolocation denied). Never treated as a delivery location:
   // formData.lat/lng stay null so submit remains disabled until the user
@@ -251,6 +231,36 @@ export default function CheckoutForm({
   const dragListenerRef = useRef<MapsEventListener | null>(null);
   const [offersLoading, setOffersLoading] = useState(false);
   const [isRazorpayReady, setIsRazorpayReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setOffersLoading(true);
+    getCheckoutBootstrap()
+      .then((res) => {
+        if (cancelled || !res.success || !res.data) return;
+        const { payment, tax, offers } = res.data;
+        setPaymentCfg({ enabled: payment.onlinePayEnabled, keyId: payment.keyId });
+        setTaxCfg(tax);
+        onTaxConfigChange?.(tax);
+        if (Array.isArray(offers) && offers.length > 0) {
+          setActiveOffers(offers.map((o: Record<string, unknown>) => ({
+            id: o.id as string,
+            type: o.type as 'discount_percent' | 'free_delivery',
+            config: o.config as ActiveOffer['config'],
+          })));
+        }
+      })
+      .catch(() => {
+        // keep env-based fallback
+      })
+      .finally(() => {
+        if (!cancelled) setOffersLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [onTaxConfigChange]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && typeof window.Razorpay !== 'undefined') {
@@ -290,10 +300,9 @@ export default function CheckoutForm({
     } finally {
       setOffersLoading(false);
     }
-  }, []);
+  }, [setOffersLoading, setActiveOffers]);
 
   useEffect(() => {
-    fetchOffers();
     if (typeof window !== 'undefined') {
       try {
         setSavedAddresses(readAddressBook());
@@ -1306,21 +1315,23 @@ export default function CheckoutForm({
         }}
       />
 
-      <Script
-        id="google-maps-js"
-        src={`https://maps.googleapis.com/maps/api/js?key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}`}
-        strategy="lazyOnload"
-        onLoad={() => {
-          console.log('[GoogleMap] script loaded successfully');
-          setIsMapScriptLoaded(true);
-          setMapLoadError(null);
-        }}
-        onError={() => {
-          console.error('[GoogleMap] script failed to load');
-          setIsMapScriptLoaded(false);
-          setMapLoadError('Google Maps failed to load. Please check your connection or try again.');
-        }}
-      />
+      {mapScriptNeeded && (
+        <Script
+          id="google-maps-js"
+          src={`https://maps.googleapis.com/maps/api/js?key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}`}
+          strategy="afterInteractive"
+          onLoad={() => {
+            console.log('[GoogleMap] script loaded successfully');
+            setIsMapScriptLoaded(true);
+            setMapLoadError(null);
+          }}
+          onError={() => {
+            console.error('[GoogleMap] script failed to load');
+            setIsMapScriptLoaded(false);
+            setMapLoadError('Google Maps failed to load. Please check your connection or try again.');
+          }}
+        />
+      )}
 
       {priceConfirm && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50" role="dialog" aria-modal="true">

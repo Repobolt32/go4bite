@@ -5,7 +5,9 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Bike } from 'lucide-react';
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
-import LiveRiderMap from '@/components/LiveRiderMap';
+import dynamic from 'next/dynamic';
+
+const LiveRiderMap = dynamic(() => import('@/components/LiveRiderMap'), { ssr: false });
 import { restaurant } from '../../config/restaurant';
 import type { CancelRefundPreview } from '@/lib/cancellation';
 

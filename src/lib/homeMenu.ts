@@ -4,7 +4,9 @@ import { validateCategories, validateMenuItems } from '@/lib/menuValidation';
 import { logger } from '@/lib/logger';
 import type { HomeMenuData } from '@/types/menu';
 
-async function loadHomeMenu(): Promise<HomeMenuData | null> {
+export const MENU_ITEM_PERF_COLUMNS = 'id, name, price, category_id, image_url, description, tags, is_available, is_veg' as const;
+
+export async function loadHomeMenu(): Promise<HomeMenuData | null> {
   try {
     const [catResult, itemResult] = await Promise.all([
       supabase
@@ -12,7 +14,7 @@ async function loadHomeMenu(): Promise<HomeMenuData | null> {
         .select('id, name, display_order, is_active')
         .order('display_order')
         .eq('is_active', true),
-      supabase.from('menu_items').select('*').order('name'),
+      supabase.from('menu_items').select('id, name, price, category_id, image_url, description, tags, is_available, is_veg').order('name'),
     ]);
 
     if (itemResult.error) {
@@ -40,8 +42,8 @@ async function loadHomeMenu(): Promise<HomeMenuData | null> {
       .map((item) => ({
         ...item,
         category: item.category_id
-          ? (categoryMap.get(item.category_id) || item.category || 'Other')
-          : (item.category || 'Other'),
+          ? (categoryMap.get(item.category_id) || 'Other')
+          : 'Other',
       }));
 
     const validated = validateMenuItems(mapped);

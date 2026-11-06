@@ -18,6 +18,7 @@ vi.mock('@/lib/auth', () => ({
 import { getMonthlyUsage } from '@/app/actions/usageActions';
 import { getLicensePlanInfo, checkLicense, resetLicenseCache } from '@/lib/license';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { countBillableOrdersThisMonth } from './license-helpers';
 
 const DRILL_ID = 'test-drill-resto';
 
@@ -53,7 +54,8 @@ describe('live credit system core logic (real central DB)', () => {
     expect(state).toBe('active');
   });
 
-  it('getMonthlyUsage counts real IST-month orders and computes overage', async () => {
+  it('getMonthlyUsage counts real IST-month billable orders and computes overage', async () => {
+    const billable = await countBillableOrdersThisMonth();
     const res = await getMonthlyUsage();
     expect(res.success).toBe(true);
     const d = res.data!;
@@ -62,9 +64,9 @@ describe('live credit system core logic (real central DB)', () => {
     expect(d.priceINR).toBe(999);
     expect(d.includedOrders).toBe(1);
     expect(d.unlimited).toBe(false);
-    expect(d.ordersUsed).toBeGreaterThanOrEqual(2);
-    expect(d.overageOrders).toBe(d.ordersUsed - 1);
-    expect(d.overageChargeINR).toBe(Math.round((d.ordersUsed - 1) * 2.5 * 100) / 100);
+    expect(d.ordersUsed).toBe(billable);
+    expect(d.overageOrders).toBe(Math.max(0, billable - 1));
+    expect(d.overageChargeINR).toBe(Math.round(Math.max(0, billable - 1) * 2.5 * 100) / 100);
     expect(d.licenseState).toBe('active');
     expect(d.priceLocked).toBe(false);
     expect(d.daysUntilExpiry).toBeGreaterThan(0);

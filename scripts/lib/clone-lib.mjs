@@ -2,7 +2,12 @@ import crypto from 'node:crypto';
 
 const SLUG_RE = /^[a-z0-9-]{3,40}$/;
 const SUPABASE_URL_RE = /^https:\/\/[a-z0-9_-]+\.supabase\.co\/?$/i;
-const SKIP = new Set(['node_modules', '.next', '.git', 'release', 'onboarding', 'coverage', '.chrome-profile', '.planning', 'redirect-app']);
+const SKIP = new Set([
+  'node_modules', '.next', '.git', 'release', 'onboarding', 'coverage', '.chrome-profile',
+  '.planning', 'redirect-app', '.vercel', '.next-drill', '.next-keyless', 'test-results',
+  'playwright-report', 'artifacts', 'out', 'ref', '.worktrees', '.superpowers', '.kiro',
+  '.tavily', '.agents', '.claude', '.opencode',
+]);
 
 const CLONE_SUPABASE_ENV = {
   supabaseUrl: 'CLONE_SUPABASE_URL',

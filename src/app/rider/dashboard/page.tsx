@@ -24,6 +24,7 @@ import { usePushRegistration } from '@/hooks/usePushRegistration';
 import { useRiderOnlineSync } from '@/components/rider/useRiderOnlineSync';
 import { useToast } from '@/components/ui/ToastProvider';
 import { readDashCache, writeDashCache, clearDashCache } from '@/lib/riderDashCache';
+import { hideRiderSplash } from '@/lib/capacitorSplash';
 
 interface RiderSession {
   id: string;
@@ -147,6 +148,7 @@ export default function RiderDashboardPage() {
       }
 
       const result = await getRiderSession();
+      hideRiderSplash();
       if (cancelled) return;
       if (!result.success || !result.rider || !result.token) {
         clearDashCache();

@@ -18,6 +18,7 @@ dotenv.config();
 const mocks = vi.hoisted(() => ({
   mockSelect: vi.fn(),
   mockSingle: vi.fn(),
+  mockMaybeSingle: vi.fn(),
   mockEq: vi.fn(),
   mockNeq: vi.fn(),
   mockIn: vi.fn(),
@@ -33,6 +34,7 @@ const authMocks = vi.hoisted(() => ({
   verifyCustomerSession: vi.fn(),
   signCustomerSession: vi.fn(),
   verifyAdminSession: vi.fn(),
+  signAdminSession: vi.fn(),
 }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
@@ -55,6 +57,7 @@ vi.mock('@/lib/auth', () => ({
   verifyCustomerSession: authMocks.verifyCustomerSession,
   signCustomerSession: authMocks.signCustomerSession,
   verifyAdminSession: authMocks.verifyAdminSession,
+  signAdminSession: authMocks.signAdminSession,
 }));
 
 vi.mock('next/headers', () => ({
@@ -96,6 +99,7 @@ describe('license happy path (live central DB)', () => {
     is: mocks.mockIs,
     gte: mocks.mockGte,
     single: mocks.mockSingle,
+    maybeSingle: mocks.mockMaybeSingle,
   };
 
   beforeEach(async () => {
@@ -123,6 +127,7 @@ describe('license happy path (live central DB)', () => {
     mocks.mockFrom.mockReset();
     mocks.mockSelect.mockReset();
     mocks.mockSingle.mockReset();
+    mocks.mockMaybeSingle.mockReset();
     mocks.mockEq.mockReset();
     mocks.mockNeq.mockReset();
     mocks.mockIn.mockReset();
@@ -134,9 +139,12 @@ describe('license happy path (live central DB)', () => {
     authMocks.verifyCustomerSession.mockReset();
     authMocks.signCustomerSession.mockReset();
     authMocks.verifyAdminSession.mockReset();
+    authMocks.signAdminSession.mockReset();
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9876543210', orderIds: [] } });
     authMocks.signCustomerSession.mockResolvedValue('mock-jwt');
     authMocks.verifyAdminSession.mockResolvedValue({ success: true });
+    authMocks.signAdminSession.mockResolvedValue('mock-admin-jwt');
+    mocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
     mocks.headerGet.mockReturnValue('127.0.0.1');
 
     mocks.mockFrom.mockImplementation((table: string) => {
@@ -196,7 +204,7 @@ describe('license happy path (live central DB)', () => {
     resetLicenseCache();
     const result = await login(process.env.ADMIN_PASSWORD as string);
     expect(result.success).toBe(true);
-    expect(mocks.cookieSet).toHaveBeenCalledWith('admin_session', expect.any(String), expect.objectContaining({ httpOnly: true }));
+    expect(mocks.cookieSet).toHaveBeenCalledWith('__Host-admin_session', expect.any(String), expect.objectContaining({ httpOnly: true }));
   });
 
   it('H3: over quota → order STILL succeeds (billing only)', async () => {

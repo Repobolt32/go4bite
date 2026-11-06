@@ -9,6 +9,7 @@ dotenv.config();
 const mocks = vi.hoisted(() => ({
   mockSelect: vi.fn(),
   mockSingle: vi.fn(),
+  mockMaybeSingle: vi.fn(),
   mockEq: vi.fn(),
   mockNeq: vi.fn(),
   mockIn: vi.fn(),
@@ -135,6 +136,7 @@ maybeDescribe('trial lifecycle drill (live central license)', () => {
     neq: mocks.mockNeq,
     in: mocks.mockIn,
     single: mocks.mockSingle,
+    maybeSingle: mocks.mockMaybeSingle,
   };
 
   beforeEach(() => {
@@ -153,6 +155,7 @@ maybeDescribe('trial lifecycle drill (live central license)', () => {
     mocks.mockFrom.mockReset();
     mocks.mockSelect.mockReset();
     mocks.mockSingle.mockReset();
+    mocks.mockMaybeSingle.mockReset();
     mocks.mockEq.mockReset();
     mocks.mockNeq.mockReset();
     mocks.mockIn.mockReset();
@@ -161,6 +164,7 @@ maybeDescribe('trial lifecycle drill (live central license)', () => {
     authMocks.signCustomerSession.mockReset();
     authMocks.verifyCustomerSession.mockResolvedValue({ success: true, session: { phone: '9876543210', orderIds: [] } });
     authMocks.signCustomerSession.mockResolvedValue('mock-jwt');
+    mocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
 
     mocks.mockFrom.mockImplementation((table: string) => {
       currentTable = table;
