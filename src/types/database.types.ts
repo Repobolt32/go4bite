@@ -1486,32 +1486,38 @@ export type Database = {
       }
       order_pickup_codes: {
         Row: {
+          attempts: number
           closed_at: string | null
           closed_by: string | null
           closed_reason: string | null
           code_enc: string
           code_hash: string
           created_at: string
+          locked_until: string | null
           order_id: string
           restaurant_id: string | null
         }
         Insert: {
+          attempts?: number
           closed_at?: string | null
           closed_by?: string | null
           closed_reason?: string | null
           code_enc: string
           code_hash: string
           created_at?: string
+          locked_until?: string | null
           order_id: string
           restaurant_id?: string | null
         }
         Update: {
+          attempts?: number
           closed_at?: string | null
           closed_by?: string | null
           closed_reason?: string | null
           code_enc?: string
           code_hash?: string
           created_at?: string
+          locked_until?: string | null
           order_id?: string
           restaurant_id?: string | null
         }
@@ -1561,6 +1567,27 @@ export type Database = {
         Args: {
           p_dispatched_by?: string
           p_order_ids: string[]
+        }
+        Returns: {
+          dispatched: boolean
+          order_id: string
+        }[]
+      }
+      record_pickup_code_failure: {
+        Args: {
+          p_lockout_seconds: number
+          p_max_attempts: number
+          p_order_id: string
+        }
+        Returns: {
+          attempts: number
+          locked_until: string | null
+        }[]
+      }
+      verify_pickup_code: {
+        Args: {
+          p_order_id: string
+          p_rider_id: string
         }
         Returns: {
           dispatched: boolean

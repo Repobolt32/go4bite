@@ -1,8 +1,11 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { generateOtpCode, hashPickupOtp, encryptPickupOtp } from '@/lib/pickupOtp';
 import { logger } from '@/lib/logger';
+import { envInt } from '@/lib/envNumber';
 
 export const PICKUP_CODE_LENGTH = 6;
+export const PICKUP_CODE_MAX_ATTEMPTS = envInt('PICKUP_CODE_MAX_ATTEMPTS', 5);
+export const PICKUP_CODE_LOCKOUT_SECONDS = envInt('PICKUP_CODE_LOCKOUT_SECONDS', 120);
 
 export async function mintPickupCode(
   orderId: string,
