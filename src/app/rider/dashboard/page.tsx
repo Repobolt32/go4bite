@@ -486,6 +486,7 @@ export default function RiderDashboardPage() {
           restoLat={restoCoords.lat}
           restoLng={restoCoords.lng}
           onReturnVerified={handleReturnVerified}
+          onPickupVerified={refreshData}
         />
       ) : activeTab === 'earnings' ? (
         <EarningsView

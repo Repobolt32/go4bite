@@ -8,7 +8,7 @@ import {
 import OrderBroadcast from './OrderBroadcast';
 import DeliveryConfirmationModal from './DeliveryConfirmationModal';
 import ReturnToRestaurantCard from './ReturnToRestaurantCard';
-import PickupCodeDisplay from './PickupCodeDisplay';
+import PickupCodeEntry from './PickupCodeDisplay';
 import { DEFAULT_RIDER_PAYOUT, calculateRiderPayout, type RiderPayoutConfig } from '@/lib/riderPayout';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { buildGoogleMapsDirUrl } from '@/lib/navigation';
@@ -57,13 +57,14 @@ interface TerminalViewProps {
   restoLat?: number | null;
   restoLng?: number | null;
   onReturnVerified?: () => void;
+  onPickupVerified?: () => void;
   payoutConfig?: RiderPayoutConfig;
 }
 
 export default function TerminalView({
   riderId, sessionToken, isOnline, geoError, stats, activeOrder, activeOrders, riderPos, actionLoading,
   onToggleOnline, onDelivered, onAcceptBroadcast,
-  pendingReturns, restoLat, restoLng, onReturnVerified, payoutConfig = DEFAULT_RIDER_PAYOUT,
+  pendingReturns, restoLat, restoLng, onReturnVerified, onPickupVerified, payoutConfig = DEFAULT_RIDER_PAYOUT,
 }: TerminalViewProps) {
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
   const todayEarnings = stats?.todayEarnings ?? 0;
@@ -199,10 +200,14 @@ export default function TerminalView({
   const renderOrderActions = (order: ActiveOrder, isBatch = false) => (
     <>
       {/* Status-based actions */}
-      {(order.order_status === 'preparing' ||
-        order.order_status === 'ready' ||
-        order.order_status === 'awaiting_pickup_otp') && (
-        <PickupCodeDisplay orderId={order.id} sessionToken={sessionToken} riderId={riderId} />
+      {(order.order_status === 'preparing' || order.order_status === 'ready') && (
+        <PickupCodeEntry
+          orderId={order.id}
+          sessionToken={sessionToken}
+          riderId={riderId}
+          orderStatus={order.order_status}
+          onPickupVerified={onPickupVerified}
+        />
       )}
 
       {order.order_status === 'out_for_delivery' && (
@@ -329,7 +334,11 @@ export default function TerminalView({
             {batchDisplayStops.map((order) => {
               const stopRank = batchStopRanks.get(order.id) ?? 1;
               return (
-                <div key={order.id} className="mt-6 pt-6 border-t border-[#363636] first:mt-0 first:pt-0 first:border-t-0">
+                <div
+                  key={order.id}
+                  data-testid={`rider-stop-${order.id}`}
+                  className="mt-6 pt-6 border-t border-[#363636] first:mt-0 first:pt-0 first:border-t-0"
+                >
                   <div className="flex items-center justify-between gap-3 mb-4">
                     <p className="text-xs font-medium text-[#9C9C9C] tracking-wide">
                       Stop {stopRank} of {tripStops.length} · Order {formatFriendlyId(order.friendly_id, order.id)}
@@ -377,7 +386,11 @@ export default function TerminalView({
             {pairDisplayStops.map((order) => {
               const stopRank = pairStopRanks.get(order.id) ?? 1;
               return (
-                <div key={order.id} className="mt-6 pt-6 border-t border-[#363636] first:mt-0 first:pt-0 first:border-t-0">
+                <div
+                  key={order.id}
+                  data-testid={`rider-stop-${order.id}`}
+                  className="mt-6 pt-6 border-t border-[#363636] first:mt-0 first:pt-0 first:border-t-0"
+                >
                   <div className="flex items-center justify-between gap-3 mb-4">
                     <p className="text-xs font-medium text-[#9C9C9C] tracking-wide">
                       Stop {stopRank} of 2 · Order {formatFriendlyId(order.friendly_id, order.id)}
