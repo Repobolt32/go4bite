@@ -37,13 +37,16 @@ export default function PickupCodePanel({ orderId }: PickupCodePanelProps) {
   if (!code) return null;
 
   return (
-    <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-2xl">
+    <div
+      className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-2xl"
+      data-testid="pickup-code-panel"
+    >
       <p className="text-xs font-semibold text-blue-700 uppercase tracking-wider mb-1">
         Pickup Code
       </p>
       <p className="text-3xl font-bold tracking-[0.3em] text-blue-900">{code}</p>
       <p className="text-xs text-blue-600 mt-2">
-        Tell the rider the code; tap Out for Delivery when it matches
+        Show this code to the rider. The rider enters it in the app to confirm pickup.
       </p>
     </div>
   );

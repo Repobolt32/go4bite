@@ -163,6 +163,17 @@ function OrderCardInner({
             <span className={statusBadge(order.order_status)}>
               {order.order_status?.replace(/_/g, ' ')}
             </span>
+            {order.order_status === 'out_for_delivery' && order.pickup_otp_verified_at && (
+              <span
+                className={`px-2 py-0.5 rounded-full text-[8px] font-semibold uppercase tracking-wide border ${
+                  order.manual_dispatch === false
+                    ? 'bg-green-50 text-green-600 border-green-200'
+                    : 'bg-amber-50 text-amber-600 border-amber-200'
+                }`}
+              >
+                {order.manual_dispatch === false ? 'Rider verified' : 'Manual dispatch'}
+              </span>
+            )}
             {order.delivery_override_reason ? (
               <span
                 title={order.delivery_override_reason}
@@ -412,11 +423,17 @@ function OrderCardInner({
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => onDispatch(order.id)}
-                title={order.rider_id ? 'Dispatch with assigned rider' : 'No rider assigned — moves to Out for Delivery without a rider'}
-                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press"
+                disabled={updating}
+                title={
+                  order.rider_id
+                    ? 'Manual dispatch - use only if the rider cannot enter the code'
+                    : 'No rider assigned — records a manual dispatch without a rider'
+                }
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-white text-gray-700 rounded-xl border border-gray-200 hover:bg-gray-50 text-[10px] font-semibold uppercase tracking-wide btn-press disabled:opacity-50"
               >
-                <Truck size={14} /> Out for Delivery
+                <Truck size={14} /> Manual dispatch
               </button>
             </>
           )}

@@ -212,17 +212,29 @@ export default function OwnerDashboardClient({
       const result = await dispatchOrder(orderId);
       if (!result.success) {
         setDispatchErrors((prev) => new Map(prev).set(orderId, `Dispatch failed: ${result.error}`));
-      } else if (result.dispatchedVia === 'owner') {
-        setOrders((prev) =>
-          prev.map((o) =>
-            o.id === orderId
-              ? { ...o, order_status: 'out_for_delivery', manual_dispatch: true, rider_started_at: new Date().toISOString() } as OrderRecord
-              : o
-          )
-        );
-        push('Moved to Out for Delivery — no rider assigned', 'success');
       } else {
-        push('Dispatched via rider', 'success');
+        setOrders((prev) => {
+          const target = prev.find((o) => o.id === orderId);
+          const batchId = target?.batch_id ?? null;
+          return prev.map((o) => {
+            const inSameBatch = batchId != null && o.batch_id === batchId;
+            if (o.id !== orderId && !inSameBatch) return o;
+            return {
+              ...o,
+              order_status: 'out_for_delivery',
+              manual_dispatch: true,
+              pickup_otp_verified_at: o.pickup_otp_verified_at ?? new Date().toISOString(),
+              rider_started_at:
+                o.rider_started_at ?? (o.rider_id ? new Date().toISOString() : null),
+            } as OrderRecord;
+          });
+        });
+        push(
+          result.dispatchedVia === 'owner'
+            ? 'Manual dispatch recorded - no rider assigned'
+            : 'Manual dispatch recorded with the assigned rider',
+          'success'
+        );
       }
     } finally {
       pendingOrderIdsRef.current.delete(orderId);
