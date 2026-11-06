@@ -372,9 +372,9 @@ test.describe.serial('Post-hoc merge E2E', () => {
         )
         .toBe(true);
 
-      // Stable pickup code: the owner card displays the visual code and one
-      // Out for Delivery tap dispatches the whole pair atomically. The rider
-      // no longer marks arrival or types a code.
+      // Stable pickup code: the owner card displays the visual code and the
+      // rider types it to dispatch the whole pair atomically. The rider no
+      // longer marks arrival or reads the code.
       const ownerDialogs: string[] = [];
       page.on('dialog', async (d) => {
         ownerDialogs.push(d.message());
@@ -397,22 +397,28 @@ test.describe.serial('Post-hoc merge E2E', () => {
       ).toHaveCount(0);
       await expect(stopCard.getByLabel('Owner pickup code')).toHaveCount(0);
 
-      await stopCard.getByRole('button', { name: /Out for Delivery/ }).click();
       expect(ownerDialogs).toEqual([]);
-      // Owner dispatch moves every stop in the batch out together.
+      const codePanel = stopCard.getByTestId('pickup-code-panel');
+      await expect(codePanel).toBeVisible({ timeout: 20000 });
+      const batchCode = (
+        await codePanel.locator('p').filter({ hasText: /^\d{6}$/ }).first().innerText()
+      ).trim();
+      expect(batchCode).toMatch(/^\d{6}$/);
+
+      // Scope to M1A's stop: each batch stop has its own order-bound code.
+      const m1aStop = riderPage.getByTestId(`rider-stop-${orderIds.M1A}`);
+      await m1aStop.getByLabel('Pickup code').fill(batchCode);
+      await m1aStop.getByRole('button', { name: /confirm pickup/i }).click();
+
       await expect
-        .poll(
-          async () =>
-            (
-              await supabase
-                .from('orders')
-                .select('id')
-                .in('id', [orderIds.M1A, orderIds.M1B])
-                .eq('order_status', 'out_for_delivery')
-            ).data?.length ?? 0,
-          { timeout: 45000 },
-        )
-        .toBe(2);
+        .poll(async () => {
+          const { data } = await supabase
+            .from('orders')
+            .select('id, order_status')
+            .in('id', [orderIds.M1A, orderIds.M1B]);
+          return data?.every((row) => row.order_status === 'out_for_delivery');
+        }, { timeout: 20000 })
+        .toBe(true);
 
       // Per-stop delivery actions, not a single shared button.
       await expect(

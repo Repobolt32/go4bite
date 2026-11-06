@@ -106,7 +106,7 @@ test.afterAll(async () => {
 });
 
 test.describe.serial('Admin manual dispatch and rider delivery', () => {
-  test('Out for Delivery stamps the handover and the rider can still complete delivery', async ({ page, context }) => {
+  test('Manual dispatch stamps the handover and the rider can still complete delivery', async ({ page, context }) => {
     test.setTimeout(160000);
     const customerName = `${TEST_PREFIX}_C_${Date.now()}`;
     const orderId = await seedReadyOrder(customerName);
@@ -115,7 +115,7 @@ test.describe.serial('Admin manual dispatch and rider delivery', () => {
     await page.goto('/admin/orders');
     const card = page.locator('.glass-card', { hasText: customerName });
     await card.waitFor({ timeout: 30000 });
-    await card.getByRole('button', { name: /Out for Delivery/ }).click();
+    await card.getByRole('button', { name: /Manual dispatch/ }).click();
 
     await expect.poll(async () => {
       const { data } = await supabase

@@ -190,10 +190,10 @@ test.describe.serial('Search + offline-dispatch fixes', () => {
     await expect(card.first().locator('text=/trip won.t dispatch/')).toBeVisible({
       timeout: 20000,
     });
-    // The stable-code flow exposes Out for Delivery for every ready order; the
+    // The stable-code flow exposes Manual dispatch for every ready order; the
     // offline-rider guard lives in dispatchOrder, so clicking is refused inline
     // and the trip stays ready (never stranded, never a blocked-click alert).
-    const dispatchBtn = card.first().locator('button:has-text("Out for Delivery")');
+    const dispatchBtn = card.first().getByRole('button', { name: /Manual dispatch/ });
     await expect(dispatchBtn).toBeVisible({ timeout: 20000 });
     await dispatchBtn.click();
     await expect(
