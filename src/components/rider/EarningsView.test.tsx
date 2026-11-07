@@ -70,6 +70,33 @@ const populatedResult = {
   weekTotal: { deliveries: 20, earnings: 1600, bonus: 100, total: 1700 },
 };
 
+const penaltyResult = {
+  ...populatedResult,
+  penalties: [
+    {
+      orderId: '11111111-2222-3333-4444-555555555555',
+      friendlyId: 'A12',
+      amount: 410,
+      reason: '410',
+      confirmedAt: '2026-05-28T12:00:00.000Z',
+    },
+    {
+      orderId: '99999999-8888-7777-6666-555555555555',
+      friendlyId: null,
+      amount: 30,
+      reason: 'Food not handed back',
+      confirmedAt: '2026-05-29T09:00:00.000Z',
+    },
+  ],
+  weekPreview: {
+    deliveredEarnings: 1600,
+    cancelledLegEarnings: 49,
+    returnLegEarnings: 49,
+    penaltyTotal: 440,
+    netTotal: 1258,
+  },
+};
+
 const defaultProps = {
   riderId: '00000000-0000-0000-0000-000000000001',
   todayEarnings: 500,
@@ -314,5 +341,98 @@ describe('EarningsView', () => {
     });
     expect(screen.getByText(/next payout/i)).toBeInTheDocument();
     expect(screen.getByTestId('next-payout-date')).toHaveTextContent('Thursday, 28 May');
+  });
+
+  // ─── Penalty Deductions ──────────────────────────────────────────
+  it('renders the deductions card with order, amount and net week', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue(penaltyResult);
+
+    await act(async () => {
+      render(<EarningsView {...defaultProps} />);
+    });
+
+    expect(screen.getByTestId('penalty-deductions')).toBeInTheDocument();
+    expect(screen.getByText('Order #A12')).toBeInTheDocument();
+    expect(screen.getByText('Order #99999999')).toBeInTheDocument();
+    expect(screen.getByText('−₹410')).toBeInTheDocument();
+    expect(screen.getByText('−₹30')).toBeInTheDocument();
+    // Numeric-only reasons are replaced with human copy.
+    expect(screen.getByText(/Food return penalty/)).toBeInTheDocument();
+    // Non-numeric reasons are shown verbatim.
+    expect(screen.getByText(/Food not handed back/)).toBeInTheDocument();
+    // Preview lines: week earnings 1600 delivered + 49 cancelled = 1649
+    expect(screen.getByText('Week earnings')).toBeInTheDocument();
+    expect(screen.getByText('₹1,649')).toBeInTheDocument();
+    expect(screen.getByText('Return legs')).toBeInTheDocument();
+    expect(screen.getByText('₹49')).toBeInTheDocument();
+    expect(screen.getByText('Penalties')).toBeInTheDocument();
+    expect(screen.getByText('−₹440')).toBeInTheDocument();
+    // Net line: 1600 + 49 + 49 − 440 = 1258
+    expect(screen.getByText('Net this week')).toBeInTheDocument();
+    expect(screen.getByText('₹1,258')).toBeInTheDocument();
+  });
+
+  it('styles the net line red when the week nets negative', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue({
+      ...penaltyResult,
+      weekPreview: { ...penaltyResult.weekPreview, netTotal: -145 },
+    });
+
+    await act(async () => {
+      render(<EarningsView {...defaultProps} />);
+    });
+
+    const netValue = screen.getByText('-₹145');
+    expect(netValue.className).toContain('text-[#E23744]');
+  });
+
+  it('hides the deductions card when the week has no penalties', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+
+    await act(async () => {
+      render(<EarningsView {...defaultProps} />);
+    });
+
+    expect(screen.queryByTestId('penalty-deductions')).not.toBeInTheDocument();
+  });
+
+  it('shows the penalty note on a partial settlement badge', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue(penaltyResult);
+    mocks.getRiderWeekSettlementStatus.mockResolvedValue({
+      success: true,
+      data: { settled_at: '2026-05-28T10:00:00.000Z', total_amount: 69, notes: null },
+    });
+
+    await act(async () => {
+      render(<EarningsView {...defaultProps} />);
+    });
+
+    expect(
+      screen.getByText(/nets ₹1,258 after ₹440 in penalties/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the penalty note on a fully settled badge', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue(penaltyResult);
+    mocks.getRiderWeekSettlementStatus.mockResolvedValue({
+      success: true,
+      data: { settled_at: '2026-05-28T10:00:00.000Z', total_amount: 1700, notes: null },
+    });
+
+    await act(async () => {
+      render(<EarningsView {...defaultProps} />);
+    });
+
+    expect(
+      screen.getByText(/nets ₹1,258 after ₹440 in penalties/),
+    ).toBeInTheDocument();
+  });
+
+  it('forwards the session token to the earnings action', async () => {
+    await act(async () => {
+      render(<EarningsView {...defaultProps} sessionToken="tok-1" />);
+    });
+
+    expect(mocks.getRiderEarningHistory).toHaveBeenCalledWith(defaultProps.riderId, 'tok-1');
   });
 });

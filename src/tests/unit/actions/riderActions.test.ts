@@ -1760,7 +1760,7 @@ describe('riderActions', () => {
   // ─── getRiderEarningHistory ─────────────────────────────────────
   describe('getRiderEarningHistory', () => {
     const nowIso = new Date().toISOString();
-    // history query: select → eq → eq → gte → order(promise)
+    // delivered orders: select -> eq -> eq -> gte -> order(promise)
     const historyChain = (data: unknown) => ({
       select: () => ({
         eq: () => ({
@@ -1772,14 +1772,41 @@ describe('riderActions', () => {
         }),
       }),
     });
+    // weekly returns: select -> eq -> in -> gte -> order(promise)
+    const returnsChain = (data: unknown) => ({
+      select: () => ({
+        eq: () => ({
+          in: () => ({
+            gte: () => ({
+              order: () => Promise.resolve({ data, error: null }),
+            }),
+          }),
+        }),
+      }),
+    });
+    // cancelled stage-3 orders: select -> eq -> eq -> not -> gte(promise)
+    const cancelledChain = (data: unknown) => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            not: () => ({
+              gte: () => Promise.resolve({ data, error: null }),
+            }),
+          }),
+        }),
+      }),
+    });
 
     it('returns daily earnings with no bonus column', async () => {
       mockRiderExists();
-      mocks.mockFrom.mockReturnValueOnce(historyChain([
-        { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
-        { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
-        { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
-      ]));
+      mocks.mockFrom
+        .mockReturnValueOnce(historyChain([
+          { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
+          { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
+          { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
+        ]))
+        .mockReturnValueOnce(returnsChain([]))
+        .mockReturnValueOnce(cancelledChain([]));
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
       const day = result.weekly.find((d) => d.deliveries === 3);
@@ -1792,6 +1819,62 @@ describe('riderActions', () => {
       expect(day).not.toHaveProperty('bonus');
       expect(day).not.toHaveProperty('deliveryFees');
       expect(day).not.toHaveProperty('pickupPay');
+    });
+
+    it('returns penalty rows and a settlement-consistent week preview', async () => {
+      mockRiderExists();
+      mocks.mockFrom
+        .mockReturnValueOnce(historyChain([
+          { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
+          { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
+          { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
+        ]))
+        .mockReturnValueOnce(returnsChain([
+          {
+            order_id: VALID_ORDER_ID,
+            status: 'returned',
+            return_leg_earning: 49,
+            penalty_amount: 410,
+            penalty_reason: '410',
+            confirmed_at: nowIso,
+            orders: { friendly_id: 'A12' },
+          },
+          {
+            order_id: '99999999-8888-7777-6666-555555555555',
+            status: 'returned',
+            return_leg_earning: 49,
+            penalty_amount: 0,
+            penalty_reason: null,
+            confirmed_at: nowIso,
+            orders: [{ friendly_id: null }],
+          },
+        ]))
+        .mockReturnValueOnce(cancelledChain([{ rider_earning: 49 }]));
+
+      const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
+
+      expect(result.penalties).toEqual([
+        { orderId: VALID_ORDER_ID, friendlyId: 'A12', amount: 410, reason: '410', confirmedAt: nowIso },
+      ]);
+      expect(result.weekPreview).toEqual({
+        deliveredEarnings: 140,
+        cancelledLegEarnings: 49,
+        returnLegEarnings: 98,
+        penaltyTotal: 410,
+        netTotal: -123,
+      });
+    });
+
+    it('returns zeroed penalty data on an invalid session', async () => {
+      const result = await getRiderEarningHistory('not-a-uuid');
+      expect(result.penalties).toEqual([]);
+      expect(result.weekPreview).toEqual({
+        deliveredEarnings: 0,
+        cancelledLegEarnings: 0,
+        returnLegEarnings: 0,
+        penaltyTotal: 0,
+        netTotal: 0,
+      });
     });
   });
 

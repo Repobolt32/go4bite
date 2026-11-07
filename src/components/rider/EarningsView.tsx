@@ -7,6 +7,7 @@ import { getRiderEarningHistory } from '@/app/actions/riderActions';
 import { getRiderWeekSettlementStatus } from '@/app/actions/settlementActions';
 import { getCurrentWeekRange } from '@/lib/weekRange';
 import { getPayoutWeekday, getNextPayoutDate, formatPayoutDate } from '@/lib/payout';
+import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import WeeklyChart from './WeeklyChart';
 
 interface DayEntry {
@@ -19,6 +20,22 @@ interface WeekTotal {
   deliveries: number;
   earnings: number;
   total: number;
+}
+
+interface PenaltyRow {
+  orderId: string;
+  friendlyId: string | null;
+  amount: number;
+  reason: string | null;
+  confirmedAt: string | null;
+}
+
+interface WeekPreview {
+  deliveredEarnings: number;
+  cancelledLegEarnings: number;
+  returnLegEarnings: number;
+  penaltyTotal: number;
+  netTotal: number;
 }
 
 interface EarningsViewProps {
@@ -40,6 +57,19 @@ function formatDate(dateStr: string): string {
   return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+function formatPenaltyDate(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+function penaltyLabel(reason: string | null): string {
+  const trimmed = (reason ?? '').trim();
+  if (!trimmed || /^\d+(\.\d+)?$/.test(trimmed)) return 'Food return penalty';
+  return trimmed;
+}
+
 export default function EarningsView({
   riderId, sessionToken, todayEarnings, todayDeliveries, todayDistanceKm,
 }: EarningsViewProps) {
@@ -48,6 +78,8 @@ export default function EarningsView({
   const [expandedDay, setExpandedDay] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [settlement, setSettlement] = useState<{ settled_at: string; total_amount: number; notes: string | null } | null>(null);
+  const [penalties, setPenalties] = useState<PenaltyRow[]>([]);
+  const [weekPreview, setWeekPreview] = useState<WeekPreview | null>(null);
 
   const nextPayout = formatPayoutDate(getNextPayoutDate(getPayoutWeekday()));
 
@@ -55,6 +87,8 @@ export default function EarningsView({
     getRiderEarningHistory(riderId, sessionToken).then(async (result) => {
       setWeekly(result.weekly);
       setWeekTotal(result.weekTotal);
+      setPenalties(result.penalties ?? []);
+      setWeekPreview(result.weekPreview ?? null);
       setLoading(false);
 
       const { weekStart } = getCurrentWeekRange();
@@ -80,6 +114,67 @@ export default function EarningsView({
           {todayDeliveries} deliveries · {todayDistanceKm} km
         </p>
       </div>
+
+      {/* Penalty Deductions (food-return penalties this week) */}
+      {!loading && penalties.length > 0 && (
+        <div
+          data-testid="penalty-deductions"
+          className="bg-[#252525] border border-[#E23744]/40 rounded-2xl p-5 border-l-4 border-l-[#E23744]"
+        >
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-10 h-10 bg-[#E23744]/10 rounded-xl flex items-center justify-center">
+              <AlertCircle size={20} className="text-[#E23744]" />
+            </div>
+            <span className="text-xs font-medium text-[#9C9C9C] normal-case tracking-wide">
+              Deductions
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {penalties.map((p) => (
+              <div key={p.orderId} className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white truncate">
+                    Order {formatFriendlyId(p.friendlyId, p.orderId)}
+                  </p>
+                  <p className="text-[10px] text-[#9C9C9C] font-medium mt-0.5">
+                    {penaltyLabel(p.reason)}
+                    {p.confirmedAt ? ` · ${formatPenaltyDate(p.confirmedAt)}` : ''}
+                  </p>
+                </div>
+                <span className="text-sm font-bold text-[#E23744] shrink-0">
+                  −{formatCurrency(p.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {weekPreview && (
+            <div className="mt-3 pt-3 border-t border-[#363636]/40 space-y-1 text-xs font-medium">
+              <div className="flex justify-between">
+                <span className="text-[#9C9C9C]">Week earnings</span>
+                <span className="text-white">
+                  {formatCurrency(weekPreview.deliveredEarnings + weekPreview.cancelledLegEarnings)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#9C9C9C]">Return legs</span>
+                <span className="text-white">{formatCurrency(weekPreview.returnLegEarnings)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#E23744]">Penalties</span>
+                <span className="text-[#E23744]">−{formatCurrency(weekPreview.penaltyTotal)}</span>
+              </div>
+              <div className="flex justify-between font-bold pt-1">
+                <span className="text-white">Net this week</span>
+                <span className={weekPreview.netTotal < 0 ? 'text-[#E23744]' : 'text-[#3AB757]'}>
+                  {formatCurrency(weekPreview.netTotal)}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Next payout (display-only, Spec Part C) */}
       <div className="bg-[#252525] border border-[#363636] rounded-2xl p-4 flex items-center justify-between">
@@ -175,6 +270,12 @@ export default function EarningsView({
                   {settlement.notes && (
                     <p className="text-[10px] text-[#696969] font-medium mt-1 italic">&ldquo;{settlement.notes}&rdquo;</p>
                   )}
+                  {weekPreview && weekPreview.penaltyTotal > 0 && (
+                    <p className="text-[10px] text-[#E23744] font-medium mt-1">
+                      This week nets {formatCurrency(weekPreview.netTotal)} after{' '}
+                      {formatCurrency(weekPreview.penaltyTotal)} in penalties.
+                    </p>
+                  )}
                 </div>
               </div>
             );
@@ -192,6 +293,12 @@ export default function EarningsView({
                 </p>
                 {settlement.notes && (
                   <p className="text-[10px] text-[#696969] font-medium mt-1 italic">&ldquo;{settlement.notes}&rdquo;</p>
+                )}
+                {weekPreview && weekPreview.penaltyTotal > 0 && (
+                  <p className="text-[10px] text-[#E23744] font-medium mt-1">
+                    This week nets {formatCurrency(weekPreview.netTotal)} after{' '}
+                    {formatCurrency(weekPreview.penaltyTotal)} in penalties.
+                  </p>
                 )}
               </div>
             </div>

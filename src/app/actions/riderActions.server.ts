@@ -18,6 +18,7 @@ import { recordRiderLocation } from '@/lib/riderLocationWrite';
 import { pickupOtpMatches } from '@/lib/pickupOtp';
 import { PICKUP_CODE_LENGTH, PICKUP_CODE_MAX_ATTEMPTS, PICKUP_CODE_LOCKOUT_SECONDS } from '@/lib/pickupCode';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
+import { getCurrentWeekRange } from '@/lib/weekRange';
 import type { OrderRecord } from '@/types/orders';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
@@ -948,6 +949,7 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
   stats?: Awaited<ReturnType<typeof computeRiderStats>>;
   activeOrders?: Record<string, unknown>[];
   pendingReturns?: { returnId: string; orderId: string; createdAt: string | null }[];
+  penaltyNotice?: { count: number; total: number } | null;
   authExpired?: boolean;
   error?: string;
 }> {
@@ -958,12 +960,20 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
   if (!session.success || session.session?.id !== riderId) {
     return { success: false, authExpired: true };
   }
-  const [stats, activeOrders, pendingReturns] = await Promise.all([
+  const [stats, activeOrders, pendingReturns, returnRows] = await Promise.all([
     computeRiderStats(riderId),
     fetchActiveOrders(riderId),
     fetchPendingReturns(riderId),
+    fetchRiderWeekReturns(riderId, currentWeekStartIso()),
   ]);
-  return { success: true, authExpired: false, stats, activeOrders, pendingReturns };
+  const penalized = returnRows.filter((r) => Number(r.penalty_amount ?? 0) > 0);
+  const penaltyNotice = penalized.length > 0
+    ? {
+        count: penalized.length,
+        total: penalized.reduce((sum, r) => sum + Number(r.penalty_amount ?? 0), 0),
+      }
+    : null;
+  return { success: true, authExpired: false, stats, activeOrders, pendingReturns, penaltyNotice };
 }
 
 export async function getRiderActiveOrder(riderId: string, sessionToken?: string) {
@@ -1209,45 +1219,115 @@ export async function rejectOffer(sessionToken: string, orderId: string): Promis
   }
 }
 
+export interface RiderPenaltyRow {
+  orderId: string;
+  friendlyId: string | null;
+  amount: number;
+  reason: string | null;
+  confirmedAt: string | null;
+}
+
+export interface RiderWeekPreview {
+  deliveredEarnings: number;
+  cancelledLegEarnings: number;
+  returnLegEarnings: number;
+  penaltyTotal: number;
+  netTotal: number;
+}
+
+interface RiderReturnWeekRow {
+  order_id: string;
+  status: string;
+  return_leg_earning: number | null;
+  penalty_amount: number | null;
+  penalty_reason: string | null;
+  confirmed_at: string | null;
+  orders: { friendly_id: string | null } | { friendly_id: string | null }[] | null;
+}
+
+function emptyEarningsResult(): {
+  weekly: Array<{ date: string; deliveries: number; total: number }>;
+  weekTotal: { deliveries: number; earnings: number; total: number };
+  penalties: RiderPenaltyRow[];
+  weekPreview: RiderWeekPreview;
+} {
+  return {
+    weekly: [],
+    weekTotal: { deliveries: 0, earnings: 0, total: 0 },
+    penalties: [],
+    weekPreview: {
+      deliveredEarnings: 0,
+      cancelledLegEarnings: 0,
+      returnLegEarnings: 0,
+      penaltyTotal: 0,
+      netTotal: 0,
+    },
+  };
+}
+
+/** Monday 00:00 IST of the current week, as an ISO instant. */
+function currentWeekStartIso(): string {
+  const { weekStart } = getCurrentWeekRange();
+  return new Date(`${weekStart}T00:00:00+05:30`).toISOString();
+}
+
+async function fetchRiderWeekReturns(riderId: string, weekStartIso: string): Promise<RiderReturnWeekRow[]> {
+  const { data, error } = await supabaseAdmin
+    .from('order_returns')
+    .select('order_id, status, return_leg_earning, penalty_amount, penalty_reason, confirmed_at, orders(friendly_id)')
+    .eq('rider_id', riderId)
+    .in('status', ['returned', 'force_closed'])
+    .gte('confirmed_at', weekStartIso)
+    .order('confirmed_at', { ascending: false });
+  if (error || !data) return [];
+  return data as unknown as RiderReturnWeekRow[];
+}
+
+function joinedFriendlyId(joined: RiderReturnWeekRow['orders']): string | null {
+  if (Array.isArray(joined)) return joined[0]?.friendly_id ?? null;
+  return joined?.friendly_id ?? null;
+}
+
 export async function getRiderEarningHistory(riderId: string, sessionToken?: string) {
   if (!isValidUUID(riderId) || !sessionToken) {
-    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, total: 0 } };
+    return emptyEarningsResult();
   }
 
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || session.session?.id !== riderId) {
-    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, total: 0 } };
+    return emptyEarningsResult();
   }
 
   const riderCheck = await verifyRiderExists(riderId, sessionToken);
   if (!riderCheck.success) {
-    return { weekly: [], weekTotal: { deliveries: 0, earnings: 0, total: 0 } };
+    return emptyEarningsResult();
   }
 
-  // Calculate Monday 00:00 IST of current calendar week
-  const now = new Date();
-  const indiaTime = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
-  const dayOfWeek = indiaTime.getUTCDay(); // 0=Sun, 1=Mon, ...
-  const daysSinceMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-  const mondayIndia = new Date(indiaTime);
-  mondayIndia.setUTCDate(mondayIndia.getUTCDate() - daysSinceMonday);
-  const mondayYyyy = mondayIndia.getUTCFullYear();
-  const mondayMm = String(mondayIndia.getUTCMonth() + 1).padStart(2, '0');
-  const mondayDd = String(mondayIndia.getUTCDate()).padStart(2, '0');
-  const mondayIso = new Date(`${mondayYyyy}-${mondayMm}-${mondayDd}T00:00:00+05:30`).toISOString();
+  const mondayIso = currentWeekStartIso();
 
-  const { data: orders } = await supabaseAdmin
-    .from('orders')
-    .select('rider_earning, distance_km, delivered_at, batch_id')
-    .eq('rider_id', riderId)
-    .eq('order_status', 'delivered')
-    .gte('delivered_at', mondayIso)
-    .order('delivered_at', { ascending: true });
+  const [ordersRes, returns, cancelledRes] = await Promise.all([
+    supabaseAdmin
+      .from('orders')
+      .select('rider_earning, distance_km, delivered_at, batch_id')
+      .eq('rider_id', riderId)
+      .eq('order_status', 'delivered')
+      .gte('delivered_at', mondayIso)
+      .order('delivered_at', { ascending: true }),
+    fetchRiderWeekReturns(riderId, mondayIso),
+    supabaseAdmin
+      .from('orders')
+      .select('rider_earning')
+      .eq('rider_id', riderId)
+      .eq('order_status', 'cancelled')
+      .not('cancellation_stage', 'is', null)
+      .gte('updated_at', mondayIso),
+  ]);
 
-  // Group by IST date
+  const orders = ordersRes.data;
+
+  // Group delivered earnings by IST date (unchanged behavior — chart stays delivered-only).
   const dayMap = new Map<string, { deliveries: number; earnings: number }>();
 
-  // Initialize Mon–Sun
   for (let i = 0; i < 7; i++) {
     const d = new Date(new Date(mondayIso).getTime() + i * 24 * 60 * 60 * 1000);
     const dIndia = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
@@ -1271,19 +1351,40 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
   const weekly = Array.from(dayMap.entries()).map(([date, stats]) => {
     totalDeliveries += stats.deliveries;
     totalEarnings += stats.earnings;
-    return {
-      date,
-      deliveries: stats.deliveries,
-      total: stats.earnings,
-    };
+    return { date, deliveries: stats.deliveries, total: stats.earnings };
   });
+
+  // Mirror computeSettlementEarnings: return legs pay only on 'returned';
+  // penalties subtract on both 'returned' and 'force_closed'.
+  const returnLegEarnings = returns.reduce(
+    (sum, r) => sum + (r.status === 'returned' ? Number(r.return_leg_earning ?? 0) : 0),
+    0,
+  );
+  const penalties: RiderPenaltyRow[] = returns
+    .map((r) => ({
+      orderId: r.order_id,
+      friendlyId: joinedFriendlyId(r.orders),
+      amount: Number(r.penalty_amount ?? 0),
+      reason: r.penalty_reason,
+      confirmedAt: r.confirmed_at,
+    }))
+    .filter((p) => p.amount > 0);
+  const penaltyTotal = penalties.reduce((sum, p) => sum + p.amount, 0);
+  const cancelledLegEarnings = (cancelledRes.data ?? []).reduce(
+    (sum, o) => sum + Number(o.rider_earning ?? 0),
+    0,
+  );
 
   return {
     weekly,
-    weekTotal: {
-      deliveries: totalDeliveries,
-      earnings: totalEarnings,
-      total: totalEarnings,
+    weekTotal: { deliveries: totalDeliveries, earnings: totalEarnings, total: totalEarnings },
+    penalties,
+    weekPreview: {
+      deliveredEarnings: totalEarnings,
+      cancelledLegEarnings,
+      returnLegEarnings,
+      penaltyTotal,
+      netTotal: totalEarnings + cancelledLegEarnings + returnLegEarnings - penaltyTotal,
     },
   };
 }

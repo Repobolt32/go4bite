@@ -18,7 +18,7 @@ import { getRestoCoordinates } from '@/lib/validation';
 import { logger } from '@/lib/logger';
 import EarningsView from '@/components/rider/EarningsView';
 import HistoryView from '@/components/rider/HistoryView';
-import { Bike, BarChart3, LogOut, RefreshCw, Clock } from 'lucide-react';
+import { Bike, BarChart3, LogOut, RefreshCw, Clock, AlertCircle, X } from 'lucide-react';
 import { useBackgroundLocation, LocationSync } from '@/hooks/useBackgroundLocation';
 import { usePushRegistration } from '@/hooks/usePushRegistration';
 import { useRiderOnlineSync } from '@/components/rider/useRiderOnlineSync';
@@ -91,6 +91,8 @@ export default function RiderDashboardPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [penaltyNotice, setPenaltyNotice] = useState<{ count: number; total: number } | null>(null);
+  const [penaltyDismissed, setPenaltyDismissed] = useState(false);
   const router = useRouter();
   const { push } = useToast();
 
@@ -99,6 +101,11 @@ export default function RiderDashboardPage() {
   useEffect(() => {
     riderRef.current = rider;
   }, [rider]);
+
+  useEffect(() => {
+    setPenaltyNotice(null);
+    setPenaltyDismissed(false);
+  }, [rider?.id]);
 
   // Consecutive *definitive* auth-expiry results. Transient/network failures
   // never increment this — a single hiccup must not log the rider out.
@@ -217,6 +224,7 @@ export default function RiderDashboardPage() {
       if (res.stats) setStats(res.stats as RiderStats);
       setActiveOrders((res.activeOrders as unknown as ActiveOrder[]) || []);
       setPendingReturns(res.pendingReturns ?? []);
+      setPenaltyNotice(res.penaltyNotice ?? null);
 
       if (!isLoggingOutRef.current) {
         writeDashCache({
@@ -467,6 +475,40 @@ export default function RiderDashboardPage() {
         </div>
       </header>
 
+      {penaltyNotice && penaltyNotice.total > 0 && !penaltyDismissed && (
+        <div
+          data-testid="penalty-banner"
+          role="alert"
+          className="mb-6 bg-[#252525] border border-[#E23744]/40 border-l-4 border-l-[#E23744] rounded-2xl p-4 flex items-start gap-3"
+        >
+          <AlertCircle size={20} className="text-[#E23744] shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-white">
+              Penalty this week: ₹{penaltyNotice.total}
+            </p>
+            <p className="text-xs text-[#9C9C9C] font-medium mt-1">
+              Deducted from your payout —{' '}
+              <button
+                type="button"
+                onClick={() => setActiveTab('earnings')}
+                className="text-[#3AB757] underline font-bold"
+              >
+                see the Earnings tab
+              </button>
+              .
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss penalty notice"
+            onClick={() => setPenaltyDismissed(true)}
+            className="p-1 text-[#9C9C9C] hover:text-white transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {/* Tab Content */}
       {activeTab === 'terminal' ? (
         <TerminalView
@@ -491,6 +533,7 @@ export default function RiderDashboardPage() {
       ) : activeTab === 'earnings' ? (
         <EarningsView
           riderId={rider.id}
+          sessionToken={rider.token}
           todayEarnings={stats?.todayEarnings ?? 0}
           todayDeliveries={stats?.todayDeliveries ?? 0}
           todayDistanceKm={stats?.todayDistanceKm ?? 0}

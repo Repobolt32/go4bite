@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const terminalViewProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
+const earningsViewProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 
 const mockPush = vi.fn();
 const mockRouter = { push: mockPush };
@@ -93,7 +94,10 @@ vi.mock('@/components/rider/TerminalView', () => ({
 }));
 
 vi.mock('@/components/rider/EarningsView', () => ({
-  default: () => <div data-testid="earnings-view">EarningsView Mock</div>,
+  default: (props: Record<string, unknown>) => {
+    earningsViewProps.current = props;
+    return <div data-testid="earnings-view">EarningsView Mock</div>;
+  },
 }));
 
 vi.mock('@/components/rider/HistoryView', () => ({
@@ -105,6 +109,21 @@ const riderSession = {
   name: 'Test Rider',
   phone: '9876543210',
   token: 'test-jwt-token',
+};
+
+const defaultStats = {
+  totalDeliveries: 50,
+  totalEarnings: 30000,
+  todayDeliveries: 5,
+  todayEarnings: 500,
+  todayDistanceKm: 12.5,
+  todayNightlyBonus: 0,
+  todayDeliveryFees: 400,
+  todayPickupPay: 100,
+  nextBonusMilestone: 6,
+  deliveriesUntilBonus: 1,
+  bonusProgress: 5 / 6,
+  bonusLabel: '₹100 bonus in 1 more deliveries',
 };
 
 describe('RiderDashboardPage', () => {
@@ -121,20 +140,6 @@ describe('RiderDashboardPage', () => {
       rider: { id: riderSession.id, name: riderSession.name, phone: riderSession.phone },
       token: riderSession.token,
     });
-    const defaultStats = {
-      totalDeliveries: 50,
-      totalEarnings: 30000,
-      todayDeliveries: 5,
-      todayEarnings: 500,
-      todayDistanceKm: 12.5,
-      todayNightlyBonus: 0,
-      todayDeliveryFees: 400,
-      todayPickupPay: 100,
-      nextBonusMilestone: 6,
-      deliveriesUntilBonus: 1,
-      bonusProgress: 5 / 6,
-      bonusLabel: '₹100 bonus in 1 more deliveries',
-    };
     mocks.getRiderStats.mockResolvedValue(defaultStats);
     mocks.getRiderDashboardData.mockResolvedValue({
       success: true,
@@ -195,6 +200,21 @@ describe('RiderDashboardPage', () => {
     fireEvent.click(screen.getByText('Terminal'));
     expect(screen.getByTestId('terminal-view')).toBeInTheDocument();
     expect(screen.queryByTestId('earnings-view')).not.toBeInTheDocument();
+  });
+
+  it('forwards the rider session token and id to EarningsView', async () => {
+    // Keep the mount-time token refresh from replacing the session token so the
+    // forwarded value is deterministic.
+    mocks.refreshRiderSessionToken.mockResolvedValue({ success: false });
+
+    render(<RiderDashboardPage />);
+
+    await screen.findByTestId('terminal-view');
+    fireEvent.click(screen.getByText('Earnings'));
+
+    expect(screen.getByTestId('earnings-view')).toBeInTheDocument();
+    expect(earningsViewProps.current?.sessionToken).toBe('test-jwt-token');
+    expect(earningsViewProps.current?.riderId).toBe(riderSession.id);
   });
 
   // ─── Header ──────────────────────────────────────────────────────
@@ -577,5 +597,72 @@ describe('RiderDashboardPage', () => {
     render(<RiderDashboardPage />);
     expect(await screen.findByText(/Hi, Cached Rider/)).toBeInTheDocument();
     expect(terminalViewProps.current?.activeOrders).toEqual([]);
+  });
+
+  // ─── Penalty Banner ──────────────────────────────────────────────
+  it('shows the penalty banner when the dashboard reports a current-week penalty', async () => {
+    mocks.getRiderDashboardData.mockResolvedValue({
+      success: true,
+      stats: defaultStats,
+      activeOrders: [],
+      authExpired: false,
+      penaltyNotice: { count: 1, total: 410 },
+    });
+
+    render(<RiderDashboardPage />);
+
+    const banner = await screen.findByTestId('penalty-banner');
+    expect(banner).toHaveTextContent('Penalty this week: ₹410');
+    expect(banner).toHaveTextContent(/see the Earnings tab/i);
+  });
+
+  it('dismisses the penalty banner', async () => {
+    mocks.getRiderDashboardData.mockResolvedValue({
+      success: true,
+      stats: defaultStats,
+      activeOrders: [],
+      authExpired: false,
+      penaltyNotice: { count: 1, total: 410 },
+    });
+
+    render(<RiderDashboardPage />);
+
+    await screen.findByTestId('penalty-banner');
+    fireEvent.click(screen.getByLabelText('Dismiss penalty notice'));
+    expect(screen.queryByTestId('penalty-banner')).not.toBeInTheDocument();
+  });
+
+  it('does not show the penalty banner when there is no penalty', async () => {
+    render(<RiderDashboardPage />);
+
+    await screen.findByTestId('terminal-view');
+    await waitFor(() => expect(mocks.getRiderDashboardData).toHaveBeenCalled());
+    expect(screen.queryByTestId('penalty-banner')).not.toBeInTheDocument();
+  });
+
+  it('keeps the penalty banner dismissed across the 10s poll', async () => {
+    mocks.getRiderDashboardData.mockResolvedValue({
+      success: true,
+      stats: defaultStats,
+      activeOrders: [],
+      authExpired: false,
+      penaltyNotice: { count: 1, total: 410 },
+    });
+
+    vi.useFakeTimers();
+    try {
+      render(<RiderDashboardPage />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByTestId('penalty-banner')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByLabelText('Dismiss penalty notice'));
+      expect(screen.queryByTestId('penalty-banner')).not.toBeInTheDocument();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(screen.queryByTestId('penalty-banner')).not.toBeInTheDocument();
+      expect(mocks.getRiderDashboardData.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
