@@ -19,6 +19,7 @@ E2E is for critical flows that lower layers cannot cover. Do not use E2E as the 
 | Command | Does |
 |---------|------|
 | `npm run test` | Full Vitest unit run (`vitest run`) |
+| `npm run test:progress` | Unit run with a live files/tests progress counter |
 | `npx vitest run <path>` | Targeted unit run (Tier 1 default) |
 | `npm run test:cod:unit` | Fixed seven-file COD unit slice |
 | `npm run test:integration` | All integration suites against the test DB |
@@ -37,7 +38,7 @@ E2E is for critical flows that lower layers cannot cover. Do not use E2E as the 
 
 ## Unit Setup
 
-[`vitest.config.ts`](../vitest.config.ts) uses the React plugin, `jsdom`, `globals: true`, `clearMocks: true`, and alias `@` → `src`. Its setup file is [`src/tests/setup.ts`](../src/tests/setup.ts), which injects safe placeholder env values for Supabase, auth, Razorpay, maps, and restaurant coordinates, plus a localStorage mock.
+[`vitest.config.ts`](../vitest.config.ts) uses the React plugin, `globals: true`, `clearMocks: true`, and alias `@` → `src`. It defines two projects: `node` for pure logic/server suites (actions, migrations, security, api, config, printer, types, redirect, rider, electron, design, `src/lib`) and `jsdom` for anything that renders or touches browser globals. Both share [`src/tests/envBootstrap.ts`](../src/tests/envBootstrap.ts), which injects safe placeholder env values for Supabase, auth, Razorpay, maps, and restaurant coordinates; the jsdom project's [`src/tests/setup.ts`](../src/tests/setup.ts) also adds jest-dom and a localStorage mock. Keeping non-DOM suites out of jsdom avoids constructing a browser window per file, the dominant unit-test cost.
 
 Unit discovery uses Vitest's default glob (`*.test.ts` / `*.test.tsx`), so it picks up both [`src/tests/unit/`](../src/tests/unit/) and co-located tests under `src/components/`, `src/lib/`, `src/hooks/`, and `src/app/`. The config excludes `src/tests/e2e/`, `src/tests/integration/`, `tests/`, build output, and worktree/profile directories.
 
