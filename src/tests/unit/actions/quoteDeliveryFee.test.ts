@@ -14,15 +14,22 @@ vi.mock('@/lib/restoLocation', () => ({
     lat: Number(process.env.NEXT_PUBLIC_RESTO_LAT),
     lng: Number(process.env.NEXT_PUBLIC_RESTO_LNG),
   })),
+  getCachedRestoCoordinatesFromDb: vi.fn(async () => ({
+    lat: Number(process.env.NEXT_PUBLIC_RESTO_LAT),
+    lng: Number(process.env.NEXT_PUBLIC_RESTO_LNG),
+  })),
 }));
 vi.mock('@/lib/deliveryFeeConfig', () => ({
   getDeliveryFeeConfig: vi.fn(async () => ({
     upTo2Km: 30, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7,
   })),
+  getCachedDeliveryFeeConfig: vi.fn(async () => ({
+    upTo2Km: 30, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7,
+  })),
 }));
 
 let fetchMock: ReturnType<typeof vi.fn>;
-import { getDeliveryFeeConfig } from '@/lib/deliveryFeeConfig';
+import { getCachedDeliveryFeeConfig } from '@/lib/deliveryFeeConfig';
 import { quoteDeliveryFee } from '@/app/actions/distanceActions';
 
 // Real slab math is exercised (no pricing mock):
@@ -53,7 +60,7 @@ describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
   });
 
   it('custom fee config threads through the quote (5.53 km -> 74, not default 57)', async () => {
-    vi.mocked(getDeliveryFeeConfig).mockResolvedValueOnce({
+    vi.mocked(getCachedDeliveryFeeConfig).mockResolvedValueOnce({
       upTo2Km: 40, upTo3Km: 50, upTo5Km: 60, after5Base: 20, after5PerKm: 9,
     });
     const res = await quoteDeliveryFee(28.7041, 77.1025);

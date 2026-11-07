@@ -67,6 +67,7 @@ vi.mock('@/app/actions/distanceActions', () => ({
 
 vi.mock('next/cache', () => ({
   revalidatePath: cacheMocks.revalidatePath,
+  unstable_cache: (fn: unknown) => fn,
 }));
 
 vi.mock('@/lib/validation', () => ({

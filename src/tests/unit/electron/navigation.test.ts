@@ -6,7 +6,7 @@ describe('decideExternalNavigation', () => {
   const appOrigin = 'http://127.0.0.1:3000';
 
   it('routes tel: links to external system dialer', () => {
-    expect(decideExternalNavigation('tel:+919876543210', appOrigin)).toBe('external');
+    expect(decideExternalNavigation('tel:+15555550123', appOrigin)).toBe('external');
   });
 
   it('routes mailto: links to external email client', () => {

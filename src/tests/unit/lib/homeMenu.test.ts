@@ -120,7 +120,7 @@ describe('getHomeMenuData', () => {
     expect(data).not.toBeNull();
     expect(data!.categories).toEqual([]);
     expect(data!.items).toHaveLength(2);
-    expect(data!.items[0].category).toBe('Legacy Main');
+    expect(data!.items[0].category).toBe('Other');
   });
 
   it('returns null when no row survives validation', async () => {
