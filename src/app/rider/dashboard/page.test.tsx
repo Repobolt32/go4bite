@@ -210,6 +210,9 @@ describe('RiderDashboardPage', () => {
     render(<RiderDashboardPage />);
 
     await screen.findByTestId('terminal-view');
+    // A cached placeholder can render with an empty token; wait until the
+    // authenticated session has hydrated and triggered the first data fetch.
+    await waitFor(() => expect(mocks.getRiderDashboardData).toHaveBeenCalled());
     fireEvent.click(screen.getByText('Earnings'));
 
     expect(screen.getByTestId('earnings-view')).toBeInTheDocument();
@@ -445,11 +448,13 @@ describe('RiderDashboardPage', () => {
   });
 
   it('History tab click fetches history only (no full refresh)', async () => {
+    mocks.refreshRiderSessionToken.mockResolvedValue({ success: false });
     render(<RiderDashboardPage />);
     await screen.findByTestId('terminal-view');
+    await waitFor(() => expect(mocks.getRiderDashboardData).toHaveBeenCalled());
     const callsBefore = mocks.getRiderDashboardData.mock.calls.length;
     await act(async () => { fireEvent.click(screen.getByText('History')); });
-    expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(1));
     expect(mocks.getRiderDashboardData.mock.calls.length).toBe(callsBefore);
     expect(screen.getByTestId('history-view')).toBeInTheDocument();
   });
@@ -457,10 +462,11 @@ describe('RiderDashboardPage', () => {
   it('History refetch is guarded within 30s (second click is free)', async () => {
     render(<RiderDashboardPage />);
     await screen.findByTestId('terminal-view');
+    await waitFor(() => expect(mocks.getRiderDashboardData).toHaveBeenCalled());
     await act(async () => { fireEvent.click(screen.getByText('History')); });
     await act(async () => { fireEvent.click(screen.getByText('Terminal')); });
     await act(async () => { fireEvent.click(screen.getByText('History')); });
-    expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(1));
   });
 
   it('RD-3: History refetches after 30s TTL expiry and manual Refresh forces fresh fetch', async () => {
