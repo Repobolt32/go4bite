@@ -288,6 +288,7 @@ describe('RiderPayoutsPanel', () => {
           isSettled: false,
           remainingDue: 100,
           balance: 100,
+          hasPayableActivity: true,
         },
       ],
     });
@@ -336,7 +337,7 @@ describe('RiderPayoutsPanel', () => {
         riderId: 'rider-1', riderName: 'Rider One', riderPhone: '1',
         weekDeliveries: 5, weekDeliveryFees: 265, weekPickupPay: 0, weekBonus: 0,
         weekTotalDue: 265, penaltyTotal: 0, settledAmount: 0, settledAt: null,
-        balance: 265, isSettled: false,
+        balance: 265, isSettled: false, hasPayableActivity: true,
       }],
     });
 
@@ -363,79 +364,39 @@ describe('RiderPayoutsPanel', () => {
     vi.useRealTimers();
   });
 
-  it('disables the settle button when balance is <= 0.01', async () => {
+  it('disables Settle by balance and payable activity, not delivery count', async () => {
     mocks.getWeeklyRiderPayouts.mockResolvedValue({
       success: true,
       data: [
         {
-          riderId: 'rider-zero',
-          riderName: 'Zero Rider',
-          riderPhone: '1',
-          weekDeliveries: 1,
-          weekDeliveryFees: 50,
-          weekPickupPay: 0,
-          weekBonus: 0,
-          weekTotalDue: 50,
-          penaltyTotal: 0,
-          settledAmount: 50,
-          balance: 0,
-          isSettled: false,
+          riderId: 'rider-zero', riderName: 'Zero Rider', riderPhone: '1',
+          weekDeliveries: 1, weekDeliveryFees: 50, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: 50, penaltyTotal: 0, settledAmount: 50, balance: 0,
+          isSettled: false, hasPayableActivity: true,
         },
         {
-          riderId: 'rider-negative',
-          riderName: 'Negative Rider',
-          riderPhone: '2',
-          weekDeliveries: 1,
-          weekDeliveryFees: 50,
-          weekPickupPay: 0,
-          weekBonus: 0,
-          weekTotalDue: 50,
-          penaltyTotal: 100,
-          settledAmount: 0,
-          balance: -50,
-          isSettled: false,
+          riderId: 'rider-negative', riderName: 'Negative Rider', riderPhone: '2',
+          weekDeliveries: 1, weekDeliveryFees: 50, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: 50, penaltyTotal: 100, settledAmount: 0, balance: -50,
+          isSettled: false, hasPayableActivity: true,
         },
         {
-          riderId: 'rider-threshold',
-          riderName: 'Threshold Rider',
-          riderPhone: '3',
-          weekDeliveries: 1,
-          weekDeliveryFees: 50,
-          weekPickupPay: 0,
-          weekBonus: 0,
-          weekTotalDue: 50,
-          penaltyTotal: 0,
-          settledAmount: 49.99,
-          balance: 0.01,
-          isSettled: false,
+          riderId: 'rider-positive', riderName: 'Positive Rider', riderPhone: '4',
+          weekDeliveries: 1, weekDeliveryFees: 100, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: 100, penaltyTotal: 0, settledAmount: 0, balance: 100,
+          isSettled: false, hasPayableActivity: true,
         },
         {
-          riderId: 'rider-positive',
-          riderName: 'Positive Rider',
-          riderPhone: '4',
-          weekDeliveries: 1,
-          weekDeliveryFees: 100,
-          weekPickupPay: 0,
-          weekBonus: 0,
-          weekTotalDue: 100,
-          penaltyTotal: 0,
-          settledAmount: 0,
-          balance: 100,
-          isSettled: false,
+          riderId: 'rider-cancelled-only', riderName: 'Cancelled Only Rider', riderPhone: '5',
+          weekDeliveries: 0, weekDeliveryFees: 0, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: 49, penaltyTotal: 0, settledAmount: 0, balance: 49,
+          isSettled: false, hasPayableActivity: true,
         },
         {
-          riderId: 'rider-no-deliveries',
-          riderName: 'No Deliveries Rider',
-          riderPhone: '5',
-          weekDeliveries: 0,
-          weekDeliveryFees: 0,
-          weekPickupPay: 0,
-          weekBonus: 0,
-          weekTotalDue: 100,
-          penaltyTotal: 0,
-          settledAmount: 0,
-          balance: 100,
-          isSettled: false,
+          riderId: 'rider-penalty-only', riderName: 'Penalty Only Rider', riderPhone: '6',
+          weekDeliveries: 0, weekDeliveryFees: 0, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: 100, penaltyTotal: 0, settledAmount: 0, balance: 100,
+          isSettled: false, hasPayableActivity: false,
         },
       ],
     });
@@ -446,15 +407,12 @@ describe('RiderPayoutsPanel', () => {
 
     const buttons = screen.getAllByRole('button', { name: /settle/i });
     expect(buttons).toHaveLength(5);
-    // balance: 0 -> disabled
     expect(buttons[0]).toBeDisabled();
-    // balance: -50 -> disabled
     expect(buttons[1]).toBeDisabled();
-    // balance: 0.01 -> disabled
-    expect(buttons[2]).toBeDisabled();
-    // balance: 100 -> enabled
+    expect(buttons[2]).not.toBeDisabled();
+    // Zero deliveries is valid when cancelled/return legs are payable.
     expect(buttons[3]).not.toBeDisabled();
-    // zero deliveries -> disabled even with positive balance
+    // No payable activity blocks Settle even with a positive balance.
     expect(buttons[4]).toBeDisabled();
   });
 });

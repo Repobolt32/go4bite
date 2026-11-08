@@ -74,6 +74,16 @@ export function computeSettlementBreakdown(
   };
 }
 
+export function hasSettlementActivity(
+  delivered: ReadonlyArray<{ rider_earning?: number | null; distance_km?: number | null }>,
+  cancelledAfterPickup: ReadonlyArray<{ rider_earning?: number | null }> = [],
+  returns: ReadonlyArray<SettlementReturnRow> = [],
+): boolean {
+  if (delivered.length > 0) return true;
+  if (cancelledAfterPickup.some((o) => Number(o.rider_earning ?? 0) !== 0)) return true;
+  return returns.some((r) => r.status === 'returned' && Number(r.return_leg_earning ?? 0) !== 0);
+}
+
 export function validateRiderPayoutConfig(config: RiderPayoutConfig): string | null {
   if (!isWholeRupee(config.upTo2Km)) {
     return 'Up-to-2 km payout must be a whole number between ₹1 and ₹1,000.';

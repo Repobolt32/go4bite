@@ -45,6 +45,31 @@ const emptyChain = {
   lte: () => Promise.resolve({ data: [], error: null }),
 };
 
+function makeSettlementOrdersChain(opts: {
+  delivered?: { data: unknown; error: unknown };
+  active?: { data: unknown; error: unknown };
+  cancelled?: { data: unknown; error: unknown };
+} = {}) {
+  let awaitCount = 0;
+  const chain: Record<string, unknown> = {
+    select: () => chain,
+    is: () => chain,
+    eq: () => chain,
+    not: () => chain,
+    gte: () => chain,
+    lte: () => chain,
+    order: () => Promise.resolve(opts.delivered ?? { data: [], error: null }),
+    then: (resolve: (v: unknown) => unknown, reject?: (r: unknown) => unknown) => {
+      awaitCount += 1;
+      const result = awaitCount === 1
+        ? (opts.active ?? { data: [], error: null })
+        : (opts.cancelled ?? { data: [], error: null });
+      return Promise.resolve(result).then(resolve, reject);
+    },
+  };
+  return chain;
+}
+
 describe('computeSettlementBreakdown', () => {
   const config = { upTo2Km: 30, upTo3_5Km: 40, perKmRate: 12 };
 
@@ -155,16 +180,8 @@ describe('settleWeeklyPayout', () => {
     }));
   });
 
-  it('should reject when no orders exist for the rider in the week', async () => {
-    const ordersChain = {
-      select: () => ordersChain,
-      is: () => ordersChain,
-      eq: () => ordersChain,
-      not: () => Promise.resolve({ data: [], error: null }),
-      gte: () => ordersChain,
-      lte: () => ordersChain,
-      order: () => Promise.resolve({ data: [], error: null }),
-    };
+  it('rejects a week with no payable activity', async () => {
+    const ordersChain = makeSettlementOrdersChain();
 
     const overlapChain = {
       select: () => overlapChain,
@@ -188,8 +205,193 @@ describe('settleWeeklyPayout', () => {
     });
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('No deliveries');
+    expect(result.error).toBe('No payable activity found for this rider in the specified week');
+    expect(supabaseMocks.mockRpc).not.toHaveBeenCalled();
   });
+
+  it('settles a cancelled-only week with zero deliveries', async () => {
+    const ordersChain = makeSettlementOrdersChain({
+      cancelled: { data: [{ id: 'c1', rider_earning: 49 }], error: null },
+    });
+
+    const settlementChain = {
+      select: () => settlementChain,
+      eq: () => settlementChain,
+      neq: () => settlementChain,
+      lt: () => settlementChain,
+      gt: () => settlementChain,
+      limit: () => Promise.resolve({ data: [], error: null }),
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      single: () => Promise.resolve({ data: { id: 'settlement-1' }, error: null }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'orders') return ordersChain;
+      if (table === 'rider_settlements') return settlementChain;
+      return emptyChain;
+    });
+    supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+    const result = await settleWeeklyPayout({
+      riderId: VALID_RIDER_ID,
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+    });
+
+    expect(result.success).toBe(true);
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', expect.objectContaining({
+      p_total_deliveries: 0,
+      p_total_earnings: 49,
+      p_total_amount: 49,
+    }));
+  });
+
+  it('settles a returned-only week with zero deliveries', async () => {
+    const ordersChain = makeSettlementOrdersChain();
+
+    const returnsChain = {
+      select: () => returnsChain,
+      eq: () => returnsChain,
+      in: () => returnsChain,
+      gte: () => returnsChain,
+      lte: () => Promise.resolve({
+        data: [{ id: 'r1', status: 'returned', return_leg_earning: 49, penalty_amount: 0 }],
+        error: null,
+      }),
+    };
+
+    const settlementChain = {
+      select: () => settlementChain,
+      eq: () => settlementChain,
+      neq: () => settlementChain,
+      lt: () => settlementChain,
+      gt: () => settlementChain,
+      limit: () => Promise.resolve({ data: [], error: null }),
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      single: () => Promise.resolve({ data: { id: 'settlement-1' }, error: null }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'orders') return ordersChain;
+      if (table === 'order_returns') return returnsChain;
+      if (table === 'rider_settlements') return settlementChain;
+      return emptyChain;
+    });
+    supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+    const result = await settleWeeklyPayout({
+      riderId: VALID_RIDER_ID,
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+    });
+
+    expect(result.success).toBe(true);
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', expect.objectContaining({
+      p_total_deliveries: 0,
+      p_total_earnings: 49,
+      p_total_amount: 49,
+    }));
+  });
+
+  it('rejects a force_closed-penalty-only week without calling the RPC', async () => {
+    const ordersChain = makeSettlementOrdersChain();
+
+    const returnsChain = {
+      select: () => returnsChain,
+      eq: () => returnsChain,
+      in: () => returnsChain,
+      gte: () => returnsChain,
+      lte: () => Promise.resolve({
+        data: [{ id: 'r1', status: 'force_closed', return_leg_earning: 49, penalty_amount: 100 }],
+        error: null,
+      }),
+    };
+
+    const overlapChain = {
+      select: () => overlapChain,
+      eq: () => overlapChain,
+      neq: () => overlapChain,
+      lt: () => overlapChain,
+      gt: () => overlapChain,
+      limit: () => Promise.resolve({ data: [], error: null }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'orders') return ordersChain;
+      if (table === 'order_returns') return returnsChain;
+      if (table === 'rider_settlements') return overlapChain;
+      return emptyChain;
+    });
+
+    const result = await settleWeeklyPayout({
+      riderId: VALID_RIDER_ID,
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('No payable activity found for this rider in the specified week');
+    expect(supabaseMocks.mockRpc).not.toHaveBeenCalled();
+  });
+
+  it.each(['active', 'cancelled', 'returns', 'notes'] as const)(
+    'aborts before the RPC when the %s read errors',
+    async (kind) => {
+      const delivered = [{
+        rider_id: VALID_RIDER_ID,
+        rider_earning: 41,
+        distance_km: 2,
+        delivered_at: '2026-06-15T10:00:00.000Z',
+      }];
+
+      const ordersChain = makeSettlementOrdersChain({
+        delivered: { data: delivered, error: null },
+        active: kind === 'active' ? { data: null, error: { message: 'boom' } } : undefined,
+        cancelled: kind === 'cancelled' ? { data: null, error: { message: 'boom' } } : undefined,
+      });
+
+      const returnsChain = {
+        select: () => returnsChain,
+        eq: () => returnsChain,
+        in: () => returnsChain,
+        gte: () => returnsChain,
+        lte: () => Promise.resolve({
+          data: null,
+          error: kind === 'returns' ? { message: 'boom' } : null,
+        }),
+      };
+
+      const settlementChain = {
+        select: () => settlementChain,
+        eq: () => settlementChain,
+        neq: () => settlementChain,
+        lt: () => settlementChain,
+        gt: () => settlementChain,
+        limit: () => Promise.resolve({ data: [], error: null }),
+        maybeSingle: () => Promise.resolve({
+          data: null,
+          error: kind === 'notes' ? { message: 'boom' } : null,
+        }),
+        single: () => Promise.resolve({ data: { id: 'settlement-1' }, error: null }),
+      };
+
+      supabaseMocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'orders') return ordersChain;
+        if (table === 'order_returns') return returnsChain;
+        if (table === 'rider_settlements') return settlementChain;
+        return emptyChain;
+      });
+
+      const result = await settleWeeklyPayout({
+        riderId: VALID_RIDER_ID,
+        weekStart: '2026-06-15',
+        weekEnd: '2026-06-21',
+      });
+
+      expect(result.success).toBe(false);
+      expect(supabaseMocks.mockRpc).not.toHaveBeenCalled();
+    },
+  );
 
   it('should calculate amounts from actual orders and settle via one atomic RPC', async () => {
     const mockOrders = [

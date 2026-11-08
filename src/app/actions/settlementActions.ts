@@ -6,6 +6,7 @@ import { isValidUUID } from '@/lib/validation';
 import {
   computeSettlementBreakdown,
   DEFAULT_RIDER_PAYOUT,
+  hasSettlementActivity,
   type RiderPayoutConfig,
   type SettlementReturnRow,
 } from '@/lib/riderPayout';
@@ -104,17 +105,24 @@ async function executeSettlement(payload: SettlePayload) {
     .lte('delivered_at', weekEndIso)
     .order('delivered_at', { ascending: true });
 
-  if (ordersError) return { success: false, error: ordersError.message };
-  if (!orders || orders.length === 0) {
-    return { success: false, error: 'No deliveries found for this rider in the specified week' };
+  if (ordersError) {
+    logger.error('[SettlementActions] delivered orders read failed', ordersError);
+    return { success: false, error: 'Failed to validate settlement inputs' };
   }
 
+  const deliveredRows = orders ?? [];
+
   // Ensure the rider has no active orders in flight
-  const { data: activeOrders } = await supabaseAdmin
+  const { data: activeOrders, error: activeOrdersError } = await supabaseAdmin
     .from('orders')
     .select('id')
     .eq('rider_id', riderId)
     .not('order_status', 'in', '("delivered","cancelled")');
+
+  if (activeOrdersError) {
+    logger.error('[SettlementActions] active order check failed', activeOrdersError);
+    return { success: false, error: 'Failed to validate settlement inputs' };
+  }
 
   if (activeOrders && activeOrders.length > 0) {
     return { success: false, error: 'Cannot settle: Rider has active orders in flight.' };
@@ -131,7 +139,7 @@ async function executeSettlement(payload: SettlePayload) {
     delivered_at?: string | null;
     batch_id?: string | null;
   }
-  const unreconcilable = (orders as SettlementOrder[]).filter(
+  const unreconcilable = (deliveredRows as SettlementOrder[]).filter(
     (o) => (o.rider_earning == null) && (o.distance_km == null),
   );
   if (unreconcilable.length > 0) {
@@ -148,7 +156,7 @@ async function executeSettlement(payload: SettlePayload) {
 
   // Part C: a cancelled-after-assignment order and any completed return legs
   // also pay the rider for this week.
-  const { data: cancelledRows } = await supabaseAdmin
+  const { data: cancelledRows, error: cancelledError } = await supabaseAdmin
     .from('orders')
     .select('id, rider_earning')
     .is('deleted_at', null)
@@ -158,7 +166,7 @@ async function executeSettlement(payload: SettlePayload) {
     .gte('updated_at', weekStartIso)
     .lte('updated_at', weekEndIso);
 
-  const { data: returnRows } = await supabaseAdmin
+  const { data: returnRows, error: returnsError } = await supabaseAdmin
     .from('order_returns')
     .select('id, status, return_leg_earning, penalty_amount')
     .eq('rider_id', riderId)
@@ -166,28 +174,50 @@ async function executeSettlement(payload: SettlePayload) {
     .gte('confirmed_at', weekStartIso)
     .lte('confirmed_at', weekEndIso);
 
-  let totalDeliveries = 0;
+  if (cancelledError) {
+    logger.error('[SettlementActions] cancelled earnings read failed', cancelledError);
+    return { success: false, error: 'Failed to validate settlement inputs' };
+  }
+  if (returnsError) {
+    logger.error('[SettlementActions] return earnings read failed', returnsError);
+    return { success: false, error: 'Failed to validate settlement inputs' };
+  }
+
+  const cancelled = cancelledRows ?? [];
+  const returns = returnRows ?? [];
+
+  if (!hasSettlementActivity(deliveredRows, cancelled, returns)) {
+    return {
+      success: false,
+      error: 'No payable activity found for this rider in the specified week',
+    };
+  }
+
   const payoutConfig = await getRiderPayoutConfig();
   const totalEarnings = await computeSettlementEarnings(
-    orders,
-    cancelledRows ?? [],
-    returnRows ?? [],
+    deliveredRows,
+    cancelled,
+    returns,
     payoutConfig,
   );
   const totalBonus = 0;
-
-  totalDeliveries += orders.length;
+  const totalDeliveries = deliveredRows.length;
 
   const calculatedTotalAmount = totalEarnings;
 
   // Fetch existing notes only — the ledger delta is computed atomically
   // inside settle_rider_week, so this read cannot race the balance.
-  const { data: existingSettlement } = await supabaseAdmin
+  const { data: existingSettlement, error: notesError } = await supabaseAdmin
     .from('rider_settlements')
     .select('notes')
     .eq('rider_id', riderId)
     .eq('week_start', weekStart)
     .maybeSingle();
+
+  if (notesError) {
+    logger.error('[SettlementActions] existing settlement notes read failed', notesError);
+    return { success: false, error: 'Failed to validate settlement inputs' };
+  }
 
   // HUNT-008: one atomic authority — the settlement-row upsert AND the ledger
   // delta happen in a single settle_rider_week RPC call (advisory xact lock on

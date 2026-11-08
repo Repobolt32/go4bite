@@ -145,6 +145,128 @@ describe('ownerActions', () => {
   }
 
   describe('getWeeklyRiderPayouts', () => {
+    type QueryResult = { data: unknown; error: unknown };
+
+    function ownerChains(opts: {
+      delivered?: QueryResult;
+      cancelled?: QueryResult;
+      returns?: QueryResult;
+      settlements?: QueryResult;
+      riders?: QueryResult;
+    }) {
+      const ordersChain: Record<string, unknown> = {
+        select: () => ordersChain,
+        is: () => ordersChain,
+        eq: () => ordersChain,
+        gte: () => ordersChain,
+        not: () => ordersChain,
+        order: () => Promise.resolve(opts.delivered ?? { data: [], error: null }),
+        lte: () => Promise.resolve(opts.cancelled ?? { data: [], error: null }),
+      };
+      const returnsChain = {
+        select: () => returnsChain,
+        in: () => returnsChain,
+        gte: () => Promise.resolve(opts.returns ?? { data: [], error: null }),
+      };
+      const settlementsChain = {
+        select: () => settlementsChain,
+        eq: () => Promise.resolve(opts.settlements ?? { data: [], error: null }),
+      };
+      const ridersChain = {
+        select: () => ridersChain,
+        in: () => Promise.resolve(opts.riders ?? { data: [], error: null }),
+      };
+      mocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'orders') return ordersChain;
+        if (table === 'order_returns') return returnsChain;
+        if (table === 'rider_settlements') return settlementsChain;
+        if (table === 'riders') return ridersChain;
+        throw new Error(`unexpected table ${table}`);
+      });
+      return { ordersChain, returnsChain, settlementsChain, ridersChain };
+    }
+
+    const riderRow = { id: 'rider-1', name: 'Rider One', phone: '1', is_online: true };
+
+    it('marks a delivered-only week payable', async () => {
+      ownerChains({
+        delivered: {
+          data: [{ rider_id: 'rider-1', rider_earning: 100, distance_km: 2, delivered_at: '2026-05-31T10:00:00.000Z' }],
+          error: null,
+        },
+        riders: { data: [riderRow], error: null },
+      });
+
+      const result = await getWeeklyRiderPayouts();
+
+      expect(result.data![0]).toMatchObject({
+        weekDeliveries: 1,
+        weekTotalDue: 100,
+        hasPayableActivity: true,
+      });
+    });
+
+    it('marks a cancelled-only week payable with zero deliveries', async () => {
+      ownerChains({
+        cancelled: { data: [{ rider_id: 'rider-1', rider_earning: 49 }], error: null },
+        riders: { data: [riderRow], error: null },
+      });
+
+      const result = await getWeeklyRiderPayouts();
+
+      expect(result.data![0]).toMatchObject({
+        weekDeliveries: 0,
+        weekTotalDue: 49,
+        balance: 49,
+        hasPayableActivity: true,
+      });
+    });
+
+    it('marks a returned-only week payable', async () => {
+      ownerChains({
+        returns: {
+          data: [{ rider_id: 'rider-1', status: 'returned', return_leg_earning: 49, penalty_amount: 0 }],
+          error: null,
+        },
+        riders: { data: [riderRow], error: null },
+      });
+
+      const result = await getWeeklyRiderPayouts();
+
+      expect(result.data![0]).toMatchObject({
+        weekDeliveries: 0,
+        weekTotalDue: 49,
+        hasPayableActivity: true,
+      });
+    });
+
+    it('does not mark a penalty-only week payable', async () => {
+      ownerChains({
+        returns: {
+          data: [{ rider_id: 'rider-1', status: 'force_closed', return_leg_earning: 49, penalty_amount: 100 }],
+          error: null,
+        },
+        riders: { data: [riderRow], error: null },
+      });
+
+      const result = await getWeeklyRiderPayouts();
+
+      expect(result.data![0]).toMatchObject({
+        weekDeliveries: 0,
+        weekTotalDue: -100,
+        hasPayableActivity: false,
+      });
+    });
+
+    it('returns no rows for an empty week', async () => {
+      ownerChains({});
+
+      const result = await getWeeklyRiderPayouts();
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual([]);
+    });
+
     it('should return empty array when no orders exist', async () => {
       mocks.mockOrder.mockResolvedValueOnce({ data: [], error: null });
 
