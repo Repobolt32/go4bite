@@ -66,6 +66,16 @@ const delivered: DbRow[] = [
     batch_id: null,
     deleted_at: nowIso,
   },
+  // Null rider_earning: both surfaces must pay the 4 km slab (₹48).
+  {
+    rider_id: RIDER_ID,
+    order_status: 'delivered',
+    rider_earning: null,
+    distance_km: 4,
+    delivered_at: weekIso(1),
+    batch_id: null,
+    deleted_at: null,
+  },
 ];
 const cancelled: DbRow[] = [
   {
@@ -217,18 +227,18 @@ describe('rider/owner settlement parity', () => {
     const ownerResult = await getWeeklyRiderPayouts();
     const ownerRow = ownerResult.data!.find((row) => row.riderId === RIDER_ID)!;
 
-    const expectedNet = 167 + 49 + 49 - 410;
+    const expectedNet = 167 + 48 + 49 + 49 - 410;
 
-    expect(riderResult.weekTotal.deliveries).toBe(1);
+    expect(riderResult.weekTotal.deliveries).toBe(2);
     expect(riderResult.weekTotal.earnings).toBe(167);
-    expect(riderResult.weekPreview.deliveredEarnings).toBe(167);
+    expect(riderResult.weekPreview.deliveredEarnings).toBe(215);
     expect(riderResult.weekPreview.cancelledLegEarnings).toBe(49);
     expect(riderResult.weekPreview.returnLegEarnings).toBe(49);
     expect(riderResult.weekPreview.penaltyTotal).toBe(410);
     expect(riderResult.weekPreview.netTotal).toBe(expectedNet);
 
-    expect(ownerRow.weekDeliveries).toBe(1);
-    expect(ownerRow.weekDeliveryFees).toBe(167);
+    expect(ownerRow.weekDeliveries).toBe(2);
+    expect(ownerRow.weekDeliveryFees).toBe(215);
     expect(ownerRow.penaltyTotal).toBe(410);
     expect(ownerRow.weekTotalDue).toBe(expectedNet);
 

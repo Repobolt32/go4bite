@@ -1823,6 +1823,24 @@ describe('riderActions', () => {
       }),
     });
 
+    it('uses the distance fallback in the preview breakdown when rider_earning is null', async () => {
+      mockRiderExists();
+      mocks.mockFrom
+        .mockReturnValueOnce(historyChain([
+          { rider_earning: null, distance_km: 4, delivered_at: nowIso, batch_id: null },
+        ]))
+        .mockReturnValueOnce(returnsChain([]))
+        .mockReturnValueOnce(cancelledChain([]))
+        .mockReturnValueOnce(settlementChain(null))
+        .mockReturnValueOnce(lastWeekChain([]));
+
+      const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
+
+      expect(result.weekPreview.deliveredEarnings).toBe(48);
+      expect(result.weekPreview.netTotal).toBe(48);
+      expect(result.balance).toBe(48);
+    });
+
     it('returns daily earnings with no bonus column', async () => {
       mockRiderExists();
       mocks.mockFrom

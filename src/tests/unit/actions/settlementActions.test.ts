@@ -32,6 +32,7 @@ vi.mock('@/lib/riderPayoutConfig', () => ({
   }),
 }));
 
+import { computeSettlementBreakdown } from '@/lib/riderPayout';
 import { getRiderSettlementHistory, settleWeeklyPayout } from '@/app/actions/settlementActions';
 
 const VALID_RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -43,6 +44,46 @@ const emptyChain = {
   gte: () => emptyChain,
   lte: () => Promise.resolve({ data: [], error: null }),
 };
+
+describe('computeSettlementBreakdown', () => {
+  const config = { upTo2Km: 30, upTo3_5Km: 40, perKmRate: 12 };
+
+  it('pays the distance slab when rider_earning is null', () => {
+    const result = computeSettlementBreakdown(
+      [{ rider_earning: null, distance_km: 4 }],
+      [],
+      [],
+      config,
+    );
+    expect(result.deliveredEarnings).toBe(48);
+    expect(result.netTotal).toBe(48);
+  });
+
+  it('adds return legs only for returned and subtracts both penalty statuses', () => {
+    const result = computeSettlementBreakdown(
+      [{ rider_earning: 100, distance_km: 2 }],
+      [{ rider_earning: 49 }],
+      [
+        { status: 'returned', return_leg_earning: 49, penalty_amount: 410 },
+        { status: 'force_closed', return_leg_earning: 49, penalty_amount: 100 },
+      ],
+      config,
+    );
+    expect(result).toEqual({
+      deliveredEarnings: 100,
+      cancelledLegEarnings: 49,
+      returnLegEarnings: 49,
+      penaltyTotal: 510,
+      netTotal: -312,
+    });
+    expect(
+      result.deliveredEarnings +
+        result.cancelledLegEarnings +
+        result.returnLegEarnings -
+        result.penaltyTotal,
+    ).toBe(result.netTotal);
+  });
+});
 
 describe('settleWeeklyPayout', () => {
   beforeEach(() => {

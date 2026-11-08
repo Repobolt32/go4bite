@@ -31,7 +31,7 @@ import { mintPickupCode } from '@/lib/pickupCode';
 import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
-import { computeSettlementEarnings } from './settlementActions';
+import { computeSettlementBreakdown } from '@/lib/riderPayout';
 
 
 
@@ -1911,16 +1911,14 @@ export async function getWeeklyRiderPayouts() {
       const stats = riderMap.get(riderId) ?? { deliveries: 0, deliveryFees: 0, pickupPay: 0 };
       const riderInfo = riderLookup.get(riderId);
       const riderReturns = returnsByRider.get(riderId) ?? [];
-      const weekTotalDue = await computeSettlementEarnings(
+      const breakdown = computeSettlementBreakdown(
         (orders ?? []).filter((o) => o.rider_id === riderId),
         cancelledByRider.get(riderId) ?? [],
         riderReturns,
         payoutConfig,
       );
-      const penaltyTotal = riderReturns.reduce(
-        (sum, r) => sum + Number(r.penalty_amount ?? 0),
-        0,
-      );
+      const weekTotalDue = breakdown.netTotal;
+      const penaltyTotal = breakdown.penaltyTotal;
       const settlement = settlementMap.get(riderId);
       const settledAmount = settlement?.totalAmount ?? 0;
       const balance = weekTotalDue - settledAmount;
@@ -1930,7 +1928,7 @@ export async function getWeeklyRiderPayouts() {
         riderPhone: riderInfo?.phone || '',
         isOnline: riderInfo?.is_online ?? null,
         weekDeliveries: stats.deliveries,
-        weekDeliveryFees: stats.deliveryFees,
+        weekDeliveryFees: breakdown.deliveredEarnings,
         weekPickupPay: stats.pickupPay,
         weekBonus: 0,
         weekTotalDue,

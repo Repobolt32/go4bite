@@ -20,7 +20,7 @@ import { PICKUP_CODE_LENGTH, PICKUP_CODE_MAX_ATTEMPTS, PICKUP_CODE_LOCKOUT_SECON
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { getCurrentWeekRange } from '@/lib/weekRange';
 import type { OrderRecord } from '@/types/orders';
-import { computeSettlementEarnings } from './settlementActions';
+import { computeSettlementBreakdown } from '@/lib/riderPayout';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
 
@@ -1387,12 +1387,8 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
     return { date, deliveries: stats.deliveries, total: stats.earnings };
   });
 
-  // Mirror computeSettlementEarnings: return legs pay only on 'returned';
+  // Mirror computeSettlementBreakdown: return legs pay only on 'returned';
   // penalties subtract on both 'returned' and 'force_closed'.
-  const returnLegEarnings = returns.reduce(
-    (sum, r) => sum + (r.status === 'returned' ? Number(r.return_leg_earning ?? 0) : 0),
-    0,
-  );
   const penalties: RiderPenaltyRow[] = returns
     .map((r) => ({
       orderId: r.order_id,
@@ -1402,24 +1398,13 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
       confirmedAt: r.confirmed_at,
     }))
     .filter((p) => p.amount > 0);
-  const penaltyTotal = penalties.reduce((sum, p) => sum + p.amount, 0);
-  const cancelledLegEarnings = (cancelledRes.data ?? []).reduce(
-    (sum, o) => sum + Number(o.rider_earning ?? 0),
-    0,
-  );
 
-  const weekPreview = {
-    deliveredEarnings: totalEarnings,
-    cancelledLegEarnings,
-    returnLegEarnings,
-    penaltyTotal,
-    netTotal: await computeSettlementEarnings(
-      orders ?? [],
-      cancelledRes.data ?? [],
-      returns,
-      await getRiderPayoutConfig(),
-    ),
-  };
+  const weekPreview = computeSettlementBreakdown(
+    orders ?? [],
+    cancelledRes.data ?? [],
+    returns,
+    await getRiderPayoutConfig(),
+  );
   const settledAmount = Number(settlementRes.data?.total_amount ?? 0);
 
   return {

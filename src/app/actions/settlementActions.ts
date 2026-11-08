@@ -3,7 +3,12 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession, verifyRiderSession, verifyRiderToken } from '@/lib/auth';
 import { isValidUUID } from '@/lib/validation';
-import { calculateRiderPayout, DEFAULT_RIDER_PAYOUT, type RiderPayoutConfig } from '@/lib/riderPayout';
+import {
+  computeSettlementBreakdown,
+  DEFAULT_RIDER_PAYOUT,
+  type RiderPayoutConfig,
+  type SettlementReturnRow,
+} from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { isMondayDate } from '@/lib/weekRange';
 import { logger } from '@/lib/logger';
@@ -54,23 +59,15 @@ export async function settleWeeklyPayout(payload: SettlePayload) {
   return execPromise;
 }
 
-export interface SettlementReturnRow { status?: string | null; return_leg_earning?: number | null; penalty_amount?: number | null; }
+export type { SettlementBreakdown, SettlementReturnRow } from '@/lib/riderPayout';
+
 export async function computeSettlementEarnings(
   delivered: Array<{ rider_earning?: number | null; distance_km?: number | null }>,
   cancelledAfterPickup: Array<{ rider_earning?: number | null }> = [],
   returns: SettlementReturnRow[] = [],
   payoutConfig: RiderPayoutConfig = DEFAULT_RIDER_PAYOUT,
 ): Promise<number> {
-  let total = 0;
-  for (const o of delivered) {
-    total += o.rider_earning ?? (o.distance_km != null ? calculateRiderPayout(o.distance_km, payoutConfig) : 0);
-  }
-  for (const o of cancelledAfterPickup) total += Number(o.rider_earning ?? 0);
-  for (const r of returns) {
-    if (r.status === 'returned') total += Number(r.return_leg_earning ?? 0);
-    total -= Number(r.penalty_amount ?? 0);
-  }
-  return total;
+  return computeSettlementBreakdown(delivered, cancelledAfterPickup, returns, payoutConfig).netTotal;
 }
 
 async function executeSettlement(payload: SettlePayload) {
