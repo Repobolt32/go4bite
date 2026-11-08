@@ -1760,41 +1760,41 @@ describe('riderActions', () => {
   // ─── getRiderEarningHistory ─────────────────────────────────────
   describe('getRiderEarningHistory', () => {
     const nowIso = new Date().toISOString();
-    // delivered orders: select -> is -> eq -> eq -> gte -> order(promise)
-    const historyChain = (data: unknown) => ({
+
+    const historyChain = ({ data, error = null }: { data: unknown; error?: unknown }) => ({
       select: () => ({
         is: () => ({
           eq: () => ({
             eq: () => ({
               gte: () => ({
-                order: () => Promise.resolve({ data, error: null }),
+                order: () => Promise.resolve({ data, error }),
               }),
             }),
           }),
         }),
       }),
     });
-    // weekly returns: select -> eq -> in -> gte -> order(promise)
-    const returnsChain = (data: unknown) => ({
+
+    const returnsChain = ({ data, error = null }: { data: unknown; error?: unknown }) => ({
       select: () => ({
         eq: () => ({
           in: () => ({
             gte: () => ({
-              order: () => Promise.resolve({ data, error: null }),
+              order: () => Promise.resolve({ data, error }),
             }),
           }),
         }),
       }),
     });
-    // cancelled stage-3 orders: select -> is -> eq -> eq -> not -> gte -> lte(promise)
-    const cancelledChain = (data: unknown) => ({
+
+    const cancelledChain = ({ data, error = null }: { data: unknown; error?: unknown }) => ({
       select: () => ({
         is: () => ({
           eq: () => ({
             eq: () => ({
               not: () => ({
                 gte: () => ({
-                  lte: () => Promise.resolve({ data, error: null }),
+                  lte: () => Promise.resolve({ data, error }),
                 }),
               }),
             }),
@@ -1802,24 +1802,12 @@ describe('riderActions', () => {
         }),
       }),
     });
-    // current-week settlement row: select -> eq -> eq -> maybeSingle(promise)
-    const settlementChain = (data: unknown) => ({
+
+    const settlementChain = ({ data, error = null }: { data: unknown; error?: unknown }) => ({
       select: () => ({
         eq: () => ({
           eq: () => ({
-            maybeSingle: () => Promise.resolve({ data, error: null }),
-          }),
-        }),
-      }),
-    });
-    // last week delivered earnings: select -> eq -> eq -> gte -> lt(promise)
-    const lastWeekChain = (data: unknown) => ({
-      select: () => ({
-        eq: () => ({
-          eq: () => ({
-            gte: () => ({
-              lt: () => Promise.resolve({ data, error: null }),
-            }),
+            maybeSingle: () => Promise.resolve({ data, error }),
           }),
         }),
       }),
@@ -1828,41 +1816,43 @@ describe('riderActions', () => {
     it('uses the distance fallback in the preview breakdown when rider_earning is null', async () => {
       mockRiderExists();
       mocks.mockFrom
-        .mockReturnValueOnce(historyChain([
-          { rider_earning: null, distance_km: 4, delivered_at: nowIso, batch_id: null },
-        ]))
-        .mockReturnValueOnce(returnsChain([]))
-        .mockReturnValueOnce(cancelledChain([]))
-        .mockReturnValueOnce(settlementChain(null))
-        .mockReturnValueOnce(lastWeekChain([]));
+        .mockReturnValueOnce(historyChain({
+          data: [{ rider_earning: null, distance_km: 4, delivered_at: nowIso, batch_id: null }],
+        }))
+        .mockReturnValueOnce(returnsChain({ data: [] }))
+        .mockReturnValueOnce(cancelledChain({ data: [] }))
+        .mockReturnValueOnce(settlementChain({ data: null }));
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
 
-      expect(result.weekPreview.deliveredEarnings).toBe(48);
-      expect(result.weekPreview.netTotal).toBe(48);
-      expect(result.balance).toBe(48);
+      expect(result.success).toBe(true);
+      expect(result.data!.weekPreview.deliveredEarnings).toBe(48);
+      expect(result.data!.weekPreview.netTotal).toBe(48);
+      expect(result.data!.balance).toBe(48);
     });
 
     it('returns daily earnings with no bonus column', async () => {
       mockRiderExists();
       mocks.mockFrom
-        .mockReturnValueOnce(historyChain([
-          { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
-          { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
-          { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
-        ]))
-        .mockReturnValueOnce(returnsChain([]))
-        .mockReturnValueOnce(cancelledChain([]))
-        .mockReturnValueOnce(settlementChain(null))
-        .mockReturnValueOnce(lastWeekChain([]));
+        .mockReturnValueOnce(historyChain({
+          data: [
+            { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
+            { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: 'batch-xyz' },
+            { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
+          ],
+        }))
+        .mockReturnValueOnce(returnsChain({ data: [] }))
+        .mockReturnValueOnce(cancelledChain({ data: [] }))
+        .mockReturnValueOnce(settlementChain({ data: null }));
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
-      const day = result.weekly.find((d) => d.deliveries === 3);
+      const data = result.data!;
+      const day = data.weekly.find((d) => d.deliveries === 3);
 
-      expect(result.weekTotal.deliveries).toBe(3);
-      expect(result.weekTotal.earnings).toBe(140);
-      expect(result.weekTotal.total).toBe(140);
-      expect(result.weekTotal).not.toHaveProperty('bonus');
+      expect(data.weekTotal.deliveries).toBe(3);
+      expect(data.weekTotal.earnings).toBe(140);
+      expect(data.weekTotal.total).toBe(140);
+      expect(data.weekTotal).not.toHaveProperty('bonus');
       expect(day).toEqual(expect.objectContaining({ deliveries: 3, total: 140 }));
       expect(day).not.toHaveProperty('bonus');
       expect(day).not.toHaveProperty('deliveryFees');
@@ -1872,59 +1862,63 @@ describe('riderActions', () => {
     it('returns penalty rows and a settlement-consistent week preview', async () => {
       mockRiderExists();
       mocks.mockFrom
-        .mockReturnValueOnce(historyChain([
-          { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
-          { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
-          { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
-        ]))
-        .mockReturnValueOnce(returnsChain([
-          {
-            order_id: VALID_ORDER_ID,
-            status: 'returned',
-            return_leg_earning: 49,
-            penalty_amount: 410,
-            penalty_reason: '410',
-            confirmed_at: nowIso,
-            orders: { friendly_id: 'A12' },
-          },
-          {
-            order_id: '99999999-8888-7777-6666-555555555555',
-            status: 'returned',
-            return_leg_earning: 49,
-            penalty_amount: 0,
-            penalty_reason: null,
-            confirmed_at: nowIso,
-            orders: [{ friendly_id: null }],
-          },
-        ]))
-        .mockReturnValueOnce(cancelledChain([{ rider_earning: 49 }]))
-        .mockReturnValueOnce(settlementChain(null))
-        .mockReturnValueOnce(lastWeekChain([]));
+        .mockReturnValueOnce(historyChain({
+          data: [
+            { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
+            { rider_earning: 50, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
+            { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
+          ],
+        }))
+        .mockReturnValueOnce(returnsChain({
+          data: [
+            {
+              order_id: VALID_ORDER_ID,
+              status: 'returned',
+              return_leg_earning: 49,
+              penalty_amount: 410,
+              penalty_reason: '410',
+              confirmed_at: nowIso,
+              orders: { friendly_id: 'A12' },
+            },
+            {
+              order_id: '99999999-8888-7777-6666-555555555555',
+              status: 'returned',
+              return_leg_earning: 49,
+              penalty_amount: 0,
+              penalty_reason: null,
+              confirmed_at: nowIso,
+              orders: [{ friendly_id: null }],
+            },
+          ],
+        }))
+        .mockReturnValueOnce(cancelledChain({ data: [{ rider_earning: 49 }] }))
+        .mockReturnValueOnce(settlementChain({ data: null }));
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
+      const data = result.data!;
 
-      expect(result.penalties).toEqual([
+      expect(data.penalties).toEqual([
         { orderId: VALID_ORDER_ID, friendlyId: 'A12', amount: 410, reason: '410', confirmedAt: nowIso },
       ]);
-      expect(result.weekPreview).toEqual({
+      expect(data.weekPreview).toEqual({
         deliveredEarnings: 140,
         cancelledLegEarnings: 49,
         returnLegEarnings: 98,
         penaltyTotal: 410,
         netTotal: -123,
       });
-      expect(result.settledAmount).toBe(0);
-      expect(result.balance).toBe(-123);
+      expect(data.settledAmount).toBe(0);
+      expect(data.balance).toBe(-123);
     });
 
-    it('returns settlement truth and last week total', async () => {
+    it('returns settlement truth without a last-week query', async () => {
       mockRiderExists();
       mocks.mockFrom
-        .mockReturnValueOnce(historyChain([
-          { rider_earning: 69, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
-        ]))
-        .mockReturnValueOnce(returnsChain([
-          {
+        .mockReturnValueOnce(historyChain({
+          data: [{ rider_earning: 69, distance_km: 2.0, delivered_at: nowIso, batch_id: null }],
+        }))
+        .mockReturnValueOnce(returnsChain({
+          data: [{
             order_id: VALID_ORDER_ID,
             status: 'returned',
             return_leg_earning: 49,
@@ -1932,40 +1926,36 @@ describe('riderActions', () => {
             penalty_reason: '410',
             confirmed_at: nowIso,
             orders: { friendly_id: 'A12' },
-          },
-        ]))
-        .mockReturnValueOnce(cancelledChain([]))
-        .mockReturnValueOnce(settlementChain({
-          total_amount: 69,
-          settled_at: '2026-11-06T12:25:51.000Z',
-          notes: 'paid in cash',
+          }],
         }))
-        .mockReturnValueOnce(lastWeekChain([{ rider_earning: 250 }, { rider_earning: 50 }]));
+        .mockReturnValueOnce(cancelledChain({ data: [] }))
+        .mockReturnValueOnce(settlementChain({
+          data: {
+            total_amount: 69,
+            settled_at: '2026-11-06T12:25:51.000Z',
+            notes: 'paid in cash',
+          },
+        }));
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
+      const data = result.data!;
 
-      expect(result.settledAmount).toBe(69);
-      expect(result.settledAt).toBe('2026-11-06T12:25:51.000Z');
-      expect(result.settlementNotes).toBe('paid in cash');
-      expect(result.lastWeekTotal).toBe(300);
-      expect(result.weekPreview.netTotal).toBe(69 + 49 - 410);
-      expect(result.balance).toBe(-292 - 69);
-      expect(result.balance).toBe(-361);
+      expect(mocks.mockFrom).toHaveBeenCalledTimes(5);
+      expect(data.settledAmount).toBe(69);
+      expect(data.settledAt).toBe('2026-11-06T12:25:51.000Z');
+      expect(data.settlementNotes).toBe('paid in cash');
+      expect(data.weekPreview.netTotal).toBe(69 + 49 - 410);
+      expect(data.balance).toBe(-292 - 69);
     });
 
-    it('returns zeroed penalty data on an invalid session', async () => {
+    it('fails with a client-safe error on an invalid session', async () => {
       const result = await getRiderEarningHistory('not-a-uuid');
-      expect(result.penalties).toEqual([]);
-      expect(result.weekPreview).toEqual({
-        deliveredEarnings: 0,
-        cancelledLegEarnings: 0,
-        returnLegEarnings: 0,
-        penaltyTotal: 0,
-        netTotal: 0,
-      });
+
+      expect(result).toEqual({ success: false, error: 'Invalid rider session' });
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
     });
 
-    it('returns zeroed data without DB reads when the session rider does not match', async () => {
+    it('fails without DB reads when the session rider does not match', async () => {
       mocks.mockVerifyRiderToken.mockResolvedValueOnce({
         success: true,
         session: {
@@ -1977,22 +1967,30 @@ describe('riderActions', () => {
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
 
-      expect(result.weekly).toEqual([]);
-      expect(result.weekTotal).toEqual({ deliveries: 0, earnings: 0, total: 0 });
-      expect(result.penalties).toEqual([]);
-      expect(result.weekPreview).toEqual({
-        deliveredEarnings: 0,
-        cancelledLegEarnings: 0,
-        returnLegEarnings: 0,
-        penaltyTotal: 0,
-        netTotal: 0,
+      expect(result).toEqual({
+        success: false,
+        error: 'Unauthorized: rider session does not match',
       });
-      expect(result.settledAmount).toBe(0);
-      expect(result.settledAt).toBeNull();
-      expect(result.settlementNotes).toBeNull();
-      expect(result.lastWeekTotal).toBe(0);
-      expect(result.balance).toBe(0);
       expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['delivered'],
+      ['returns'],
+      ['cancelled'],
+      ['settlement'],
+    ])('fails closed when the %s read errors', async (kind) => {
+      mockRiderExists();
+      const err = { message: 'boom' };
+      mocks.mockFrom
+        .mockReturnValueOnce(historyChain({ data: null, error: kind === 'delivered' ? err : null }))
+        .mockReturnValueOnce(returnsChain({ data: null, error: kind === 'returns' ? err : null }))
+        .mockReturnValueOnce(cancelledChain({ data: null, error: kind === 'cancelled' ? err : null }))
+        .mockReturnValueOnce(settlementChain({ data: null, error: kind === 'settlement' ? err : null }));
+
+      const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
+
+      expect(result).toEqual({ success: false, error: 'Could not load earnings' });
     });
   });
 

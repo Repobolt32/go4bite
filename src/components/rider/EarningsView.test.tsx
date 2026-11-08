@@ -98,7 +98,7 @@ const defaultProps = {
 describe('EarningsView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getRiderEarningHistory.mockResolvedValue(emptyResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: emptyResult });
   });
 
   // ─── Loading State ────────────────────────────────────────────────
@@ -156,7 +156,7 @@ describe('EarningsView', () => {
 
   // ─── Daily Breakdown Accordion ─────────────────────────────────────
   it('should render daily breakdown accordion headers', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: populatedResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -175,7 +175,7 @@ describe('EarningsView', () => {
   });
 
   it('should expand accordion on click', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: populatedResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -194,7 +194,7 @@ describe('EarningsView', () => {
   });
 
   it('should collapse accordion on second click', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: populatedResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -218,7 +218,7 @@ describe('EarningsView', () => {
   });
 
   it('should not show Nightly Bonus in expanded accordion', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: populatedResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -239,7 +239,7 @@ describe('EarningsView', () => {
   });
 
   it('should not show Nightly Bonus when bonus is 0', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: populatedResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -258,7 +258,7 @@ describe('EarningsView', () => {
 
   // ─── Empty State ──────────────────────────────────────────────────
   it('should show "No deliveries this week yet" when all days are empty', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(emptyResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: emptyResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -269,7 +269,7 @@ describe('EarningsView', () => {
 
   // ─── Week Total Footer ────────────────────────────────────────────
   it('should show week total footer when total > 0', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: populatedResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -281,7 +281,7 @@ describe('EarningsView', () => {
   });
 
   it('should not show week total footer when total is 0', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(emptyResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: emptyResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -291,7 +291,7 @@ describe('EarningsView', () => {
   });
 
   it('shows settlement net total in footer, not delivered-only total', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(penaltyResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: penaltyResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -328,7 +328,7 @@ describe('EarningsView', () => {
 
     expect(mocks.getRiderEarningHistory).toHaveBeenCalledTimes(1);
 
-    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: populatedResult });
     await act(async () => {
       rerender(<EarningsView {...defaultProps} riderId="different-rider-id" />);
     });
@@ -347,7 +347,7 @@ describe('EarningsView', () => {
 
   // ─── Penalty Deductions ──────────────────────────────────────────
   it('renders the deductions card with order, amount and net week', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(penaltyResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: penaltyResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -378,8 +378,11 @@ describe('EarningsView', () => {
 
   it('styles the net line red when the week nets negative', async () => {
     mocks.getRiderEarningHistory.mockResolvedValue({
-      ...penaltyResult,
-      weekPreview: { ...penaltyResult.weekPreview, netTotal: -145 },
+      success: true,
+      data: {
+        ...penaltyResult,
+        weekPreview: { ...penaltyResult.weekPreview, netTotal: -145 },
+      },
     });
 
     await act(async () => {
@@ -391,7 +394,7 @@ describe('EarningsView', () => {
   });
 
   it('hides the deductions card when the week has no penalties', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(populatedResult);
+    mocks.getRiderEarningHistory.mockResolvedValue({ success: true, data: populatedResult });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
@@ -402,10 +405,13 @@ describe('EarningsView', () => {
 
   it('shows remaining balance against net, not delivered-only total', async () => {
     mocks.getRiderEarningHistory.mockResolvedValue({
-      ...penaltyResult,
-      settledAmount: 69,
-      settledAt: '2026-05-28T10:00:00.000Z',
-      settlementNotes: null,
+      success: true,
+      data: {
+        ...penaltyResult,
+        settledAmount: 69,
+        settledAt: '2026-05-28T10:00:00.000Z',
+        settlementNotes: null,
+      },
     });
 
     await act(async () => {
@@ -420,11 +426,14 @@ describe('EarningsView', () => {
 
   it('shows rider owes owner when the paid amount exceeds the net', async () => {
     mocks.getRiderEarningHistory.mockResolvedValue({
-      ...penaltyResult,
-      weekPreview: { ...penaltyResult.weekPreview, netTotal: -145 },
-      settledAmount: 69,
-      settledAt: '2026-05-28T10:00:00.000Z',
-      settlementNotes: null,
+      success: true,
+      data: {
+        ...penaltyResult,
+        weekPreview: { ...penaltyResult.weekPreview, netTotal: -145 },
+        settledAmount: 69,
+        settledAt: '2026-05-28T10:00:00.000Z',
+        settlementNotes: null,
+      },
     });
 
     await act(async () => {
@@ -438,10 +447,13 @@ describe('EarningsView', () => {
 
   it('shows fully settled when balance is zero', async () => {
     mocks.getRiderEarningHistory.mockResolvedValue({
-      ...penaltyResult,
-      settledAmount: 1258,
-      settledAt: '2026-05-28T10:00:00.000Z',
-      settlementNotes: null,
+      success: true,
+      data: {
+        ...penaltyResult,
+        settledAmount: 1258,
+        settledAt: '2026-05-28T10:00:00.000Z',
+        settlementNotes: null,
+      },
     });
 
     await act(async () => {
@@ -458,5 +470,26 @@ describe('EarningsView', () => {
     });
 
     expect(mocks.getRiderEarningHistory).toHaveBeenCalledWith(defaultProps.riderId, 'tok-1');
+  });
+
+  it('shows an error card and hides settlement totals when the action fails', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue({
+      success: false,
+      error: 'Could not load earnings',
+    });
+
+    await act(async () => {
+      render(<EarningsView {...defaultProps} />);
+    });
+
+    expect(screen.getByTestId('earnings-error')).toHaveTextContent('Could not load earnings');
+    expect(screen.queryByTestId('settlement-settled')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('settlement-partial')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('settlement-owes')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('week-total-footer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('penalty-deductions')).not.toBeInTheDocument();
+    // Today's Earnings is independent of the failing action.
+    expect(screen.getByText("Today's Earnings")).toBeInTheDocument();
+    expect(screen.getByText('₹500')).toBeInTheDocument();
   });
 });

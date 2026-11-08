@@ -75,6 +75,7 @@ export default function EarningsView({
   const [weekTotal, setWeekTotal] = useState<WeekTotal>({ deliveries: 0, earnings: 0, total: 0 });
   const [expandedDay, setExpandedDay] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [settledAmount, setSettledAmount] = useState(0);
   const [settledAt, setSettledAt] = useState<string | null>(null);
   const [settlementNotes, setSettlementNotes] = useState<string | null>(null);
@@ -85,14 +86,22 @@ export default function EarningsView({
   const netWeekTotal = weekPreview?.netTotal ?? weekTotal.total;
 
   useEffect(() => {
+    setLoading(true);
+    setError(null);
     getRiderEarningHistory(riderId, sessionToken).then((result) => {
-      setWeekly(result.weekly);
-      setWeekTotal(result.weekTotal);
-      setPenalties(result.penalties ?? []);
-      setWeekPreview(result.weekPreview ?? null);
-      setSettledAmount(result.settledAmount ?? 0);
-      setSettledAt(result.settledAt ?? null);
-      setSettlementNotes(result.settlementNotes ?? null);
+      if (!result.success) {
+        setError(result.error || 'Could not load earnings');
+        setLoading(false);
+        return;
+      }
+      const data = result.data;
+      setWeekly(data.weekly);
+      setWeekTotal(data.weekTotal);
+      setPenalties(data.penalties ?? []);
+      setWeekPreview(data.weekPreview ?? null);
+      setSettledAmount(data.settledAmount ?? 0);
+      setSettledAt(data.settledAt ?? null);
+      setSettlementNotes(data.settlementNotes ?? null);
       setLoading(false);
     });
   }, [riderId, sessionToken]);
@@ -113,8 +122,19 @@ export default function EarningsView({
         </p>
       </div>
 
+      {/* Error state */}
+      {error && (
+        <div
+          data-testid="earnings-error"
+          className="bg-[#252525] border border-[#E23744]/40 rounded-2xl p-5 flex items-center gap-3"
+        >
+          <AlertCircle size={20} className="text-[#E23744]" />
+          <p className="text-xs font-medium text-[#9C9C9C]">{error}</p>
+        </div>
+      )}
+
       {/* Penalty Deductions (food-return penalties this week) */}
-      {!loading && penalties.length > 0 && (
+      {!loading && !error && penalties.length > 0 && (
         <div
           data-testid="penalty-deductions"
           className="bg-[#252525] border border-[#E23744]/40 rounded-2xl p-5 border-l-4 border-l-[#E23744]"
@@ -186,17 +206,17 @@ export default function EarningsView({
       </div>
 
       {/* Weekly Chart */}
-      {loading ? (
+      {!error && (loading ? (
         <div className="bg-[#252525] border border-[#363636] rounded-2xl p-5 animate-pulse">
           <div className="h-4 w-24 bg-[#2C2C2C] rounded mb-4" />
           <div className="h-40 bg-[#2C2C2C]/50 rounded-xl" />
         </div>
       ) : (
         <WeeklyChart data={weekly.map(d => ({ date: d.date, deliveries: d.deliveries, total: d.total }))} />
-      )}
+      ))}
 
       {/* Daily Breakdown Accordion */}
-      {!loading && (
+      {!loading && !error && (
         <div className="bg-[#252525] border border-[#363636] rounded-2xl overflow-hidden">
           <div className="px-5 py-3 border-b border-[#363636]">
             <h3 className="font-heading text-sm font-bold text-[#9C9C9C] normal-case tracking-wide">
@@ -251,7 +271,7 @@ export default function EarningsView({
       )}
 
       {/* Week Settled Badge */}
-      {!loading && settledAt && (() => {
+      {!loading && !error && settledAt && (() => {
         const netTotal = weekPreview?.netTotal ?? weekTotal.total;
         const balance = netTotal - settledAmount;
         const settledDate = new Date(settledAt).toLocaleDateString('en-IN', {
@@ -336,7 +356,7 @@ export default function EarningsView({
       })()}
 
       {/* Week Total Footer */}
-      {!loading && (weekTotal.total > 0 || (weekPreview?.netTotal ?? 0) !== 0) && (
+      {!loading && !error && (weekTotal.total > 0 || (weekPreview?.netTotal ?? 0) !== 0) && (
         <div data-testid="week-total-footer" className="bg-[#252525] border border-[#363636] rounded-2xl p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-[#9C9C9C] normal-case tracking-wide">This Week</span>

@@ -1246,7 +1246,7 @@ interface RiderReturnWeekRow {
   orders: { friendly_id: string | null } | { friendly_id: string | null }[] | null;
 }
 
-function emptyEarningsResult(): {
+export interface RiderEarningsResult {
   weekly: Array<{ date: string; deliveries: number; total: number }>;
   weekTotal: { deliveries: number; earnings: number; total: number };
   penalties: RiderPenaltyRow[];
@@ -1254,26 +1254,16 @@ function emptyEarningsResult(): {
   settledAmount: number;
   settledAt: string | null;
   settlementNotes: string | null;
-  lastWeekTotal: number;
   balance: number;
-} {
-  return {
-    weekly: [],
-    weekTotal: { deliveries: 0, earnings: 0, total: 0 },
-    penalties: [],
-    weekPreview: {
-      deliveredEarnings: 0,
-      cancelledLegEarnings: 0,
-      returnLegEarnings: 0,
-      penaltyTotal: 0,
-      netTotal: 0,
-    },
-    settledAmount: 0,
-    settledAt: null,
-    settlementNotes: null,
-    lastWeekTotal: 0,
-    balance: 0,
-  };
+}
+
+export type RiderEarningsResponse =
+  | { success: true; data: RiderEarningsResult }
+  | { success: false; error: string };
+
+interface ReturnsReadResult {
+  rows: RiderReturnWeekRow[];
+  error: { message: string } | null;
 }
 
 /** Monday 00:00 IST of the current week, as an ISO instant. */
@@ -1282,7 +1272,10 @@ function currentWeekStartIso(): string {
   return new Date(`${weekStart}T00:00:00+05:30`).toISOString();
 }
 
-async function fetchRiderWeekReturns(riderId: string, weekStartIso: string): Promise<RiderReturnWeekRow[]> {
+async function fetchRiderWeekReturns(
+  riderId: string,
+  weekStartIso: string,
+): Promise<ReturnsReadResult> {
   const { data, error } = await supabaseAdmin
     .from('order_returns')
     .select('order_id, status, return_leg_earning, penalty_amount, penalty_reason, confirmed_at, orders(friendly_id)')
@@ -1290,8 +1283,8 @@ async function fetchRiderWeekReturns(riderId: string, weekStartIso: string): Pro
     .in('status', ['returned', 'force_closed'])
     .gte('confirmed_at', weekStartIso)
     .order('confirmed_at', { ascending: false });
-  if (error || !data) return [];
-  return data as unknown as RiderReturnWeekRow[];
+  if (error) return { rows: [], error };
+  return { rows: (data ?? []) as unknown as RiderReturnWeekRow[], error: null };
 }
 
 function joinedFriendlyId(joined: RiderReturnWeekRow['orders']): string | null {
@@ -1299,28 +1292,28 @@ function joinedFriendlyId(joined: RiderReturnWeekRow['orders']): string | null {
   return joined?.friendly_id ?? null;
 }
 
-export async function getRiderEarningHistory(riderId: string, sessionToken?: string) {
+export async function getRiderEarningHistory(
+  riderId: string,
+  sessionToken?: string,
+): Promise<RiderEarningsResponse> {
   if (!isValidUUID(riderId) || !sessionToken) {
-    return emptyEarningsResult();
+    return { success: false, error: 'Invalid rider session' };
   }
 
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || session.session?.id !== riderId) {
-    return emptyEarningsResult();
+    return { success: false, error: 'Unauthorized: rider session does not match' };
   }
 
   const riderCheck = await verifyRiderExists(riderId, sessionToken);
   if (!riderCheck.success) {
-    return emptyEarningsResult();
+    return { success: false, error: riderCheck.error ?? 'Rider not found' };
   }
 
   const { weekStart } = getCurrentWeekRange();
   const mondayIso = currentWeekStartIso();
-  const lastMondayIso = new Date(
-    new Date(mondayIso).getTime() - 7 * 24 * 60 * 60 * 1000,
-  ).toISOString();
 
-  const [ordersRes, returns, cancelledRes] = await Promise.all([
+  const [ordersRes, returnsRes, cancelledRes, settlementRes] = await Promise.all([
     supabaseAdmin
       .from('orders')
       .select('rider_earning, distance_km, delivered_at, batch_id')
@@ -1339,25 +1332,33 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
       .not('cancellation_stage', 'is', null)
       .gte('updated_at', mondayIso)
       .lte('updated_at', new Date().toISOString()),
-  ]);
-
-  const [settlementRes, lastWeekRes] = await Promise.all([
     supabaseAdmin
       .from('rider_settlements')
       .select('total_amount, settled_at, notes')
       .eq('rider_id', riderId)
       .eq('week_start', weekStart)
       .maybeSingle(),
-    supabaseAdmin
-      .from('orders')
-      .select('rider_earning')
-      .eq('rider_id', riderId)
-      .eq('order_status', 'delivered')
-      .gte('delivered_at', lastMondayIso)
-      .lt('delivered_at', mondayIso),
   ]);
 
+  if (ordersRes.error) {
+    logger.error('[RiderActions] earnings delivered query failed', ordersRes.error);
+    return { success: false, error: 'Could not load earnings' };
+  }
+  if (returnsRes.error) {
+    logger.error('[RiderActions] earnings returns query failed', returnsRes.error);
+    return { success: false, error: 'Could not load earnings' };
+  }
+  if (cancelledRes.error) {
+    logger.error('[RiderActions] earnings cancelled query failed', cancelledRes.error);
+    return { success: false, error: 'Could not load earnings' };
+  }
+  if (settlementRes.error) {
+    logger.error('[RiderActions] earnings settlement query failed', settlementRes.error);
+    return { success: false, error: 'Could not load earnings' };
+  }
+
   const orders = ordersRes.data;
+  const returns = returnsRes.rows;
 
   // Group delivered earnings by IST date (unchanged behavior — chart stays delivered-only).
   const dayMap = new Map<string, { deliveries: number; earnings: number }>();
@@ -1409,18 +1410,17 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
   const settledAmount = Number(settlementRes.data?.total_amount ?? 0);
 
   return {
-    weekly,
-    weekTotal: { deliveries: totalDeliveries, earnings: totalEarnings, total: totalEarnings },
-    penalties,
-    weekPreview,
-    settledAmount,
-    settledAt: settlementRes.data?.settled_at ?? null,
-    settlementNotes: settlementRes.data?.notes ?? null,
-    lastWeekTotal: (lastWeekRes.data ?? []).reduce(
-      (sum, o) => sum + Number(o.rider_earning ?? 0),
-      0,
-    ),
-    balance: weekPreview.netTotal - settledAmount,
+    success: true,
+    data: {
+      weekly,
+      weekTotal: { deliveries: totalDeliveries, earnings: totalEarnings, total: totalEarnings },
+      penalties,
+      weekPreview,
+      settledAmount,
+      settledAt: settlementRes.data?.settled_at ?? null,
+      settlementNotes: settlementRes.data?.notes ?? null,
+      balance: weekPreview.netTotal - settledAmount,
+    },
   };
 }
 

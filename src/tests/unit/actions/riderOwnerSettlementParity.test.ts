@@ -234,7 +234,9 @@ beforeEach(() => {
 
 describe('rider/owner settlement parity', () => {
   it('returns the same net, paid, and balance on both surfaces', async () => {
-    const riderResult = await getRiderEarningHistory(RIDER_ID, 'valid_token');
+    const riderResponse = await getRiderEarningHistory(RIDER_ID, 'valid_token');
+    expect(riderResponse.success).toBe(true);
+    const riderResult = riderResponse.data!;
     const ownerResult = await getWeeklyRiderPayouts();
     const ownerRow = ownerResult.data!.find((row) => row.riderId === RIDER_ID)!;
 
@@ -252,6 +254,7 @@ describe('rider/owner settlement parity', () => {
     expect(ownerRow.weekDeliveryFees).toBe(215);
     expect(ownerRow.penaltyTotal).toBe(410);
     expect(ownerRow.weekTotalDue).toBe(expectedNet);
+    expect(ownerRow.hasPayableActivity).toBe(true);
 
     expect(ownerRow.settledAmount).toBe(69);
     expect(ownerRow.settledAt).toBe(settlement.settled_at);
