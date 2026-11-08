@@ -4,8 +4,6 @@ import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, TrendingUp, CheckCircle, AlertCircle, CalendarClock } from 'lucide-react';
 import { getRiderEarningHistory } from '@/app/actions/riderActions';
-import { getRiderWeekSettlementStatus } from '@/app/actions/settlementActions';
-import { getCurrentWeekRange } from '@/lib/weekRange';
 import { getPayoutWeekday, getNextPayoutDate, formatPayoutDate } from '@/lib/payout';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import WeeklyChart from './WeeklyChart';
@@ -77,25 +75,24 @@ export default function EarningsView({
   const [weekTotal, setWeekTotal] = useState<WeekTotal>({ deliveries: 0, earnings: 0, total: 0 });
   const [expandedDay, setExpandedDay] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [settlement, setSettlement] = useState<{ settled_at: string; total_amount: number; notes: string | null } | null>(null);
+  const [settledAmount, setSettledAmount] = useState(0);
+  const [settledAt, setSettledAt] = useState<string | null>(null);
+  const [settlementNotes, setSettlementNotes] = useState<string | null>(null);
   const [penalties, setPenalties] = useState<PenaltyRow[]>([]);
   const [weekPreview, setWeekPreview] = useState<WeekPreview | null>(null);
 
   const nextPayout = formatPayoutDate(getNextPayoutDate(getPayoutWeekday()));
 
   useEffect(() => {
-    getRiderEarningHistory(riderId, sessionToken).then(async (result) => {
+    getRiderEarningHistory(riderId, sessionToken).then((result) => {
       setWeekly(result.weekly);
       setWeekTotal(result.weekTotal);
       setPenalties(result.penalties ?? []);
       setWeekPreview(result.weekPreview ?? null);
+      setSettledAmount(result.settledAmount ?? 0);
+      setSettledAt(result.settledAt ?? null);
+      setSettlementNotes(result.settlementNotes ?? null);
       setLoading(false);
-
-      const { weekStart } = getCurrentWeekRange();
-      const status = await getRiderWeekSettlementStatus(riderId, weekStart);
-      if (status.success && status.data) {
-        setSettlement(status.data);
-      }
     });
   }, [riderId, sessionToken]);
 
@@ -253,58 +250,89 @@ export default function EarningsView({
       )}
 
       {/* Week Settled Badge */}
-      {!loading && settlement && (
-        (() => {
-          const isPartial = settlement.total_amount < weekTotal.total - 0.01;
-          if (isPartial) {
-            return (
-              <div className="bg-[#252525] border border-[#E2B93B] border-l-4 border-l-[#E2B93B] rounded-2xl p-4 flex items-center gap-3">
-                <div className="w-10 h-10 bg-[#E2B93B]/10 rounded-xl flex items-center justify-center">
-                  <AlertCircle size={20} className="text-[#E2B93B]" />
-                </div>
-                <div className="flex-1">
-                  <p className="text-sm font-bold text-white">Partial Settlement Done</p>
-                  <p className="text-xs text-[#9C9C9C] font-medium mt-0.5">
-                    Paid {formatCurrency(settlement.total_amount)} of {formatCurrency(weekTotal.total)}. Remaining amount will be settled soon.
-                  </p>
-                  {settlement.notes && (
-                    <p className="text-[10px] text-[#696969] font-medium mt-1 italic">&ldquo;{settlement.notes}&rdquo;</p>
-                  )}
-                  {weekPreview && weekPreview.penaltyTotal > 0 && (
-                    <p className="text-[10px] text-[#E23744] font-medium mt-1">
-                      This week nets {formatCurrency(weekPreview.netTotal)} after{' '}
-                      {formatCurrency(weekPreview.penaltyTotal)} in penalties.
-                    </p>
-                  )}
-                </div>
-              </div>
-            );
-          }
+      {!loading && settledAt && (() => {
+        const netTotal = weekPreview?.netTotal ?? weekTotal.total;
+        const balance = netTotal - settledAmount;
+        const settledDate = new Date(settledAt).toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+        });
+        const penaltyNote = weekPreview && weekPreview.penaltyTotal > 0 ? (
+          <p className="text-[10px] text-[#E23744] font-medium mt-1">
+            This week nets {formatCurrency(weekPreview.netTotal)} after{' '}
+            {formatCurrency(weekPreview.penaltyTotal)} in penalties.
+          </p>
+        ) : null;
+
+        if (balance < -0.01) {
           return (
-            <div className="bg-[#252525] border border-[#3AB757] border-l-4 border-l-[#3AB757] rounded-2xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 bg-[#3AB757]/10 rounded-xl flex items-center justify-center">
-                <CheckCircle size={20} className="text-[#3AB757]" />
+            <div
+              data-testid="settlement-owes"
+              className="bg-[#252525] border border-[#E23744] border-l-4 border-l-[#E23744] rounded-2xl p-4 flex items-center gap-3"
+            >
+              <div className="w-10 h-10 bg-[#E23744]/10 rounded-xl flex items-center justify-center">
+                <AlertCircle size={20} className="text-[#E23744]" />
               </div>
               <div className="flex-1">
-                <p className="text-sm font-bold text-white">This Week is Settled</p>
+                <p className="text-sm font-bold text-white">Rider Owes Owner</p>
                 <p className="text-xs text-[#9C9C9C] font-medium mt-0.5">
-                  Paid {formatCurrency(settlement.total_amount)} on{' '}
-                  {new Date(settlement.settled_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                  Paid {formatCurrency(settledAmount)} {'·'} Week net {formatCurrency(netTotal)} {'·'} Owe{' '}
+                  {formatCurrency(Math.abs(balance))}
                 </p>
-                {settlement.notes && (
-                  <p className="text-[10px] text-[#696969] font-medium mt-1 italic">&ldquo;{settlement.notes}&rdquo;</p>
+                {settlementNotes && (
+                  <p className="text-[10px] text-[#696969] font-medium mt-1 italic">&ldquo;{settlementNotes}&rdquo;</p>
                 )}
-                {weekPreview && weekPreview.penaltyTotal > 0 && (
-                  <p className="text-[10px] text-[#E23744] font-medium mt-1">
-                    This week nets {formatCurrency(weekPreview.netTotal)} after{' '}
-                    {formatCurrency(weekPreview.penaltyTotal)} in penalties.
-                  </p>
-                )}
+                {penaltyNote}
               </div>
             </div>
           );
-        })()
-      )}
+        }
+
+        if (balance > 0.01) {
+          return (
+            <div
+              data-testid="settlement-partial"
+              className="bg-[#252525] border border-[#E2B93B] border-l-4 border-l-[#E2B93B] rounded-2xl p-4 flex items-center gap-3"
+            >
+              <div className="w-10 h-10 bg-[#E2B93B]/10 rounded-xl flex items-center justify-center">
+                <AlertCircle size={20} className="text-[#E2B93B]" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-bold text-white">Partial Settlement Done</p>
+                <p className="text-xs text-[#9C9C9C] font-medium mt-0.5">
+                  Paid {formatCurrency(settledAmount)} of {formatCurrency(netTotal)}. Remaining{' '}
+                  {formatCurrency(balance)} will be settled soon.
+                </p>
+                {settlementNotes && (
+                  <p className="text-[10px] text-[#696969] font-medium mt-1 italic">&ldquo;{settlementNotes}&rdquo;</p>
+                )}
+                {penaltyNote}
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div
+            data-testid="settlement-settled"
+            className="bg-[#252525] border border-[#3AB757] border-l-4 border-l-[#3AB757] rounded-2xl p-4 flex items-center gap-3"
+          >
+            <div className="w-10 h-10 bg-[#3AB757]/10 rounded-xl flex items-center justify-center">
+              <CheckCircle size={20} className="text-[#3AB757]" />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-bold text-white">This Week is Settled</p>
+              <p className="text-xs text-[#9C9C9C] font-medium mt-0.5">
+                Paid {formatCurrency(settledAmount)} on {settledDate}
+              </p>
+              {settlementNotes && (
+                <p className="text-[10px] text-[#696969] font-medium mt-1 italic">&ldquo;{settlementNotes}&rdquo;</p>
+              )}
+              {penaltyNote}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Week Total Footer */}
       {!loading && weekTotal.total > 0 && (

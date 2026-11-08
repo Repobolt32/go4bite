@@ -23,19 +23,10 @@ vi.mock('./WeeklyChart', () => ({
 
 const mocks = vi.hoisted(() => ({
   getRiderEarningHistory: vi.fn(),
-  getRiderWeekSettlementStatus: vi.fn(),
 }));
 
 vi.mock('@/app/actions/riderActions', () => ({
   getRiderEarningHistory: mocks.getRiderEarningHistory,
-}));
-
-vi.mock('@/app/actions/settlementActions', () => ({
-  getRiderWeekSettlementStatus: mocks.getRiderWeekSettlementStatus,
-}));
-
-vi.mock('@/lib/weekRange', () => ({
-  getCurrentWeekRange: () => ({ weekStart: '2026-05-25', weekEnd: '2026-05-31' }),
 }));
 
 vi.mock('@/lib/payout', () => ({
@@ -108,7 +99,6 @@ describe('EarningsView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getRiderEarningHistory.mockResolvedValue(emptyResult);
-    mocks.getRiderWeekSettlementStatus.mockResolvedValue({ success: true, data: null });
   });
 
   // ─── Loading State ────────────────────────────────────────────────
@@ -396,36 +386,56 @@ describe('EarningsView', () => {
     expect(screen.queryByTestId('penalty-deductions')).not.toBeInTheDocument();
   });
 
-  it('shows the penalty note on a partial settlement badge', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(penaltyResult);
-    mocks.getRiderWeekSettlementStatus.mockResolvedValue({
-      success: true,
-      data: { settled_at: '2026-05-28T10:00:00.000Z', total_amount: 69, notes: null },
+  it('shows remaining balance against net, not delivered-only total', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue({
+      ...penaltyResult,
+      settledAmount: 69,
+      settledAt: '2026-05-28T10:00:00.000Z',
+      settlementNotes: null,
     });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
     });
 
-    expect(
-      screen.getByText(/nets ₹1,258 after ₹440 in penalties/),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('settlement-partial')).toBeInTheDocument();
+    expect(screen.getByText(/Paid ₹69 of ₹1,258/)).toBeInTheDocument();
+    expect(screen.getByText(/Remaining ₹1,189/)).toBeInTheDocument();
+    expect(screen.getByText(/nets ₹1,258 after ₹440 in penalties/)).toBeInTheDocument();
   });
 
-  it('shows the penalty note on a fully settled badge', async () => {
-    mocks.getRiderEarningHistory.mockResolvedValue(penaltyResult);
-    mocks.getRiderWeekSettlementStatus.mockResolvedValue({
-      success: true,
-      data: { settled_at: '2026-05-28T10:00:00.000Z', total_amount: 1700, notes: null },
+  it('shows rider owes owner when the paid amount exceeds the net', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue({
+      ...penaltyResult,
+      weekPreview: { ...penaltyResult.weekPreview, netTotal: -145 },
+      settledAmount: 69,
+      settledAt: '2026-05-28T10:00:00.000Z',
+      settlementNotes: null,
     });
 
     await act(async () => {
       render(<EarningsView {...defaultProps} />);
     });
 
-    expect(
-      screen.getByText(/nets ₹1,258 after ₹440 in penalties/),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('settlement-owes')).toBeInTheDocument();
+    expect(screen.getByText(/Owe ₹214/)).toBeInTheDocument();
+    expect(screen.queryByText(/Partial Settlement Done/)).not.toBeInTheDocument();
+  });
+
+  it('shows fully settled when balance is zero', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue({
+      ...penaltyResult,
+      settledAmount: 1258,
+      settledAt: '2026-05-28T10:00:00.000Z',
+      settlementNotes: null,
+    });
+
+    await act(async () => {
+      render(<EarningsView {...defaultProps} />);
+    });
+
+    expect(screen.getByTestId('settlement-settled')).toBeInTheDocument();
+    expect(screen.queryByText(/Partial Settlement Done/)).not.toBeInTheDocument();
   });
 
   it('forwards the session token to the earnings action', async () => {
