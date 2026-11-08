@@ -961,12 +961,16 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
   if (!session.success || session.session?.id !== riderId) {
     return { success: false, authExpired: true };
   }
-  const [stats, activeOrders, pendingReturns, returnRows] = await Promise.all([
+  const [stats, activeOrders, pendingReturns, weekReturns] = await Promise.all([
     computeRiderStats(riderId),
     fetchActiveOrders(riderId),
     fetchPendingReturns(riderId),
     fetchRiderWeekReturns(riderId, currentWeekStartIso()),
   ]);
+  if (weekReturns.error) {
+    logger.error('[RiderActions] dashboard week returns query failed', weekReturns.error);
+  }
+  const returnRows = weekReturns.error ? [] : weekReturns.rows;
   const penalized = returnRows.filter((r) => Number(r.penalty_amount ?? 0) > 0);
   const penaltyNotice = penalized.length > 0
     ? {
