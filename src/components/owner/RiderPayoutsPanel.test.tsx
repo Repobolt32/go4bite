@@ -364,6 +364,49 @@ describe('RiderPayoutsPanel', () => {
     vi.useRealTimers();
   });
 
+  it('shows the error banner on load failure instead of fake empty data', async () => {
+    mocks.getWeeklyRiderPayouts.mockResolvedValue({
+      success: false,
+      error: 'Could not load rider payouts',
+    });
+
+    await act(async () => {
+      render(<RiderPayoutsPanel />);
+    });
+
+    expect(screen.getByTestId('payouts-error')).toHaveTextContent('Could not load rider payouts');
+  });
+
+  it('keeps the last good rows and shows the error when a refresh fails', async () => {
+    vi.useFakeTimers();
+    mocks.getWeeklyRiderPayouts.mockResolvedValueOnce({
+      success: true,
+      data: [{
+        riderId: 'rider-1', riderName: 'Rider One', riderPhone: '1',
+        weekDeliveries: 1, weekDeliveryFees: 100, weekPickupPay: 0, weekBonus: 0,
+        weekTotalDue: 100, penaltyTotal: 0, settledAmount: 0, balance: 100,
+        isSettled: false, hasPayableActivity: true,
+      }],
+    });
+
+    await act(async () => {
+      render(<RiderPayoutsPanel />);
+    });
+    expect(screen.getByText('Rider One')).toBeInTheDocument();
+
+    mocks.getWeeklyRiderPayouts.mockResolvedValue({
+      success: false,
+      error: 'Could not load rider payouts',
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+
+    expect(screen.getByText('Rider One')).toBeInTheDocument();
+    expect(screen.getByTestId('payouts-error')).toHaveTextContent('Could not load rider payouts');
+    vi.useRealTimers();
+  });
+
   it('disables Settle by balance and payable activity, not delivery count', async () => {
     mocks.getWeeklyRiderPayouts.mockResolvedValue({
       success: true,

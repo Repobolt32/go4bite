@@ -188,6 +188,39 @@ describe('ownerActions', () => {
 
     const riderRow = { id: 'rider-1', name: 'Rider One', phone: '1', is_online: true };
 
+    const errorCases: Array<[string, Parameters<typeof ownerChains>[0]]> = [
+      ['delivered', { delivered: { data: null, error: { message: 'boom' } } }],
+      ['cancelled', { cancelled: { data: null, error: { message: 'boom' } } }],
+      ['returns', { returns: { data: null, error: { message: 'boom' } } }],
+      ['settlements', { settlements: { data: null, error: { message: 'boom' } } }],
+    ];
+
+    it.each(errorCases)('fails closed when the %s query errors', async (_name, override) => {
+      ownerChains(override);
+
+      const result = await getWeeklyRiderPayouts();
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Could not load rider payouts');
+      expect(result.data).toBeUndefined();
+    });
+
+    it('fails closed when the rider-name lookup errors', async () => {
+      ownerChains({
+        delivered: {
+          data: [{ rider_id: 'rider-1', rider_earning: 100, distance_km: 2, delivered_at: '2026-05-31T10:00:00.000Z' }],
+          error: null,
+        },
+        riders: { data: null, error: { message: 'boom' } },
+      });
+
+      const result = await getWeeklyRiderPayouts();
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Could not load rider payouts');
+      expect(result.data).toBeUndefined();
+    });
+
     it('marks a delivered-only week payable', async () => {
       ownerChains({
         delivered: {

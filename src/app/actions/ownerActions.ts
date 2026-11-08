@@ -1805,7 +1805,7 @@ export async function getWeeklyRiderPayouts() {
   const mondayDd = String(mondayIndia.getUTCDate()).padStart(2, '0');
   const mondayIso = new Date(`${mondayYyyy}-${mondayMm}-${mondayDd}T00:00:00+05:30`).toISOString();
 
-  const { data: orders } = await supabaseAdmin
+  const { data: orders, error: ordersError } = await supabaseAdmin
     .from('orders')
     .select('rider_id, rider_earning, distance_km, delivered_at, batch_id')
     .is('deleted_at', null)
@@ -1813,6 +1813,11 @@ export async function getWeeklyRiderPayouts() {
     .not('rider_id', 'is', null)
     .gte('delivered_at', mondayIso)
     .order('delivered_at', { ascending: true });
+
+  if (ordersError) {
+    logger.error('[OwnerActions] weekly payouts delivered query failed', ordersError);
+    return { success: false, error: 'Could not load rider payouts' };
+  }
 
   const [cancelledRes, returnsRes, payoutConfig] = await Promise.all([
     supabaseAdmin
@@ -1832,11 +1837,25 @@ export async function getWeeklyRiderPayouts() {
     getRiderPayoutConfig(),
   ]);
 
+  if (cancelledRes.error) {
+    logger.error('[OwnerActions] weekly payouts cancelled query failed', cancelledRes.error);
+    return { success: false, error: 'Could not load rider payouts' };
+  }
+  if (returnsRes.error) {
+    logger.error('[OwnerActions] weekly payouts returns query failed', returnsRes.error);
+    return { success: false, error: 'Could not load rider payouts' };
+  }
+
   const weekStartDate = `${mondayYyyy}-${mondayMm}-${mondayDd}`;
-  const { data: settlements } = await supabaseAdmin
+  const { data: settlements, error: settlementsError } = await supabaseAdmin
     .from('rider_settlements')
     .select('rider_id, total_amount, settled_at')
     .eq('week_start', weekStartDate);
+
+  if (settlementsError) {
+    logger.error('[OwnerActions] weekly payouts settlements query failed', settlementsError);
+    return { success: false, error: 'Could not load rider payouts' };
+  }
 
   // Group delivered by rider
   const riderMap = new Map<string, {
@@ -1900,10 +1919,15 @@ export async function getWeeklyRiderPayouts() {
   if (allRiderIds.size === 0) return { success: true, data: [] };
 
   // Fetch rider names
-  const { data: riders } = await supabaseAdmin
+  const { data: riders, error: ridersError } = await supabaseAdmin
     .from('riders')
     .select('id, name, phone, is_online')
     .in('id', Array.from(allRiderIds));
+
+  if (ridersError) {
+    logger.error('[OwnerActions] weekly payouts rider lookup failed', ridersError);
+    return { success: false, error: 'Could not load rider payouts' };
+  }
 
   const riderLookup = new Map((riders || []).map(r => [r.id, r]));
 

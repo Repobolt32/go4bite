@@ -49,7 +49,13 @@ export default function RiderPayoutsPanel() {
 
   const loadPayouts = useCallback(async () => {
     const res = await getWeeklyRiderPayouts();
-    setPayouts(res && res.success && res.data ? res.data : []);
+    if (!res || !res.success) {
+      setError(res?.error ?? 'Could not load rider payouts');
+      setLoading(false);
+      return;
+    }
+    setPayouts(res.data ?? []);
+    setError(null);
     setLoading(false);
   }, []);
 
@@ -109,6 +115,14 @@ export default function RiderPayoutsPanel() {
   if (payouts.length === 0) {
     return (
       <section className="glass-card p-12 text-center">
+        {error && (
+          <div
+            data-testid="payouts-error"
+            className="mx-auto mb-4 max-w-md p-3 bg-red-50 border border-red-200 rounded-lg flex items-center justify-center gap-2 text-red-700 text-xs font-bold"
+          >
+            <AlertCircle size={14} /> {error}
+          </div>
+        )}
         <Bike size={32} className="mx-auto text-slate-300 mb-3" />
         <p className="text-sm font-bold text-slate-400">No rider payouts this week</p>
         <p className="text-xs text-slate-300 mt-1 max-w-md mx-auto leading-relaxed">
@@ -141,7 +155,10 @@ export default function RiderPayoutsPanel() {
       </div>
 
       {error && (
-        <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700 text-xs font-bold">
+        <div
+          data-testid="payouts-error"
+          className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700 text-xs font-bold"
+        >
           <AlertCircle size={14} /> {error}
         </div>
       )}
