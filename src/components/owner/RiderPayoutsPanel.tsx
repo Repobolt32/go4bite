@@ -206,7 +206,7 @@ export default function RiderPayoutsPanel() {
                         />
                         <button
                           onClick={() => handleSettle(p)}
-                          disabled={settlingId === p.riderId || (p.balance != null ? p.balance <= 0.01 : (p.weekTotalDue - (p.settledAmount ?? 0)) <= 0.01)}
+                          disabled={settlingId === p.riderId || p.weekDeliveries === 0 || (p.balance != null ? p.balance <= 0.01 : (p.weekTotalDue - (p.settledAmount ?? 0)) <= 0.01)}
                           className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-white bg-primary hover:bg-primary/90 px-3 py-1.5 rounded-full disabled:opacity-50 transition-colors"
                         >
                           {settlingId === p.riderId ? (

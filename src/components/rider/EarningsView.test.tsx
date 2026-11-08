@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EarningsView from './EarningsView';
 
@@ -290,6 +290,18 @@ describe('EarningsView', () => {
     expect(screen.queryByText(/This Week.*₹/)).toBeNull();
   });
 
+  it('shows settlement net total in footer, not delivered-only total', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue(penaltyResult);
+
+    await act(async () => {
+      render(<EarningsView {...defaultProps} />);
+    });
+
+    const footer = screen.getByTestId('week-total-footer');
+    expect(within(footer).getByText('₹1,258')).toBeInTheDocument();
+    expect(within(footer).queryByText('₹1,700')).not.toBeInTheDocument();
+  });
+
   // ─── Edge Cases ──────────────────────────────────────────────────
   it('should handle zero today earnings', async () => {
     await act(async () => {
@@ -359,7 +371,9 @@ describe('EarningsView', () => {
     expect(screen.getByText('−₹440')).toBeInTheDocument();
     // Net line: 1600 + 49 + 49 − 440 = 1258
     expect(screen.getByText('Net this week')).toBeInTheDocument();
-    expect(screen.getByText('₹1,258')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('penalty-deductions')).getByText('₹1,258')
+    ).toBeInTheDocument();
   });
 
   it('styles the net line red when the week nets negative', async () => {
@@ -372,7 +386,7 @@ describe('EarningsView', () => {
       render(<EarningsView {...defaultProps} />);
     });
 
-    const netValue = screen.getByText('-₹145');
+    const netValue = within(screen.getByTestId('penalty-deductions')).getByText('-₹145');
     expect(netValue.className).toContain('text-[#E23744]');
   });
 

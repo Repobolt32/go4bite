@@ -82,6 +82,7 @@ export default function EarningsView({
   const [weekPreview, setWeekPreview] = useState<WeekPreview | null>(null);
 
   const nextPayout = formatPayoutDate(getNextPayoutDate(getPayoutWeekday()));
+  const netWeekTotal = weekPreview?.netTotal ?? weekTotal.total;
 
   useEffect(() => {
     getRiderEarningHistory(riderId, sessionToken).then((result) => {
@@ -335,11 +336,13 @@ export default function EarningsView({
       })()}
 
       {/* Week Total Footer */}
-      {!loading && weekTotal.total > 0 && (
-        <div className="bg-[#252525] border border-[#363636] rounded-2xl p-4">
+      {!loading && (weekTotal.total > 0 || (weekPreview?.netTotal ?? 0) !== 0) && (
+        <div data-testid="week-total-footer" className="bg-[#252525] border border-[#363636] rounded-2xl p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-[#9C9C9C] normal-case tracking-wide">This Week</span>
-            <span className="text-lg font-bold text-[#3AB757]">{formatCurrency(weekTotal.total)}</span>
+            <span className={`text-lg font-bold ${netWeekTotal < 0 ? 'text-[#E23744]' : 'text-[#3AB757]'}`}>
+              {formatCurrency(netWeekTotal)}
+            </span>
           </div>
           <p className="text-xs text-[#9C9C9C] font-medium mt-1">
             {weekTotal.deliveries} deliveries

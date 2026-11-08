@@ -423,6 +423,20 @@ describe('RiderPayoutsPanel', () => {
           balance: 100,
           isSettled: false,
         },
+        {
+          riderId: 'rider-no-deliveries',
+          riderName: 'No Deliveries Rider',
+          riderPhone: '5',
+          weekDeliveries: 0,
+          weekDeliveryFees: 0,
+          weekPickupPay: 0,
+          weekBonus: 0,
+          weekTotalDue: 100,
+          penaltyTotal: 0,
+          settledAmount: 0,
+          balance: 100,
+          isSettled: false,
+        },
       ],
     });
 
@@ -431,7 +445,7 @@ describe('RiderPayoutsPanel', () => {
     });
 
     const buttons = screen.getAllByRole('button', { name: /settle/i });
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(5);
     // balance: 0 -> disabled
     expect(buttons[0]).toBeDisabled();
     // balance: -50 -> disabled
@@ -440,5 +454,7 @@ describe('RiderPayoutsPanel', () => {
     expect(buttons[2]).toBeDisabled();
     // balance: 100 -> enabled
     expect(buttons[3]).not.toBeDisabled();
+    // zero deliveries -> disabled even with positive balance
+    expect(buttons[4]).toBeDisabled();
   });
 });
