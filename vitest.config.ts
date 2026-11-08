@@ -6,6 +6,7 @@ import path from 'path';
 // avoids building a browser window for every file (the dominant unit-test cost).
 const NODE_TEST_DIRS = [
   'src/tests/unit/actions',
+  'src/tests/unit/lib',
   'src/tests/unit/migrations',
   'src/tests/unit/security',
   'src/tests/unit/api',
