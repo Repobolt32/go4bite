@@ -1,0 +1,243 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  verifyAdminSession: vi.fn(),
+  verifyRiderToken: vi.fn(),
+  verifyRiderSession: vi.fn(),
+  signRiderSession: vi.fn(),
+  refreshRiderToken: vi.fn(),
+  from: vi.fn(),
+}));
+
+vi.mock('@/lib/auth', () => ({
+  verifyAdminSession: mocks.verifyAdminSession,
+  verifyRiderToken: mocks.verifyRiderToken,
+  verifyRiderSession: mocks.verifyRiderSession,
+  signRiderSession: mocks.signRiderSession,
+  refreshRiderToken: mocks.refreshRiderToken,
+}));
+
+vi.mock('@/lib/supabaseAdmin', () => ({
+  supabaseAdmin: { from: mocks.from },
+}));
+
+vi.mock('@/lib/riderPayoutConfig', () => ({
+  getRiderPayoutConfig: vi.fn().mockResolvedValue({
+    upTo2Km: 30,
+    upTo3_5Km: 40,
+    perKmRate: 12,
+  }),
+}));
+
+import { getRiderEarningHistory } from '@/app/actions/riderActions';
+import { getWeeklyRiderPayouts } from '@/app/actions/ownerActions';
+import { getCurrentWeekRange } from '@/lib/weekRange';
+
+const RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const ORDER_ID = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+const { weekStart } = getCurrentWeekRange();
+const weekIso = (offsetDays: number) =>
+  new Date(
+    new Date(`${weekStart}T00:00:00.000Z`).getTime() + offsetDays * 86_400_000,
+  ).toISOString();
+
+const nowIso = new Date().toISOString();
+const futureIso = new Date(Date.now() + 86_400_000).toISOString();
+
+type DbRow = Record<string, unknown>;
+
+const delivered: DbRow[] = [
+  {
+    rider_id: RIDER_ID,
+    order_status: 'delivered',
+    rider_earning: 167,
+    distance_km: 2.0,
+    delivered_at: weekIso(1),
+    batch_id: null,
+    deleted_at: null,
+  },
+  // Soft-deleted: must be excluded by both surfaces' delivered query.
+  {
+    rider_id: RIDER_ID,
+    order_status: 'delivered',
+    rider_earning: 99,
+    distance_km: 2.0,
+    delivered_at: weekIso(1),
+    batch_id: null,
+    deleted_at: nowIso,
+  },
+];
+const cancelled: DbRow[] = [
+  {
+    rider_id: RIDER_ID,
+    order_status: 'cancelled',
+    cancellation_stage: 'after_pickup',
+    rider_earning: 49,
+    updated_at: nowIso,
+  },
+  // Future-dated: must be excluded by both surfaces' cancelled-leg upper bound.
+  {
+    rider_id: RIDER_ID,
+    order_status: 'cancelled',
+    cancellation_stage: 'after_pickup',
+    rider_earning: 91,
+    updated_at: futureIso,
+  },
+];
+const returns = [
+  {
+    rider_id: RIDER_ID,
+    order_id: ORDER_ID,
+    status: 'returned',
+    return_leg_earning: 49,
+    penalty_amount: 410,
+    penalty_reason: '410',
+    confirmed_at: weekIso(2),
+    orders: { friendly_id: 'A12' },
+  },
+];
+const settlement = {
+  rider_id: RIDER_ID,
+  week_start: weekStart,
+  total_amount: 69,
+  settled_at: weekIso(4),
+  notes: 'cash',
+};
+const riders = [
+  { id: RIDER_ID, name: 'Rider One', phone: '1', is_online: true, is_active: true },
+];
+
+interface Filter {
+  op: 'eq' | 'is' | 'not' | 'gte' | 'lte' | 'lt' | 'in';
+  column: string;
+  value?: unknown;
+}
+
+const tables: Record<string, DbRow[]> = {
+  orders: [...delivered, ...cancelled],
+  order_returns: returns,
+  rider_settlements: [settlement],
+  riders,
+};
+
+function matchesFilter(row: DbRow, filter: Filter): boolean {
+  const value = row[filter.column];
+  switch (filter.op) {
+    case 'eq':
+      return value === filter.value;
+    case 'is':
+      return filter.value === null ? value == null : value === filter.value;
+    case 'not':
+      return filter.value === null ? value != null : value !== filter.value;
+    case 'gte':
+      return typeof value === 'string' && value >= String(filter.value);
+    case 'lte':
+      return typeof value === 'string' && value <= String(filter.value);
+    case 'lt':
+      return typeof value === 'string' && value < String(filter.value);
+    case 'in':
+      return (filter.value as unknown[]).includes(value);
+  }
+}
+
+function makeChain(table: string) {
+  const filters: Filter[] = [];
+  let orderBy: { column: string; ascending: boolean } | null = null;
+  const chain: Record<string, unknown> = {};
+
+  const materialize = () => {
+    let rows = (tables[table] ?? []).filter((row) =>
+      filters.every((filter) => matchesFilter(row, filter)),
+    );
+    if (orderBy) {
+      const { column, ascending } = orderBy;
+      rows = [...rows].sort((a, b) => {
+        const av = String(a[column] ?? '');
+        const bv = String(b[column] ?? '');
+        if (av === bv) return 0;
+        return (av < bv ? -1 : 1) * (ascending ? 1 : -1);
+      });
+    }
+    return rows;
+  };
+
+  chain.select = () => chain;
+  chain.eq = (column: string, value: unknown) => {
+    filters.push({ op: 'eq', column, value });
+    return chain;
+  };
+  chain.is = (column: string, value: unknown) => {
+    filters.push({ op: 'is', column, value });
+    return chain;
+  };
+  chain.not = (column: string, _operator: string, value: unknown) => {
+    filters.push({ op: 'not', column, value });
+    return chain;
+  };
+  chain.gte = (column: string, value: unknown) => {
+    filters.push({ op: 'gte', column, value });
+    return chain;
+  };
+  chain.lte = (column: string, value: unknown) => {
+    filters.push({ op: 'lte', column, value });
+    return chain;
+  };
+  chain.lt = (column: string, value: unknown) => {
+    filters.push({ op: 'lt', column, value });
+    return chain;
+  };
+  chain.in = (column: string, value: unknown[]) => {
+    filters.push({ op: 'in', column, value });
+    return chain;
+  };
+  chain.order = (column: string, options?: { ascending?: boolean }) => {
+    orderBy = { column, ascending: options?.ascending ?? true };
+    return chain;
+  };
+  chain.limit = () => chain;
+
+  chain.single = () => Promise.resolve({ data: materialize()[0] ?? null, error: null });
+  chain.maybeSingle = () => Promise.resolve({ data: materialize()[0] ?? null, error: null });
+  chain.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
+    Promise.resolve({ data: materialize(), error: null }).then(resolve, reject);
+
+  return chain;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+  mocks.verifyRiderToken.mockResolvedValue({ success: true, session: { id: RIDER_ID } });
+  mocks.from.mockImplementation((table: string) => makeChain(table));
+});
+
+describe('rider/owner settlement parity', () => {
+  it('returns the same net, paid, and balance on both surfaces', async () => {
+    const riderResult = await getRiderEarningHistory(RIDER_ID, 'valid_token');
+    const ownerResult = await getWeeklyRiderPayouts();
+    const ownerRow = ownerResult.data!.find((row) => row.riderId === RIDER_ID)!;
+
+    const expectedNet = 167 + 49 + 49 - 410;
+
+    expect(riderResult.weekTotal.deliveries).toBe(1);
+    expect(riderResult.weekTotal.earnings).toBe(167);
+    expect(riderResult.weekPreview.deliveredEarnings).toBe(167);
+    expect(riderResult.weekPreview.cancelledLegEarnings).toBe(49);
+    expect(riderResult.weekPreview.returnLegEarnings).toBe(49);
+    expect(riderResult.weekPreview.penaltyTotal).toBe(410);
+    expect(riderResult.weekPreview.netTotal).toBe(expectedNet);
+
+    expect(ownerRow.weekDeliveries).toBe(1);
+    expect(ownerRow.weekDeliveryFees).toBe(167);
+    expect(ownerRow.penaltyTotal).toBe(410);
+    expect(ownerRow.weekTotalDue).toBe(expectedNet);
+
+    expect(ownerRow.settledAmount).toBe(69);
+    expect(ownerRow.settledAt).toBe(settlement.settled_at);
+    expect(riderResult.settledAmount).toBe(69);
+
+    expect(riderResult.balance).toBe(expectedNet - 69);
+    expect(ownerRow.balance).toBe(expectedNet - 69);
+    expect(ownerRow.balance).toBe(riderResult.balance);
+  });
+});

@@ -31,6 +31,7 @@ import { mintPickupCode } from '@/lib/pickupCode';
 import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
+import { computeSettlementEarnings } from './settlementActions';
 
 
 
@@ -1813,9 +1814,30 @@ export async function getWeeklyRiderPayouts() {
     .gte('delivered_at', mondayIso)
     .order('delivered_at', { ascending: true });
 
-  if (!orders || orders.length === 0) return { success: true, data: [] };
+  const [cancelledRes, returnsRes, payoutConfig] = await Promise.all([
+    supabaseAdmin
+      .from('orders')
+      .select('rider_id, rider_earning')
+      .eq('order_status', 'cancelled')
+      .not('rider_id', 'is', null)
+      .not('cancellation_stage', 'is', null)
+      .gte('updated_at', mondayIso)
+      .lte('updated_at', new Date().toISOString()),
+    supabaseAdmin
+      .from('order_returns')
+      .select('rider_id, status, return_leg_earning, penalty_amount')
+      .in('status', ['returned', 'force_closed'])
+      .gte('confirmed_at', mondayIso),
+    getRiderPayoutConfig(),
+  ]);
 
-  // Group by rider, then by IST day (for bonus calculation)
+  const weekStartDate = `${mondayYyyy}-${mondayMm}-${mondayDd}`;
+  const { data: settlements } = await supabaseAdmin
+    .from('rider_settlements')
+    .select('rider_id, total_amount, settled_at')
+    .eq('week_start', weekStartDate);
+
+  // Group delivered by rider
   const riderMap = new Map<string, {
     deliveries: number;
     deliveryFees: number;
@@ -1823,7 +1845,7 @@ export async function getWeeklyRiderPayouts() {
     earnings: number;
   }>();
 
-  for (const order of orders) {
+  for (const order of orders || []) {
     if (!order.rider_id) continue;
     let rider = riderMap.get(order.rider_id);
     if (!rider) {
@@ -1837,46 +1859,91 @@ export async function getWeeklyRiderPayouts() {
     rider.pickupPay += 0;
   }
 
+  const cancelledByRider = new Map<string, Array<{ rider_earning: number | null }>>();
+  for (const o of cancelledRes.data ?? []) {
+    if (!o.rider_id) continue;
+    const list = cancelledByRider.get(o.rider_id) ?? [];
+    list.push({ rider_earning: o.rider_earning });
+    cancelledByRider.set(o.rider_id, list);
+  }
+
+  const returnsByRider = new Map<string, Array<{
+    status: string | null;
+    return_leg_earning: number | null;
+    penalty_amount: number | null;
+  }>>();
+  for (const r of returnsRes.data ?? []) {
+    if (!r.rider_id) continue;
+    const list = returnsByRider.get(r.rider_id) ?? [];
+    list.push({
+      status: r.status,
+      return_leg_earning: r.return_leg_earning,
+      penalty_amount: r.penalty_amount,
+    });
+    returnsByRider.set(r.rider_id, list);
+  }
+
+  const settlementMap = new Map(
+    (settlements ?? []).map((s) => [
+      s.rider_id,
+      { totalAmount: Number(s.total_amount ?? 0), settledAt: s.settled_at ?? null },
+    ]),
+  );
+
+  const allRiderIds = new Set([
+    ...riderMap.keys(),
+    ...cancelledByRider.keys(),
+    ...returnsByRider.keys(),
+  ]);
+
+  if (allRiderIds.size === 0) return { success: true, data: [] };
+
   // Fetch rider names
-  const riderIds = Array.from(riderMap.keys());
   const { data: riders } = await supabaseAdmin
     .from('riders')
     .select('id, name, phone, is_online')
-    .in('id', riderIds);
+    .in('id', Array.from(allRiderIds));
 
   const riderLookup = new Map((riders || []).map(r => [r.id, r]));
 
-  const weekStartDate = `${mondayYyyy}-${mondayMm}-${mondayDd}`;
-  const { data: settlements } = await supabaseAdmin
-    .from('rider_settlements')
-    .select('rider_id, total_amount')
-    .eq('week_start', weekStartDate);
+  const payouts = await Promise.all(
+    Array.from(allRiderIds).map(async (riderId) => {
+      const stats = riderMap.get(riderId) ?? { deliveries: 0, deliveryFees: 0, pickupPay: 0 };
+      const riderInfo = riderLookup.get(riderId);
+      const riderReturns = returnsByRider.get(riderId) ?? [];
+      const weekTotalDue = await computeSettlementEarnings(
+        (orders ?? []).filter((o) => o.rider_id === riderId),
+        cancelledByRider.get(riderId) ?? [],
+        riderReturns,
+        payoutConfig,
+      );
+      const penaltyTotal = riderReturns.reduce(
+        (sum, r) => sum + Number(r.penalty_amount ?? 0),
+        0,
+      );
+      const settlement = settlementMap.get(riderId);
+      const settledAmount = settlement?.totalAmount ?? 0;
+      const balance = weekTotalDue - settledAmount;
+      return {
+        riderId,
+        riderName: riderInfo?.name || 'Unknown',
+        riderPhone: riderInfo?.phone || '',
+        isOnline: riderInfo?.is_online ?? null,
+        weekDeliveries: stats.deliveries,
+        weekDeliveryFees: stats.deliveryFees,
+        weekPickupPay: stats.pickupPay,
+        weekBonus: 0,
+        weekTotalDue,
+        penaltyTotal,
+        settledAmount,
+        settledAt: settlement?.settledAt ?? null,
+        balance,
+        isSettled: settlement != null && Math.abs(balance) <= 0.01,
+      };
+    }),
+  );
 
-  const settledMap = new Map((settlements || []).map(s => [s.rider_id, s.total_amount]));
-
-  const payouts = Array.from(riderMap.entries()).map(([riderId, stats]) => {
-    const weekBonus = 0;
-    const riderInfo = riderLookup.get(riderId);
-    const settledAmount = settledMap.get(riderId) || 0;
-    const weekTotalDue = stats.earnings;
-    const isSettled = settledMap.has(riderId) && (settledAmount >= weekTotalDue - 0.01);
-    const remainingDue = Math.max(0, weekTotalDue - (settledAmount || 0));
-    return {
-      riderId,
-      riderName: riderInfo?.name || 'Unknown',
-      riderPhone: riderInfo?.phone || '',
-      isOnline: riderInfo?.is_online ?? null,
-      weekDeliveries: stats.deliveries,
-      weekDeliveryFees: stats.deliveryFees,
-      weekPickupPay: stats.pickupPay,
-      weekBonus,
-      weekTotalDue,
-      isSettled,
-      settledAmount,
-      remainingDue,
-    };
-  }).sort((a, b) => b.weekTotalDue - a.weekTotalDue);
-
+  payouts.sort((a, b) => b.weekTotalDue - a.weekTotalDue);
   return { success: true, data: payouts };
 }
 

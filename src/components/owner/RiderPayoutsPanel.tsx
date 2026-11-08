@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Bike, Check, Clock, AlertCircle } from 'lucide-react';
 import { getWeeklyRiderPayouts } from '@/app/actions/ownerActions';
 import { settleWeeklyPayout } from '@/app/actions/settlementActions';
@@ -16,14 +16,18 @@ interface RiderPayout {
   weekPickupPay: number;
   weekBonus: number;
   weekTotalDue: number;
+  penaltyTotal: number;
   isSettled?: boolean;
   settledAmount?: number;
-  remainingDue?: number;
+  settledAt?: string | null;
+  balance: number;
 }
 
 function formatCurrency(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
-    style: 'currency', currency: 'INR', maximumFractionDigits: 0,
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
   }).format(amount);
 }
 
@@ -42,24 +46,37 @@ export default function RiderPayoutsPanel() {
   const weekStart = weekRange?.weekStart ?? '';
   const weekEnd = weekRange?.weekEnd ?? '';
 
-  useEffect(() => {
-    getWeeklyRiderPayouts().then(async (res) => {
-      if (res && res.success && res.data) {
-        setPayouts(res.data);
-      } else {
-        setPayouts([]);
-      }
-      setLoading(false);
-    });
+  const loadPayouts = useCallback(async () => {
+    const res = await getWeeklyRiderPayouts();
+    setPayouts(res && res.success && res.data ? res.data : []);
+    setLoading(false);
   }, []);
 
+  useEffect(() => {
+    void loadPayouts();
+    const interval = setInterval(() => {
+      if (!document.hidden) void loadPayouts();
+    }, 15_000);
+    const onVisible = () => {
+      if (!document.hidden) void loadPayouts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [loadPayouts]);
+
   const handleSettle = async (payout: RiderPayout) => {
-    const remaining = Math.max(0, payout.weekTotalDue - (payout.settledAmount ?? 0));
+    const balance = payout.balance ?? (payout.weekTotalDue - (payout.settledAmount ?? 0));
+    const remaining = Math.max(0, balance);
     if (remaining <= 0) {
       setError('Already settled for this window');
       return;
     }
-    if (!confirm(`Settle ${payout.riderName} — remaining ${formatCurrency(remaining)} due this week?`)) return;
+    if (!confirm(`Settle ${payout.riderName} — remaining ${formatCurrency(remaining)} due this week?`)) {
+      return;
+    }
 
     setSettlingId(payout.riderId);
     setError(null);
@@ -74,9 +91,7 @@ export default function RiderPayoutsPanel() {
     if (!result.success) {
       setError(result.error || 'Failed to settle');
     } else {
-      setPayouts(prev => prev.map(p =>
-        p.riderId === payout.riderId ? { ...p, isSettled: true } : p
-      ));
+      await loadPayouts();
     }
     setSettlingId(null);
   };
@@ -109,9 +124,11 @@ export default function RiderPayoutsPanel() {
       deliveryFees: acc.deliveryFees + p.weekDeliveryFees,
       pickupPay: acc.pickupPay + p.weekPickupPay,
       bonus: acc.bonus + p.weekBonus,
+      penalties: acc.penalties + (p.penaltyTotal ?? 0),
+      balance: acc.balance + (p.balance ?? 0),
       total: acc.total + p.weekTotalDue,
     }),
-    { deliveries: 0, deliveryFees: 0, pickupPay: 0, bonus: 0, total: 0 }
+    { deliveries: 0, deliveryFees: 0, pickupPay: 0, bonus: 0, penalties: 0, balance: 0, total: 0 }
   );
 
   return (
@@ -137,7 +154,8 @@ export default function RiderPayoutsPanel() {
               <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Delivery</th>
               <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Pickup</th>
               <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Bonus</th>
-              <th className="text-right px-6 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Total Due</th>
+              <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Penalty</th>
+              <th className="text-right px-6 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Balance</th>
               <th className="text-center px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Action</th>
             </tr>
           </thead>
@@ -161,9 +179,16 @@ export default function RiderPayoutsPanel() {
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">{formatCurrency(p.weekDeliveryFees)}</td>
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">{formatCurrency(p.weekPickupPay)}</td>
                   <td className="text-right px-4 py-3 text-sm font-bold text-emerald-600">{formatCurrency(p.weekBonus)}</td>
+                  <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">
+                    {formatCurrency(p.penaltyTotal ?? 0)}
+                  </td>
                   <td className="text-right px-6 py-3 text-sm font-semibold text-slate-900">
-                    {formatCurrency(Math.max(0, p.weekTotalDue - (p.settledAmount ?? 0)))}
-                    {p.settledAmount ? <span className="block text-xs text-slate-400 font-medium">of {formatCurrency(p.weekTotalDue)}</span> : null}
+                    {formatCurrency(p.balance ?? (p.weekTotalDue - (p.settledAmount ?? 0)))}
+                    {p.settledAmount ? (
+                      <span className="block text-xs font-medium text-slate-400">
+                        {formatCurrency(p.settledAmount)} paid
+                      </span>
+                    ) : null}
                   </td>
                   <td className="text-center px-4 py-3">
                     {isSettled ? (
@@ -181,7 +206,7 @@ export default function RiderPayoutsPanel() {
                         />
                         <button
                           onClick={() => handleSettle(p)}
-                          disabled={settlingId === p.riderId}
+                          disabled={settlingId === p.riderId || (p.balance != null ? p.balance <= 0.01 : (p.weekTotalDue - (p.settledAmount ?? 0)) <= 0.01)}
                           className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-white bg-primary hover:bg-primary/90 px-3 py-1.5 rounded-full disabled:opacity-50 transition-colors"
                         >
                           {settlingId === p.riderId ? (
@@ -205,7 +230,8 @@ export default function RiderPayoutsPanel() {
               <td className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.deliveryFees)}</td>
               <td className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.pickupPay)}</td>
               <td className="text-right px-4 py-3 text-xs font-semibold text-emerald-600">{formatCurrency(totals.bonus)}</td>
-              <td className="text-right px-6 py-3 text-sm font-semibold text-slate-900">{formatCurrency(totals.total)}</td>
+              <td className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.penalties)}</td>
+              <td className="text-right px-6 py-3 text-sm font-semibold text-slate-900">{formatCurrency(totals.balance)}</td>
               <td className="px-4 py-3" />
             </tr>
           </tfoot>

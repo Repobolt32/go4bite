@@ -1760,13 +1760,15 @@ describe('riderActions', () => {
   // ─── getRiderEarningHistory ─────────────────────────────────────
   describe('getRiderEarningHistory', () => {
     const nowIso = new Date().toISOString();
-    // delivered orders: select -> eq -> eq -> gte -> order(promise)
+    // delivered orders: select -> is -> eq -> eq -> gte -> order(promise)
     const historyChain = (data: unknown) => ({
       select: () => ({
-        eq: () => ({
+        is: () => ({
           eq: () => ({
-            gte: () => ({
-              order: () => Promise.resolve({ data, error: null }),
+            eq: () => ({
+              gte: () => ({
+                order: () => Promise.resolve({ data, error: null }),
+              }),
             }),
           }),
         }),
@@ -1784,13 +1786,37 @@ describe('riderActions', () => {
         }),
       }),
     });
-    // cancelled stage-3 orders: select -> eq -> eq -> not -> gte(promise)
+    // cancelled stage-3 orders: select -> eq -> eq -> not -> gte -> lte(promise)
     const cancelledChain = (data: unknown) => ({
       select: () => ({
         eq: () => ({
           eq: () => ({
             not: () => ({
-              gte: () => Promise.resolve({ data, error: null }),
+              gte: () => ({
+                lte: () => Promise.resolve({ data, error: null }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    });
+    // current-week settlement row: select -> eq -> eq -> maybeSingle(promise)
+    const settlementChain = (data: unknown) => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            maybeSingle: () => Promise.resolve({ data, error: null }),
+          }),
+        }),
+      }),
+    });
+    // last week delivered earnings: select -> eq -> eq -> gte -> lt(promise)
+    const lastWeekChain = (data: unknown) => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            gte: () => ({
+              lt: () => Promise.resolve({ data, error: null }),
             }),
           }),
         }),
@@ -1806,7 +1832,9 @@ describe('riderActions', () => {
           { rider_earning: 40, distance_km: 3.0, delivered_at: nowIso, batch_id: null },
         ]))
         .mockReturnValueOnce(returnsChain([]))
-        .mockReturnValueOnce(cancelledChain([]));
+        .mockReturnValueOnce(cancelledChain([]))
+        .mockReturnValueOnce(settlementChain(null))
+        .mockReturnValueOnce(lastWeekChain([]));
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
       const day = result.weekly.find((d) => d.deliveries === 3);
@@ -1849,7 +1877,9 @@ describe('riderActions', () => {
             orders: [{ friendly_id: null }],
           },
         ]))
-        .mockReturnValueOnce(cancelledChain([{ rider_earning: 49 }]));
+        .mockReturnValueOnce(cancelledChain([{ rider_earning: 49 }]))
+        .mockReturnValueOnce(settlementChain(null))
+        .mockReturnValueOnce(lastWeekChain([]));
 
       const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
 
@@ -1863,6 +1893,44 @@ describe('riderActions', () => {
         penaltyTotal: 410,
         netTotal: -123,
       });
+      expect(result.settledAmount).toBe(0);
+      expect(result.balance).toBe(-123);
+    });
+
+    it('returns settlement truth and last week total', async () => {
+      mockRiderExists();
+      mocks.mockFrom
+        .mockReturnValueOnce(historyChain([
+          { rider_earning: 69, distance_km: 2.0, delivered_at: nowIso, batch_id: null },
+        ]))
+        .mockReturnValueOnce(returnsChain([
+          {
+            order_id: VALID_ORDER_ID,
+            status: 'returned',
+            return_leg_earning: 49,
+            penalty_amount: 410,
+            penalty_reason: '410',
+            confirmed_at: nowIso,
+            orders: { friendly_id: 'A12' },
+          },
+        ]))
+        .mockReturnValueOnce(cancelledChain([]))
+        .mockReturnValueOnce(settlementChain({
+          total_amount: 69,
+          settled_at: '2026-11-06T12:25:51.000Z',
+          notes: 'paid in cash',
+        }))
+        .mockReturnValueOnce(lastWeekChain([{ rider_earning: 250 }, { rider_earning: 50 }]));
+
+      const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
+
+      expect(result.settledAmount).toBe(69);
+      expect(result.settledAt).toBe('2026-11-06T12:25:51.000Z');
+      expect(result.settlementNotes).toBe('paid in cash');
+      expect(result.lastWeekTotal).toBe(300);
+      expect(result.weekPreview.netTotal).toBe(69 + 49 - 410);
+      expect(result.balance).toBe(-292 - 69);
+      expect(result.balance).toBe(-361);
     });
 
     it('returns zeroed penalty data on an invalid session', async () => {
@@ -1875,6 +1943,36 @@ describe('riderActions', () => {
         penaltyTotal: 0,
         netTotal: 0,
       });
+    });
+
+    it('returns zeroed data without DB reads when the session rider does not match', async () => {
+      mocks.mockVerifyRiderToken.mockResolvedValueOnce({
+        success: true,
+        session: {
+          id: 'ffffffff-eeee-dddd-cccc-bbbbbbbbbbbb',
+          name: 'Other Rider',
+          phone: '0000000000',
+        },
+      });
+
+      const result = await getRiderEarningHistory(VALID_RIDER_ID, 'valid_token');
+
+      expect(result.weekly).toEqual([]);
+      expect(result.weekTotal).toEqual({ deliveries: 0, earnings: 0, total: 0 });
+      expect(result.penalties).toEqual([]);
+      expect(result.weekPreview).toEqual({
+        deliveredEarnings: 0,
+        cancelledLegEarnings: 0,
+        returnLegEarnings: 0,
+        penaltyTotal: 0,
+        netTotal: 0,
+      });
+      expect(result.settledAmount).toBe(0);
+      expect(result.settledAt).toBeNull();
+      expect(result.settlementNotes).toBeNull();
+      expect(result.lastWeekTotal).toBe(0);
+      expect(result.balance).toBe(0);
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
     });
   });
 

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   mockNot: vi.fn(),
   mockIs: vi.fn(),
   mockGte: vi.fn(),
+  mockLte: vi.fn(),
   mockLt: vi.fn(),
   mockOrder: vi.fn(),
   mockIn: vi.fn(),
@@ -100,6 +101,7 @@ describe('ownerActions', () => {
       not: mocks.mockNot,
       is: mocks.mockIs,
       gte: mocks.mockGte,
+      lte: mocks.mockLte,
       lt: mocks.mockLt,
       order: mocks.mockOrder,
       in: mocks.mockIn,
@@ -108,12 +110,24 @@ describe('ownerActions', () => {
       limit: mocks.mockLimit,
     };
 
-    mocks.mockFrom.mockReturnValue(chain);
+    mocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'order_returns') {
+        const retChain = {
+          select: () => retChain,
+          in: () => retChain,
+          gte: () => Promise.resolve({ data: [], error: null }),
+          lte: () => Promise.resolve({ data: [], error: null }),
+        };
+        return retChain;
+      }
+      return chain;
+    });
     mocks.mockSelect.mockReturnValue(chain);
     mocks.mockEq.mockReturnValue(chain);
     mocks.mockNot.mockReturnValue(chain);
     mocks.mockIs.mockReturnValue(chain);
     mocks.mockGte.mockReturnValue(chain);
+    mocks.mockLte.mockReturnValue(chain);
     mocks.mockLt.mockReturnValue(chain);
     mocks.mockOrder.mockReturnValue(chain);
     mocks.mockIn.mockReturnValue(chain);
@@ -258,6 +272,7 @@ describe('ownerActions', () => {
         eq: () => ordersChain,
         not: () => ordersChain,
         gte: () => ordersChain,
+        lte: () => Promise.resolve({ data: [], error: null }),
         order: () => Promise.resolve({ data: mockOrders, error: null }),
       };
 
@@ -272,8 +287,15 @@ describe('ownerActions', () => {
         in: () => Promise.resolve({ data: mockRiders, error: null }),
       };
 
+      const emptyReturnsChain = {
+        select: () => emptyReturnsChain,
+        in: () => emptyReturnsChain,
+        gte: () => Promise.resolve({ data: [], error: null }),
+      };
+
       mocks.mockFrom.mockImplementation((table: string) => {
         if (table === 'orders') return ordersChain;
+        if (table === 'order_returns') return emptyReturnsChain;
         if (table === 'rider_settlements') return settlementChain;
         if (table === 'riders') return ridersChain;
         return {};
@@ -307,6 +329,7 @@ describe('ownerActions', () => {
         eq: () => ordersChain,
         not: () => ordersChain,
         gte: () => ordersChain,
+        lte: () => Promise.resolve({ data: [], error: null }),
         order: () => Promise.resolve({ data: mockOrders, error: null }),
       };
 
@@ -321,8 +344,15 @@ describe('ownerActions', () => {
         in: () => Promise.resolve({ data: mockRiders, error: null }),
       };
 
+      const emptyReturnsChain = {
+        select: () => emptyReturnsChain,
+        in: () => emptyReturnsChain,
+        gte: () => Promise.resolve({ data: [], error: null }),
+      };
+
       mocks.mockFrom.mockImplementation((table: string) => {
         if (table === 'orders') return ordersChain;
+        if (table === 'order_returns') return emptyReturnsChain;
         if (table === 'rider_settlements') return settlementChain;
         if (table === 'riders') return ridersChain;
         return {};
@@ -331,7 +361,74 @@ describe('ownerActions', () => {
       const result = await getWeeklyRiderPayouts();
       const payout = result.data!.find(p => p.riderId === 'r1')!;
       // weekTotalDue 1100 (earnings 1100 + bonus 0), settled 1000 => remaining 100
-      expect(payout.remainingDue).toBe(100);
+      expect(payout.balance).toBe(100);
+    });
+
+    it('nets penalties and return legs into the weekly due and balance', async () => {
+      const mockOrders = [
+        { rider_id: 'rider-1', rider_earning: 167, distance_km: 2.0, delivered_at: '2026-06-16T10:00:00.000Z' },
+      ];
+      const mockCancelled = [{ rider_id: 'rider-1', rider_earning: 49 }];
+      const mockReturns = [
+        { rider_id: 'rider-1', status: 'returned', return_leg_earning: 49, penalty_amount: 410 },
+      ];
+      const mockSettlements = [
+        { rider_id: 'rider-1', total_amount: 69, settled_at: '2026-11-06T12:25:51.000Z' },
+      ];
+
+      const deliveredChain = {
+        select: () => deliveredChain,
+        is: () => deliveredChain,
+        eq: () => deliveredChain,
+        not: () => deliveredChain,
+        gte: () => deliveredChain,
+        order: () => Promise.resolve({ data: mockOrders, error: null }),
+      };
+      const cancelledChain = {
+        select: () => cancelledChain,
+        eq: () => cancelledChain,
+        not: () => cancelledChain,
+        gte: () => cancelledChain,
+        lte: () => Promise.resolve({ data: mockCancelled, error: null }),
+      };
+      const returnsChain = {
+        select: () => returnsChain,
+        eq: () => returnsChain,
+        in: () => returnsChain,
+        gte: () => Promise.resolve({ data: mockReturns, error: null }),
+        lte: () => Promise.resolve({ data: mockReturns, error: null }),
+      };
+      const settlementChain = {
+        select: () => settlementChain,
+        eq: () => Promise.resolve({ data: mockSettlements, error: null }),
+      };
+      const ridersChain = {
+        select: () => ridersChain,
+        in: () => Promise.resolve({ data: [{ id: 'rider-1', name: 'Rider One', phone: '1' }], error: null }),
+      };
+
+      let ordersCall = 0;
+      mocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'orders') {
+          ordersCall += 1;
+          return ordersCall === 1 ? deliveredChain : cancelledChain;
+        }
+        if (table === 'order_returns') return returnsChain;
+        if (table === 'rider_settlements') return settlementChain;
+        if (table === 'riders') return ridersChain;
+        return {};
+      });
+
+      const result = await getWeeklyRiderPayouts();
+      const payout = result.data!.find((p) => p.riderId === 'rider-1')!;
+
+      expect(payout.weekDeliveries).toBe(1);
+      expect(payout.weekTotalDue).toBe(167 + 49 + 49 - 410);
+      expect(payout.penaltyTotal).toBe(410);
+      expect(payout.settledAmount).toBe(69);
+      expect(payout.settledAt).toBe('2026-11-06T12:25:51.000Z');
+      expect(payout.balance).toBe(-145 - 69);
+      expect(payout.isSettled).toBe(false);
     });
   });
 

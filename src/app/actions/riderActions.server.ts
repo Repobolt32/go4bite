@@ -20,6 +20,7 @@ import { PICKUP_CODE_LENGTH, PICKUP_CODE_MAX_ATTEMPTS, PICKUP_CODE_LOCKOUT_SECON
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { getCurrentWeekRange } from '@/lib/weekRange';
 import type { OrderRecord } from '@/types/orders';
+import { computeSettlementEarnings } from './settlementActions';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
 
@@ -1250,6 +1251,11 @@ function emptyEarningsResult(): {
   weekTotal: { deliveries: number; earnings: number; total: number };
   penalties: RiderPenaltyRow[];
   weekPreview: RiderWeekPreview;
+  settledAmount: number;
+  settledAt: string | null;
+  settlementNotes: string | null;
+  lastWeekTotal: number;
+  balance: number;
 } {
   return {
     weekly: [],
@@ -1262,6 +1268,11 @@ function emptyEarningsResult(): {
       penaltyTotal: 0,
       netTotal: 0,
     },
+    settledAmount: 0,
+    settledAt: null,
+    settlementNotes: null,
+    lastWeekTotal: 0,
+    balance: 0,
   };
 }
 
@@ -1303,12 +1314,17 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
     return emptyEarningsResult();
   }
 
+  const { weekStart } = getCurrentWeekRange();
   const mondayIso = currentWeekStartIso();
+  const lastMondayIso = new Date(
+    new Date(mondayIso).getTime() - 7 * 24 * 60 * 60 * 1000,
+  ).toISOString();
 
   const [ordersRes, returns, cancelledRes] = await Promise.all([
     supabaseAdmin
       .from('orders')
       .select('rider_earning, distance_km, delivered_at, batch_id')
+      .is('deleted_at', null)
       .eq('rider_id', riderId)
       .eq('order_status', 'delivered')
       .gte('delivered_at', mondayIso)
@@ -1320,7 +1336,24 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
       .eq('rider_id', riderId)
       .eq('order_status', 'cancelled')
       .not('cancellation_stage', 'is', null)
-      .gte('updated_at', mondayIso),
+      .gte('updated_at', mondayIso)
+      .lte('updated_at', new Date().toISOString()),
+  ]);
+
+  const [settlementRes, lastWeekRes] = await Promise.all([
+    supabaseAdmin
+      .from('rider_settlements')
+      .select('total_amount, settled_at, notes')
+      .eq('rider_id', riderId)
+      .eq('week_start', weekStart)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('orders')
+      .select('rider_earning')
+      .eq('rider_id', riderId)
+      .eq('order_status', 'delivered')
+      .gte('delivered_at', lastMondayIso)
+      .lt('delivered_at', mondayIso),
   ]);
 
   const orders = ordersRes.data;
@@ -1375,17 +1408,33 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
     0,
   );
 
+  const weekPreview = {
+    deliveredEarnings: totalEarnings,
+    cancelledLegEarnings,
+    returnLegEarnings,
+    penaltyTotal,
+    netTotal: await computeSettlementEarnings(
+      orders ?? [],
+      cancelledRes.data ?? [],
+      returns,
+      await getRiderPayoutConfig(),
+    ),
+  };
+  const settledAmount = Number(settlementRes.data?.total_amount ?? 0);
+
   return {
     weekly,
     weekTotal: { deliveries: totalDeliveries, earnings: totalEarnings, total: totalEarnings },
     penalties,
-    weekPreview: {
-      deliveredEarnings: totalEarnings,
-      cancelledLegEarnings,
-      returnLegEarnings,
-      penaltyTotal,
-      netTotal: totalEarnings + cancelledLegEarnings + returnLegEarnings - penaltyTotal,
-    },
+    weekPreview,
+    settledAmount,
+    settledAt: settlementRes.data?.settled_at ?? null,
+    settlementNotes: settlementRes.data?.notes ?? null,
+    lastWeekTotal: (lastWeekRes.data ?? []).reduce(
+      (sum, o) => sum + Number(o.rider_earning ?? 0),
+      0,
+    ),
+    balance: weekPreview.netTotal - settledAmount,
   };
 }
 

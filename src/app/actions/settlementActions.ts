@@ -1,7 +1,8 @@
 'use server';
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { verifyAdminSession, verifyRiderSession } from '@/lib/auth';
+import { verifyAdminSession, verifyRiderSession, verifyRiderToken } from '@/lib/auth';
+import { isValidUUID } from '@/lib/validation';
 import { calculateRiderPayout, DEFAULT_RIDER_PAYOUT, type RiderPayoutConfig } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { isMondayDate } from '@/lib/weekRange';
@@ -278,4 +279,39 @@ export async function getRiderWeekSettlementStatus(riderId: string, weekStart: s
 
   if (error) return { success: false, error: error.message };
   return { success: true, data };
+}
+
+export interface RiderSettlementHistoryRow {
+  week_start: string;
+  week_end: string;
+  total_amount: number;
+  total_deliveries: number;
+  settled_at: string | null;
+  notes: string | null;
+}
+
+export async function getRiderSettlementHistory(
+  sessionToken: string,
+  riderId: string,
+  limit = 8,
+): Promise<{ success: boolean; data?: RiderSettlementHistoryRow[]; error?: string }> {
+  if (!sessionToken || !isValidUUID(riderId)) {
+    return { success: false, error: 'Invalid rider session' };
+  }
+
+  const session = await verifyRiderToken(sessionToken);
+  if (!session.success || session.session?.id !== riderId) {
+    return { success: false, error: 'Unauthorized: rider session does not match' };
+  }
+
+  const safeLimit = Math.min(Math.max(Math.trunc(limit) || 8, 1), 50);
+  const { data, error } = await supabaseAdmin
+    .from('rider_settlements')
+    .select('week_start, week_end, total_amount, total_deliveries, settled_at, notes')
+    .eq('rider_id', riderId)
+    .order('week_start', { ascending: false })
+    .limit(safeLimit);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true, data: (data ?? []) as RiderSettlementHistoryRow[] };
 }

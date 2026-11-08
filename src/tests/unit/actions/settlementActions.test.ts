@@ -3,11 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => ({
   mockVerifyAdminSession: vi.fn(),
   mockVerifyRiderSession: vi.fn(),
+  mockVerifyRiderToken: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({
   verifyAdminSession: mocks.mockVerifyAdminSession,
   verifyRiderSession: mocks.mockVerifyRiderSession,
+  verifyRiderToken: mocks.mockVerifyRiderToken,
 }));
 
 const supabaseMocks = vi.hoisted(() => ({
@@ -30,7 +32,7 @@ vi.mock('@/lib/riderPayoutConfig', () => ({
   }),
 }));
 
-import { settleWeeklyPayout } from '@/app/actions/settlementActions';
+import { getRiderSettlementHistory, settleWeeklyPayout } from '@/app/actions/settlementActions';
 
 const VALID_RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
@@ -536,5 +538,59 @@ describe('settleWeeklyPayout window validation (F5)', () => {
     const result = await settleWeeklyPayout({ riderId: VALID_RIDER_ID, weekStart: '2026-09-28', weekEnd: '2026-10-04' });
     expect(result.success).toBe(true);
     expect(supabaseMocks.mockRpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('getRiderSettlementHistory', () => {
+  const historyChain = (data: unknown, error: unknown = null) => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      order: () => chain,
+      limit: () => Promise.resolve({ data, error }),
+    };
+    return chain;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.mockVerifyRiderToken.mockResolvedValue({
+      success: true,
+      session: { id: VALID_RIDER_ID },
+    });
+  });
+
+  it('returns rider-scoped settlement rows newest first', async () => {
+    const rows = [
+      { week_start: '2026-11-02', week_end: '2026-11-08', total_amount: 69, total_deliveries: 5, settled_at: '2026-11-06T12:25:51.000Z', notes: null },
+      { week_start: '2026-10-12', week_end: '2026-10-18', total_amount: 1313, total_deliveries: 24, settled_at: '2026-10-18T10:00:00.000Z', notes: 'cash' },
+    ];
+    supabaseMocks.mockFrom.mockReturnValue(historyChain(rows));
+
+    const result = await getRiderSettlementHistory('valid_token', VALID_RIDER_ID, 8);
+
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual(rows);
+    expect(supabaseMocks.mockFrom).toHaveBeenCalledWith('rider_settlements');
+  });
+
+  it('rejects a session whose rider id does not match', async () => {
+    mocks.mockVerifyRiderToken.mockResolvedValue({
+      success: true,
+      session: { id: 'different-rider-id' },
+    });
+
+    const result = await getRiderSettlementHistory('valid_token', VALID_RIDER_ID, 8);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Unauthorized/i);
+    expect(supabaseMocks.mockFrom).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid input without querying', async () => {
+    const result = await getRiderSettlementHistory('', 'not-a-uuid');
+
+    expect(result.success).toBe(false);
+    expect(supabaseMocks.mockFrom).not.toHaveBeenCalled();
   });
 });
