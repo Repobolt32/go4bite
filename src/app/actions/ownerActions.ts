@@ -1818,6 +1818,7 @@ export async function getWeeklyRiderPayouts() {
     supabaseAdmin
       .from('orders')
       .select('rider_id, rider_earning')
+      .is('deleted_at', null)
       .eq('order_status', 'cancelled')
       .not('rider_id', 'is', null)
       .not('cancellation_stage', 'is', null)

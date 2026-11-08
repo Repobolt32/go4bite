@@ -1786,14 +1786,16 @@ describe('riderActions', () => {
         }),
       }),
     });
-    // cancelled stage-3 orders: select -> eq -> eq -> not -> gte -> lte(promise)
+    // cancelled stage-3 orders: select -> is -> eq -> eq -> not -> gte -> lte(promise)
     const cancelledChain = (data: unknown) => ({
       select: () => ({
-        eq: () => ({
+        is: () => ({
           eq: () => ({
-            not: () => ({
-              gte: () => ({
-                lte: () => Promise.resolve({ data, error: null }),
+            eq: () => ({
+              not: () => ({
+                gte: () => ({
+                  lte: () => Promise.resolve({ data, error: null }),
+                }),
               }),
             }),
           }),

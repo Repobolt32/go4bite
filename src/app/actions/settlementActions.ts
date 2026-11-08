@@ -151,6 +151,7 @@ async function executeSettlement(payload: SettlePayload) {
   const { data: cancelledRows } = await supabaseAdmin
     .from('orders')
     .select('id, rider_earning')
+    .is('deleted_at', null)
     .eq('order_status', 'cancelled')
     .eq('rider_id', riderId)
     .not('cancellation_stage', 'is', null)

@@ -92,6 +92,69 @@ describe('settleWeeklyPayout', () => {
     supabaseMocks.mockRpc.mockResolvedValue({ error: null });
   });
 
+  it('excludes soft-deleted cancelled orders from the settlement payload', async () => {
+    const mockOrders = [
+      { rider_id: VALID_RIDER_ID, rider_earning: 41, distance_km: 2.0, delivered_at: '2026-06-15T10:00:00.000Z' },
+    ];
+
+    let deletedAtFilters = 0;
+    let lteCalls = 0;
+    const ordersChain: Record<string, unknown> = {
+      select: () => ordersChain,
+      is: (column: string, value: unknown) => {
+        if (column === 'deleted_at' && value === null) deletedAtFilters += 1;
+        return ordersChain;
+      },
+      eq: () => ordersChain,
+      not: () => ordersChain,
+      gte: () => ordersChain,
+      // Delivered query chains .order after .lte; cancelled query awaits .lte.
+      lte: () => {
+        lteCalls += 1;
+        if (lteCalls === 1) return ordersChain;
+        return Promise.resolve({
+          data: [{ id: 'c1', rider_earning: 49 }],
+          error: null,
+        });
+      },
+      order: () => Promise.resolve({ data: mockOrders, error: null }),
+      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
+    };
+
+    const settlementChain = {
+      select: () => settlementChain,
+      eq: () => settlementChain,
+      neq: () => settlementChain,
+      lt: () => settlementChain,
+      gt: () => settlementChain,
+      limit: () => Promise.resolve({ data: [], error: null }),
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      single: () => Promise.resolve({ data: { id: 'settlement-1' }, error: null }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'orders') return ordersChain;
+      if (table === 'rider_settlements') return settlementChain;
+      return emptyChain;
+    });
+    supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+    const result = await settleWeeklyPayout({
+      riderId: VALID_RIDER_ID,
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+    });
+
+    expect(result.success).toBe(true);
+    // Delivered 41 + non-deleted cancelled 49; the deleted row never reaches the payload.
+    expect(deletedAtFilters).toBe(2);
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', expect.objectContaining({
+      p_total_deliveries: 1,
+      p_total_earnings: 90,
+      p_total_amount: 90,
+    }));
+  });
+
   it('should reject when no orders exist for the rider in the week', async () => {
     const ordersChain = {
       select: () => ordersChain,

@@ -386,6 +386,7 @@ describe('ownerActions', () => {
       };
       const cancelledChain = {
         select: () => cancelledChain,
+        is: () => cancelledChain,
         eq: () => cancelledChain,
         not: () => cancelledChain,
         gte: () => cancelledChain,

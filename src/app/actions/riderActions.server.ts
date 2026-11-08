@@ -1333,6 +1333,7 @@ export async function getRiderEarningHistory(riderId: string, sessionToken?: str
     supabaseAdmin
       .from('orders')
       .select('rider_earning')
+      .is('deleted_at', null)
       .eq('rider_id', riderId)
       .eq('order_status', 'cancelled')
       .not('cancellation_stage', 'is', null)

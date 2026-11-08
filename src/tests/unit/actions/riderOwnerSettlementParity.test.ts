@@ -84,6 +84,7 @@ const cancelled: DbRow[] = [
     cancellation_stage: 'after_pickup',
     rider_earning: 49,
     updated_at: nowIso,
+    deleted_at: null,
   },
   // Future-dated: must be excluded by both surfaces' cancelled-leg upper bound.
   {
@@ -92,6 +93,16 @@ const cancelled: DbRow[] = [
     cancellation_stage: 'after_pickup',
     rider_earning: 91,
     updated_at: futureIso,
+    deleted_at: null,
+  },
+  // Soft-deleted cancelled order: must be excluded by both surfaces.
+  {
+    rider_id: RIDER_ID,
+    order_status: 'cancelled',
+    cancellation_stage: 'after_pickup',
+    rider_earning: 140,
+    updated_at: nowIso,
+    deleted_at: nowIso,
   },
 ];
 const returns = [
