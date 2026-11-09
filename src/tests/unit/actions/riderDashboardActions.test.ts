@@ -77,6 +77,19 @@ describe('getRiderDashboardData', () => {
     expect(res.activeOrders).toEqual([]);
   });
 
+  it('derives penaltyNotice from the week returns rows', async () => {
+    const returnsRow = { id: 'r1', order_id: 'o1', created_at: null, penalty_amount: 410 };
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'riders') return chainable(statsRow);
+      if (table === 'order_returns') return chainable({ data: [returnsRow], error: null });
+      return chainable({ data: [], count: 0 });
+    });
+    const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
+    const res = await getRiderDashboardData('tok', RIDER);
+    expect(res.success).toBe(true);
+    expect(res.penaltyNotice).toEqual({ count: 1, total: 410 });
+  });
+
   it('RD-4 & RD-5: exactly 1 auth verification and 6 data DB queries (riders 1 + orders 3 + returns 2)', async () => {
     const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
     await getRiderDashboardData('tok', RIDER);
