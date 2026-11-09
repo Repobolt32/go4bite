@@ -430,6 +430,12 @@ describe('RiderPayoutsPanel', () => {
           isSettled: false, hasPayableActivity: true,
         },
         {
+          riderId: 'rider-cent-boundary', riderName: 'Cent Boundary Rider', riderPhone: '3',
+          weekDeliveries: 1, weekDeliveryFees: 50, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: 50.01, penaltyTotal: 0, settledAmount: 50, balance: 0.01,
+          isSettled: false, hasPayableActivity: true,
+        },
+        {
           riderId: 'rider-cancelled-only', riderName: 'Cancelled Only Rider', riderPhone: '5',
           weekDeliveries: 0, weekDeliveryFees: 0, weekPickupPay: 0, weekBonus: 0,
           weekTotalDue: 49, penaltyTotal: 0, settledAmount: 0, balance: 49,
@@ -449,13 +455,15 @@ describe('RiderPayoutsPanel', () => {
     });
 
     const buttons = screen.getAllByRole('button', { name: /settle/i });
-    expect(buttons).toHaveLength(5);
+    expect(buttons).toHaveLength(6);
     expect(buttons[0]).toBeDisabled();
     expect(buttons[1]).toBeDisabled();
     expect(buttons[2]).not.toBeDisabled();
+    // Exactly 0.01 balance is still disabled (<= boundary).
+    expect(buttons[3]).toBeDisabled();
     // Zero deliveries is valid when cancelled/return legs are payable.
-    expect(buttons[3]).not.toBeDisabled();
+    expect(buttons[4]).not.toBeDisabled();
     // No payable activity blocks Settle even with a positive balance.
-    expect(buttons[4]).toBeDisabled();
+    expect(buttons[5]).toBeDisabled();
   });
 });

@@ -474,15 +474,37 @@ describe('EarningsView', () => {
 
   it('shows an error card and hides settlement totals when the action fails', async () => {
     mocks.getRiderEarningHistory.mockResolvedValue({
+      success: true,
+      data: {
+        ...penaltyResult,
+        settledAmount: 1258,
+        settledAt: '2026-05-28T10:00:00.000Z',
+        settlementNotes: null,
+      },
+    });
+
+    const { rerender } = await act(async () => {
+      return render(<EarningsView {...defaultProps} />);
+    });
+
+    // Populated success render proves the settlement badge, footer and
+    // deductions sections are present before the failing refetch.
+    expect(screen.getByTestId('settlement-settled')).toBeInTheDocument();
+    expect(screen.getByTestId('week-total-footer')).toBeInTheDocument();
+    expect(screen.getByTestId('penalty-deductions')).toBeInTheDocument();
+
+    mocks.getRiderEarningHistory.mockResolvedValue({
       success: false,
       error: 'Could not load earnings',
     });
 
     await act(async () => {
-      render(<EarningsView {...defaultProps} />);
+      rerender(<EarningsView {...defaultProps} riderId="different-rider-id" />);
     });
 
     expect(screen.getByTestId('earnings-error')).toHaveTextContent('Could not load earnings');
+    // These were rendered by the prior success payload; their absence now
+    // proves the !error gates, not the empty state.
     expect(screen.queryByTestId('settlement-settled')).not.toBeInTheDocument();
     expect(screen.queryByTestId('settlement-partial')).not.toBeInTheDocument();
     expect(screen.queryByTestId('settlement-owes')).not.toBeInTheDocument();
