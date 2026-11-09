@@ -48,6 +48,8 @@ type DbRow = Record<string, unknown>;
 
 const delivered: DbRow[] = [
   {
+    id: 'dddddddd-1111-2222-3333-000000000001',
+    friendly_id: 'A11',
     rider_id: RIDER_ID,
     order_status: 'delivered',
     rider_earning: 167,
@@ -58,6 +60,8 @@ const delivered: DbRow[] = [
   },
   // Soft-deleted: must be excluded by both surfaces' delivered query.
   {
+    id: 'dddddddd-1111-2222-3333-000000000002',
+    friendly_id: null,
     rider_id: RIDER_ID,
     order_status: 'delivered',
     rider_earning: 99,
@@ -68,6 +72,8 @@ const delivered: DbRow[] = [
   },
   // Null rider_earning: both surfaces must pay the 4 km slab (₹48).
   {
+    id: 'dddddddd-1111-2222-3333-000000000003',
+    friendly_id: null,
     rider_id: RIDER_ID,
     order_status: 'delivered',
     rider_earning: null,
@@ -79,6 +85,7 @@ const delivered: DbRow[] = [
 ];
 const cancelled: DbRow[] = [
   {
+    id: 'cccccccc-1111-2222-3333-000000000001',
     rider_id: RIDER_ID,
     order_status: 'cancelled',
     cancellation_stage: 'after_pickup',
@@ -88,6 +95,7 @@ const cancelled: DbRow[] = [
   },
   // Future-dated: must be excluded by both surfaces' cancelled-leg upper bound.
   {
+    id: 'cccccccc-1111-2222-3333-000000000002',
     rider_id: RIDER_ID,
     order_status: 'cancelled',
     cancellation_stage: 'after_pickup',
@@ -97,6 +105,7 @@ const cancelled: DbRow[] = [
   },
   // Soft-deleted cancelled order: must be excluded by both surfaces.
   {
+    id: 'cccccccc-1111-2222-3333-000000000003',
     rider_id: RIDER_ID,
     order_status: 'cancelled',
     cancellation_stage: 'after_pickup',
@@ -107,6 +116,7 @@ const cancelled: DbRow[] = [
 ];
 const returns = [
   {
+    id: 'rrrrrrrr-1111-2222-3333-000000000001',
     rider_id: RIDER_ID,
     order_id: ORDER_ID,
     status: 'returned',
@@ -242,13 +252,31 @@ describe('rider/owner settlement parity', () => {
 
     const expectedNet = 167 + 48 + 49 + 49 - 410;
 
-    expect(riderResult.weekTotal.deliveries).toBe(2);
-    expect(riderResult.weekTotal.earnings).toBe(167);
-    expect(riderResult.weekPreview.deliveredEarnings).toBe(215);
-    expect(riderResult.weekPreview.cancelledLegEarnings).toBe(49);
-    expect(riderResult.weekPreview.returnLegEarnings).toBe(49);
-    expect(riderResult.weekPreview.penaltyTotal).toBe(410);
-    expect(riderResult.weekPreview.netTotal).toBe(expectedNet);
+    const week = riderResult.weekDays.reduce(
+      (total, day) => ({
+        deliveries: total.deliveries + day.deliveries,
+        deliveredEarnings: total.deliveredEarnings + day.deliveredEarnings,
+        cancelledEarnings: total.cancelledEarnings + day.cancelledEarnings,
+        otherEarnings: total.otherEarnings + day.otherEarnings,
+        penaltyTotal: total.penaltyTotal + day.penaltyTotal,
+        netTotal: total.netTotal + day.netTotal,
+      }),
+      {
+        deliveries: 0,
+        deliveredEarnings: 0,
+        cancelledEarnings: 0,
+        otherEarnings: 0,
+        penaltyTotal: 0,
+        netTotal: 0,
+      },
+    );
+
+    expect(week.deliveries).toBe(2);
+    expect(week.deliveredEarnings).toBe(215);
+    expect(week.cancelledEarnings).toBe(49);
+    expect(week.otherEarnings).toBe(49);
+    expect(week.penaltyTotal).toBe(410);
+    expect(week.netTotal).toBe(expectedNet);
 
     expect(ownerRow.weekDeliveries).toBe(2);
     expect(ownerRow.weekDeliveryFees).toBe(215);
@@ -258,10 +286,11 @@ describe('rider/owner settlement parity', () => {
 
     expect(ownerRow.settledAmount).toBe(69);
     expect(ownerRow.settledAt).toBe(settlement.settled_at);
-    expect(riderResult.settledAmount).toBe(69);
+    expect(riderResult.settlement?.settledAmount).toBe(69);
 
-    expect(riderResult.balance).toBe(expectedNet - 69);
+    const riderBalance = week.netTotal - (riderResult.settlement?.settledAmount ?? 0);
+    expect(riderBalance).toBe(expectedNet - 69);
     expect(ownerRow.balance).toBe(expectedNet - 69);
-    expect(ownerRow.balance).toBe(riderResult.balance);
+    expect(ownerRow.balance).toBe(riderBalance);
   });
 });
