@@ -35,7 +35,7 @@ async function main() {
   'supabase/migrations/20260917040000_wave_g_distance_check.sql',
   'supabase/migrations/20260917050000_hunt_integrity_and_concurrency.sql',
   'supabase/migrations/20260918000000_batches_rls.sql',
-  'supabase/migrations/20260918000000_license_table.sql',
+  'supabase/migrations/20260918000001_license_table.sql',
   'supabase/migrations/20260918000002_fix_role_grants.sql',
   'supabase/migrations/20260918000003_fix_function_grants.sql',
   'supabase/migrations/20260919000000_fix_app_settings_id_cast.sql',
