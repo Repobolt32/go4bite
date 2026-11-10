@@ -111,4 +111,44 @@ describe('PlanUsagePanel', () => {
     render(<PlanUsagePanel />);
     expect(await screen.findByText(/Unlimited orders \(fair use 10,000\/mo\)/)).toBeInTheDocument();
   });
+
+  it('links to UPI and WhatsApp with the plan price inside the renewal notice', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, daysUntilExpiry: 2 },
+    });
+    render(<PlanUsagePanel upiId="owner@upi" platformWhatsApp="919999999999" />);
+    const upi = await screen.findByTestId('renewal-upi');
+    expect(upi.getAttribute('href')).toContain('am=999');
+    const wa = screen.getByTestId('renewal-wa');
+    expect(wa.getAttribute('href')).toContain(encodeURIComponent('₹999'));
+  });
+
+  it('omits renewal links when destinations are not configured', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, daysUntilExpiry: 2 },
+    });
+    render(<PlanUsagePanel />);
+    expect(await screen.findByTestId('renewal-notice')).toBeInTheDocument();
+    expect(screen.queryByTestId('renewal-upi')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('renewal-wa')).not.toBeInTheDocument();
+  });
+
+  it('hides the renewal notice outside 3 days', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({ success: true, data: baseData });
+    render(<PlanUsagePanel upiId="owner@upi" platformWhatsApp="919999999999" />);
+    expect(await screen.findByText('Starter')).toBeInTheDocument();
+    expect(screen.queryByTestId('renewal-notice')).not.toBeInTheDocument();
+  });
+
+  it('links to UPI without an amount when the price is unknown', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, priceINR: null, daysUntilExpiry: 2 },
+    });
+    render(<PlanUsagePanel upiId="owner@upi" platformWhatsApp="919999999999" />);
+    const upi = await screen.findByTestId('renewal-upi');
+    expect(upi.getAttribute('href')).not.toContain('am=');
+  });
 });

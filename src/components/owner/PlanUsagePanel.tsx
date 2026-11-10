@@ -6,9 +6,11 @@ import { getIstBillingMonthLabel } from '@/lib/plans';
 
 interface PlanUsagePanelProps {
   initial?: MonthlyUsageResult;
+  upiId?: string;
+  platformWhatsApp?: string;
 }
 
-export default function PlanUsagePanel({ initial }: PlanUsagePanelProps) {
+export default function PlanUsagePanel({ initial, upiId = '', platformWhatsApp = '' }: PlanUsagePanelProps) {
   const [usage, setUsage] = useState<MonthlyUsageData | null>(initial?.success ? initial.data ?? null : null);
   const [failed, setFailed] = useState(initial ? !initial.success : false);
 
@@ -44,6 +46,17 @@ export default function PlanUsagePanel({ initial }: PlanUsagePanelProps) {
   const renewalSoon = usage.daysUntilExpiry !== null && usage.daysUntilExpiry <= 3;
   const inGrace = usage.licenseState === 'grace';
   const totalDue = usage.priceINR !== null ? usage.priceINR + usage.overageChargeINR : null;
+  const amount = typeof usage.priceINR === 'number' ? `&am=${usage.priceINR}` : '';
+  const upiHref = upiId
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}${amount}&tn=${encodeURIComponent('Go4Bite subscription renewal')}`
+    : '';
+  const waText =
+    typeof usage.priceINR === 'number'
+      ? `I have paid ₹${usage.priceINR} — please renew my subscription.`
+      : 'I have paid — please renew my subscription.';
+  const waHref = platformWhatsApp
+    ? `https://wa.me/${platformWhatsApp}?text=${encodeURIComponent(waText)}`
+    : '';
 
   return (
     <div className="space-y-6 max-w-3xl" data-testid="plan-usage-panel">
@@ -126,14 +139,36 @@ export default function PlanUsagePanel({ initial }: PlanUsagePanelProps) {
 
       {/* Renewal notice */}
       {renewalSoon && (
-        <p
+        <div
           data-testid="renewal-notice"
-          className="text-sm font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3"
+          className="text-sm font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3 space-y-2"
         >
-          {inGrace
-            ? `Plan expired — inside the grace period. ${usage.priceINR !== null ? `Pay ₹${usage.priceINR} now to restore services.` : 'Contact platform to renew.'}`
-            : `Renewal due in ${usage.daysUntilExpiry} ${usage.daysUntilExpiry === 1 ? 'day' : 'days'} — ${usage.priceINR !== null ? `pay ₹${usage.priceINR} to keep the menu online.` : 'contact platform to renew.'}`}
-        </p>
+          <p>
+            {inGrace
+              ? `Plan expired — inside the grace period. ${usage.priceINR !== null ? `Pay ₹${usage.priceINR} now to restore services.` : 'Contact platform to renew.'}`
+              : `Renewal due in ${usage.daysUntilExpiry} ${usage.daysUntilExpiry === 1 ? 'day' : 'days'} — ${usage.priceINR !== null ? `pay ₹${usage.priceINR} to keep the menu online.` : 'contact platform to renew.'}`}
+          </p>
+          {(upiHref || waHref) && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {upiHref && (
+                <a href={upiHref} data-testid="renewal-upi" className="underline text-amber-800">
+                  Pay with UPI
+                </a>
+              )}
+              {waHref && (
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="renewal-wa"
+                  className="underline text-amber-800"
+                >
+                  WhatsApp us after paying
+                </a>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

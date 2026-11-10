@@ -2,6 +2,14 @@ import { logger } from '@/lib/logger';
 
 export type LicenseState = 'unconfigured' | 'active' | 'grace' | 'locked' | 'fail_open';
 
+export const LICENSE_VIEW = 'restaurant_license';
+export const LICENSE_VIEW_SELECT =
+  'restaurant_id,active,plan_expiry,plan_id,included_orders,overage_rate,price_locked,locked_price_inr';
+export const LICENSE_FALLBACK_SELECT =
+  'restaurant_id,active,plan_expiry,plan_id,included_orders,overage_rate,price_locked';
+export const LICENSE_CORE_SELECT = 'restaurant_id,active,plan_expiry';
+const LICENSE_TABLE = 'restaurants';
+
 const GRACE_DAYS = 3;
 const DEFAULT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const PLAN_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -45,8 +53,8 @@ function isConfigured(): boolean {
 }
 
 interface LicenseRow {
-  plan_expiry: string;
-  active: boolean;
+  plan_expiry: string | null;
+  active: boolean | null;
   plan_id?: string | null;
   included_orders?: number | null;
   overage_rate?: number | null;
@@ -57,9 +65,11 @@ interface LicenseRow {
 /**
  * Plan dates are calendar days in IST (the business timezone), like
  * `plans.ts` does for quotas. Parsing server-local midnight made the
- * expiry drift by the host's UTC offset (S13).
+ * expiry drift by the host's UTC offset (S13). Missing dates are
+ * unparseable, not "today" (S6).
  */
-export function parsePlanExpiryMs(planDate: string): number {
+export function parsePlanExpiryMs(planDate: string | null | undefined): number {
+  if (!planDate) return Number.NaN;
   return new Date(`${planDate}T23:59:59+05:30`).getTime();
 }
 
@@ -122,6 +132,24 @@ function failOpenVerdict(): LicenseState {
   return 'fail_open';
 }
 
+async function fetchLicenseRows(
+  baseUrl: string,
+  restoId: string,
+  table: string,
+  select: string
+): Promise<Response> {
+  const url =
+    `${baseUrl}/rest/v1/${table}` +
+    `?restaurant_id=eq.${encodeURIComponent(restoId)}` +
+    `&select=${select}`;
+  return fetch(url, {
+    headers: {
+      apikey: process.env.NEXT_PUBLIC_LICENSE_ANON_KEY as string,
+      Authorization: `Bearer ${process.env.NEXT_PUBLIC_LICENSE_ANON_KEY as string}`,
+    },
+  });
+}
+
 async function fetchLicenseRow(): Promise<{ row: LicenseRow | null; state: LicenseState }> {
   if (!isConfigured()) {
     if (!allowUnconfigured()) {
@@ -138,18 +166,26 @@ async function fetchLicenseRow(): Promise<{ row: LicenseRow | null; state: Licen
     return { row: null, state: 'unconfigured' };
   }
 
-  const url =
-    `${process.env.NEXT_PUBLIC_LICENSE_URL}/rest/v1/restaurants` +
-    `?restaurant_id=eq.${encodeURIComponent(process.env.NEXT_PUBLIC_RESTO_ID as string)}` +
-    `&select=*`;
+  const baseUrl = process.env.NEXT_PUBLIC_LICENSE_URL as string;
+  const restoId = process.env.NEXT_PUBLIC_RESTO_ID as string;
 
   try {
-    const res = await fetch(url, {
-      headers: {
-        apikey: process.env.NEXT_PUBLIC_LICENSE_ANON_KEY as string,
-        Authorization: `Bearer ${process.env.NEXT_PUBLIC_LICENSE_ANON_KEY as string}`,
-      },
-    });
+    let res = await fetchLicenseRows(baseUrl, restoId, LICENSE_VIEW, LICENSE_VIEW_SELECT);
+
+    if (res.status === 404) {
+      console.warn(
+        '[license] restaurant_license view unavailable (404) — falling back to the restaurants base table'
+      );
+      res = await fetchLicenseRows(baseUrl, restoId, LICENSE_TABLE, LICENSE_VIEW_SELECT);
+
+      if (res.status === 400) {
+        res = await fetchLicenseRows(baseUrl, restoId, LICENSE_TABLE, LICENSE_FALLBACK_SELECT);
+        if (res.status === 400) {
+          res = await fetchLicenseRows(baseUrl, restoId, LICENSE_TABLE, LICENSE_CORE_SELECT);
+        }
+      }
+    }
+
     if (!res.ok) {
       logger.error(`[license] Central license service returned ${res.status} — failing open`);
       return { row: null, state: failOpenVerdict() };

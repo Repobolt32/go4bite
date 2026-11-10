@@ -25,6 +25,19 @@ export default function PlanUsageBanner() {
 
   const renewalSoon = usage.daysUntilExpiry !== null && usage.daysUntilExpiry <= 3;
   const inGrace = usage.licenseState === 'grace';
+  const upiId = process.env.NEXT_PUBLIC_RENEWAL_UPI || '';
+  const platformWhatsApp = process.env.NEXT_PUBLIC_PLATFORM_WHATSAPP || '';
+  const amount = typeof usage.priceINR === 'number' ? `&am=${usage.priceINR}` : '';
+  const upiHref = upiId
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}${amount}&tn=${encodeURIComponent('Go4Bite subscription renewal')}`
+    : '';
+  const waText =
+    typeof usage.priceINR === 'number'
+      ? `I have paid ₹${usage.priceINR} — please renew my subscription.`
+      : 'I have paid — please renew my subscription.';
+  const waHref = platformWhatsApp
+    ? `https://wa.me/${platformWhatsApp}?text=${encodeURIComponent(waText)}`
+    : '';
 
   return (
     <div
@@ -69,6 +82,28 @@ export default function PlanUsageBanner() {
           <Link href="/admin/plan" className="underline">
             View statement
           </Link>
+          {upiHref && (
+            <>
+              {' · '}
+              <a href={upiHref} data-testid="banner-renewal-upi" className="underline">
+                Pay with UPI
+              </a>
+            </>
+          )}
+          {waHref && (
+            <>
+              {' · '}
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="banner-renewal-wa"
+                className="underline"
+              >
+                WhatsApp us after paying
+              </a>
+            </>
+          )}
         </p>
       )}
     </div>

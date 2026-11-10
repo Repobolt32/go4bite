@@ -49,7 +49,7 @@ export default function LicenseLock({ variant = 'page' }: { variant?: 'page' | '
       {process.env.NEXT_PUBLIC_PLATFORM_WHATSAPP && (
         <a
           href={`https://wa.me/${process.env.NEXT_PUBLIC_PLATFORM_WHATSAPP}?text=${encodeURIComponent(
-            `Our subscription renewal (₹999/month) — please renew ${restaurant.name}.`
+            `Our subscription renewal — please renew ${restaurant.name}.`
           )}`}
           target="_blank"
           rel="noopener noreferrer"

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({ getMonthlyUsage: vi.fn() }));
@@ -27,6 +27,10 @@ const baseData = {
 describe('PlanUsageBanner', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('shows "42 / 250" when under plan', async () => {
@@ -73,5 +77,30 @@ describe('PlanUsageBanner', () => {
     render(<PlanUsageBanner />);
     expect(await screen.findByText('42')).toBeInTheDocument();
     expect(screen.getByText(/orders this month — Pro/)).toBeInTheDocument();
+  });
+
+  it('links to UPI and WhatsApp inside the renewal notice when env destinations are set', async () => {
+    vi.stubEnv('NEXT_PUBLIC_RENEWAL_UPI', 'owner@upi');
+    vi.stubEnv('NEXT_PUBLIC_PLATFORM_WHATSAPP', '919999999999');
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, daysUntilExpiry: 2 },
+    });
+    render(<PlanUsageBanner />);
+    expect((await screen.findByTestId('banner-renewal-upi')).getAttribute('href')).toContain('am=999');
+    expect(screen.getByTestId('banner-renewal-wa').getAttribute('href')).toContain('919999999999');
+  });
+
+  it('omits renewal links when env destinations are unset', async () => {
+    vi.stubEnv('NEXT_PUBLIC_RENEWAL_UPI', '');
+    vi.stubEnv('NEXT_PUBLIC_PLATFORM_WHATSAPP', '');
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, daysUntilExpiry: 2 },
+    });
+    render(<PlanUsageBanner />);
+    expect(await screen.findByText(/Renewal due in 2 days/)).toBeInTheDocument();
+    expect(screen.queryByTestId('banner-renewal-upi')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('banner-renewal-wa')).not.toBeInTheDocument();
   });
 });

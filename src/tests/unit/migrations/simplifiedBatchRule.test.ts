@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MIGRATIONS_DIR = join(process.cwd(), 'supabase', 'migrations');
-const MIGRATION = '20260920000000_simplified_batch_rule.sql';
+const MIGRATION = '20260920000003_simplified_batch_rule.sql';
 
 function readMigration(name: string): string {
   return readFileSync(join(MIGRATIONS_DIR, name), 'utf8');

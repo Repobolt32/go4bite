@@ -297,13 +297,43 @@ describe('license sad path (live central DB)', () => {
     expect([401, 403]).toContain(res.status);
   });
 
-  it('S9: anon key SELECT is accepted (decision: server-side read only) (C1)', async () => {
-    const res = await anonCentralFetch(`restaurants?restaurant_id=eq.${DRILL_ID}&select=*`);
-    expect(res.status).toBe(200);
-    const rows = (await res.json()) as Record<string, unknown>[];
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveProperty('plan_expiry');
-    expect(rows[0]).toHaveProperty('active');
+  it('S9: anon license read is view-scoped and survives the Phase B revoke (C1)', async () => {
+    const select = 'restaurant_id,active,plan_expiry';
+    const view = await anonCentralFetch(
+      `restaurant_license?restaurant_id=eq.${DRILL_ID}&select=${select}`
+    );
+
+    if (view.status === 200) {
+      const rows = (await view.json()) as Record<string, unknown>[];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveProperty('plan_expiry');
+      expect(rows[0]).toHaveProperty('active');
+
+      const base = await anonCentralFetch(
+        `restaurants?restaurant_id=eq.${DRILL_ID}&select=${select}`
+      );
+      if (base.status === 200) {
+        // PHASE A only: the view exists and the base table is still readable.
+        const baseRows = (await base.json()) as Record<string, unknown>[];
+        expect(baseRows).toHaveLength(1);
+      } else {
+        // PHASE B: the revoke is in place and anon can no longer read the base.
+        expect(base.ok).toBe(false);
+        expect([401, 403]).toContain(base.status);
+      }
+      return;
+    }
+
+    if (view.status === 404) {
+      // Legacy: the view has not been applied yet; the base table must still answer.
+      const base = await anonCentralFetch(
+        `restaurants?restaurant_id=eq.${DRILL_ID}&select=${select}`
+      );
+      expect(base.status).toBe(200);
+      return;
+    }
+
+    throw new Error(`Unexpected restaurant_license status ${view.status}`);
   });
 
   it('S10: only delivered, non-refunded orders count toward the monthly quota (P7)', async () => {

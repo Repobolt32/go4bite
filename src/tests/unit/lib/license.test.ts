@@ -123,11 +123,104 @@ describe('license', () => {
     nowSpy.mockRestore();
   });
 
-  it('fetches license row with select=* (forward-compatible)', async () => {
+  it('queries the license-only view with an explicit field list', async () => {
     mockRow({ plan_expiry: '2999-01-01', active: true });
     const { getLicensePlanInfo } = await import('@/lib/license');
     await getLicensePlanInfo();
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('select=*'), expect.anything());
+    const url = fetchMock.mock.calls[0]?.[0] as string;
+    expect(url).toContain('/rest/v1/restaurant_license?');
+    expect(url).toContain(
+      'select=restaurant_id,active,plan_expiry,plan_id,included_orders,overage_rate,price_locked,locked_price_inr'
+    );
+    expect(url).not.toContain('select=*');
+  });
+
+  it('falls back to the base table on 404 and keeps locked_price_inr', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 404, json: () => Promise.resolve({}) })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve([{ plan_expiry: '2999-01-01', active: true, locked_price_inr: 1499 }]),
+      });
+    const { getLicensePlanInfo } = await import('@/lib/license');
+    const info = await getLicensePlanInfo();
+    expect(info?.state).toBe('active');
+    expect(info?.priceINR).toBe(1499);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [first, second] = fetchMock.mock.calls.map((c) => c[0] as string);
+    expect(first).toContain('/rest/v1/restaurant_license?');
+    expect(second).toContain('/rest/v1/restaurants?');
+    expect(second).toContain(
+      'select=restaurant_id,active,plan_expiry,plan_id,included_orders,overage_rate,price_locked,locked_price_inr'
+    );
+    expect(second).not.toContain('select=*');
+  });
+
+  it('retries the base table without locked_price_inr on a missing-column 400', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 404, json: () => Promise.resolve({}) })
+      .mockResolvedValueOnce({ ok: false, status: 400, json: () => Promise.resolve({ code: '42703' }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve([{ plan_expiry: '2999-01-01', active: true }]),
+      });
+    const { checkLicense } = await import('@/lib/license');
+    expect((await checkLicense()).state).toBe('active');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const third = fetchMock.mock.calls[2]?.[0] as string;
+    expect(third).toContain('/rest/v1/restaurants?');
+    expect(third).toContain(
+      'select=restaurant_id,active,plan_expiry,plan_id,included_orders,overage_rate,price_locked'
+    );
+    expect(third).not.toContain('locked_price_inr');
+    expect(third).not.toContain('select=*');
+  });
+
+  // Guard (already passes at HEAD): pins current fail-open behavior; not red-first.
+  it('does not fall back on a non-404 view error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fetchMock.mockResolvedValue({ ok: false, status: 500, json: () => Promise.resolve({}) });
+      const { checkLicense } = await import('@/lib/license');
+      expect((await checkLicense()).state).toBe('fail_open');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  // Guard (already passes at HEAD): pins current fail-open behavior; not red-first.
+  it('treats a missing plan_expiry as unparseable (fail-open, not active)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockRow({ plan_expiry: null, active: true });
+      const { checkLicense, parsePlanExpiryMs } = await import('@/lib/license');
+      expect(Number.isNaN(parsePlanExpiryMs(null))).toBe(true);
+      expect((await checkLicense()).state).toBe('fail_open');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('degrades to core license columns when plan fields do not exist yet', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 404, json: () => Promise.resolve({}) })
+      .mockResolvedValueOnce({ ok: false, status: 400, json: () => Promise.resolve({ code: '42703' }) })
+      .mockResolvedValueOnce({ ok: false, status: 400, json: () => Promise.resolve({ code: '42703' }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve([{ plan_expiry: '2999-01-01', active: true }]),
+      });
+    const { checkLicense } = await import('@/lib/license');
+    expect((await checkLicense()).state).toBe('active');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const fourth = fetchMock.mock.calls[3]?.[0] as string;
+    expect(fourth).toContain('/rest/v1/restaurants?');
+    expect(fourth).toContain('select=restaurant_id,active,plan_expiry');
+    expect(fourth).not.toContain('plan_id');
   });
 
   it('getLicensePlanInfo parses plan fields from full row', async () => {

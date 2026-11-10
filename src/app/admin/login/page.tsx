@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { login } from '@/app/actions/authActions';
-import { getPublicLicenseState } from '@/app/actions/licenseActions';
+import { getPublicLicenseState, type PublicLicenseState } from '@/app/actions/licenseActions';
 import RenewalCard from '@/components/admin/RenewalCard';
 import { motion } from 'framer-motion';
 import { Lock, Loader2, ArrowRight, Pizza, Eye, EyeOff } from 'lucide-react';
@@ -14,11 +14,13 @@ export default function AdminLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [locked, setLocked] = useState<boolean | null>(null);
+  const [license, setLicense] = useState<PublicLicenseState | null>(null);
   const router = useRouter();
 
   useEffect(() => {
-    getPublicLicenseState().then(s => setLocked(s.locked)).catch(() => setLocked(false));
+    getPublicLicenseState()
+      .then(s => setLicense(s))
+      .catch(() => setLicense({ locked: false, renewalPriceINR: null }));
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -70,10 +72,11 @@ export default function AdminLoginPage() {
           <p className="text-gray-500 font-medium tracking-wide">Enter the secret key to access the terminal.</p>
         </div>
 
-        {locked === true ? (
+        {license?.locked === true ? (
           <RenewalCard
             upiId={process.env.NEXT_PUBLIC_RENEWAL_UPI || ''}
             platformWhatsApp={process.env.NEXT_PUBLIC_PLATFORM_WHATSAPP || ''}
+            priceINR={license?.renewalPriceINR ?? null}
           />
         ) : (
           <div className="bg-white/[0.03] backdrop-blur-2xl border border-white/10 p-8 rounded-[2.5rem] shadow-2xl">

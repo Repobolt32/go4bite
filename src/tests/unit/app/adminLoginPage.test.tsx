@@ -11,15 +11,16 @@ import AdminLoginPage from '@/app/admin/login/page';
 describe('AdminLoginPage license states', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('shows the renewal card when locked', async () => {
-    licenseState.mockResolvedValue({ locked: true });
+  it('shows the renewal card wired with the license price when locked', async () => {
+    licenseState.mockResolvedValue({ locked: true, renewalPriceINR: 1499 });
     render(<AdminLoginPage />);
     await waitFor(() => expect(screen.getByText(/trial ended/i)).toBeInTheDocument());
+    expect(screen.getAllByText(/₹1499/).length).toBeGreaterThan(0);
     expect(screen.queryByLabelText(/security password/i)).not.toBeInTheDocument();
   });
 
   it('shows the password form when not locked', async () => {
-    licenseState.mockResolvedValue({ locked: false });
+    licenseState.mockResolvedValue({ locked: false, renewalPriceINR: null });
     render(<AdminLoginPage />);
     await waitFor(() => expect(screen.getByText(/enter the secret key/i)).toBeInTheDocument());
     expect(screen.getByLabelText(/security password/i)).toBeInTheDocument();
