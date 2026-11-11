@@ -9,6 +9,7 @@ import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import { logger } from '@/lib/logger';
 import { rateLimit } from '@/lib/rateLimit';
 import { CANCEL_FREE_WINDOW_SECONDS, computeCancellationRefund, resolveCancelStage, type CancelRefundPreview } from '@/lib/cancellation';
+import { loadCancellationFee } from '@/lib/orderSettings';
 import { headers } from 'next/headers';
 
 // BUG-064 follow-up: rate limits are scoped per (client, order) so independent
@@ -84,6 +85,8 @@ async function buildCancelPreview(
     Number.isFinite(nowMs) ? nowMs : Date.now()
   );
 
+  const cancellationFee = stage >= 1 ? await loadCancellationFee() : 0;
+
   const storedTaxAmount = Number(order.tax_amount ?? 0);
   const storedTaxRate = Number(order.tax_rate ?? 0);
 
@@ -122,6 +125,7 @@ async function buildCancelPreview(
     taxEnabled,
     gstRate,
     taxMode,
+    fee: cancellationFee,
   });
 
   return {
@@ -129,6 +133,7 @@ async function buildCancelPreview(
     refundAmount: refund.refundAmount,
     keptDeliveryFee: refund.keptDeliveryFee,
     foodGst: refund.foodGst,
+    cancellationFee: refund.cancellationFee,
     totalAmount: Number(order.total_amount ?? 0),
   };
 }
@@ -349,12 +354,14 @@ export async function getRiderLocationForOrder(
 
   const { data: order } = await supabaseAdmin
     .from('orders')
-    .select('rider_id, customer_phone')
+    .select('rider_id, customer_phone, order_status')
     .eq('id', orderId)
     .single();
 
   if (!order?.rider_id) return null;
   if (!customerSessionAllowsOrder(auth.session, orderId, order.customer_phone)) return null;
+  const status = (order as { order_status?: string | null }).order_status;
+  if (status === 'delivered' || status === 'cancelled') return null;
 
   const { data: rider } = await supabaseAdmin
     .from('riders')
@@ -435,7 +442,11 @@ export async function getOrderTrackingData(
   const serverNow = await dbServerNow();
 
   let riderLocation: RiderLocationResult | null = null;
-  if (orderRecord.rider_id) {
+  if (
+    orderRecord.rider_id &&
+    orderRecord.order_status !== 'delivered' &&
+    orderRecord.order_status !== 'cancelled'
+  ) {
     const { data: rider } = await supabaseAdmin
       .from('riders')
       .select('current_location, location_updated_at')

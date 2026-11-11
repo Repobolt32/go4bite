@@ -625,6 +625,29 @@ authMocks.verifyCustomerSession.mockReset();
       expect(result.error).toBe('Order already paid');
     });
 
+    it('refuses to create a payment for a cancelled order', async () => {
+      authMocks.verifyCustomerSession.mockResolvedValueOnce({
+        success: true,
+        session: { phone: '1234567890', orderIds: ['order-1'] },
+      });
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: {
+          id: 'order-1',
+          order_status: 'cancelled',
+          payment_status: 'pending',
+          payment_method: 'online',
+          customer_phone: '1234567890',
+        },
+        error: null,
+      });
+
+      const result = await generateRazorpayOrder('order-1');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('This order has been cancelled');
+      expect(rzpMocks.razorpayOrdersCreate).not.toHaveBeenCalled();
+    });
+
     it('should reuse existing razorpay_order_id (idempotency)', async () => {
       mocks.mockSingle.mockResolvedValueOnce({
         data: { id: 'order-1', payment_status: 'pending', total_amount: 400, razorpay_order_id: 'rzp_existing', customer_phone: '1234567890' },

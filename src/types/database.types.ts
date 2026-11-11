@@ -1091,6 +1091,7 @@ export type Database = {
           prep_time_minutes: number | null
           updated_at: string | null
           min_order_amount: number | null
+          cancellation_fee: number | null
           open_time: string | null
           close_time: string | null
         }
@@ -1101,6 +1102,7 @@ export type Database = {
           prep_time_minutes?: number | null
           updated_at?: string | null
           min_order_amount?: number | null
+          cancellation_fee?: number | null
           open_time?: string | null
           close_time?: string | null
         }
@@ -1111,6 +1113,7 @@ export type Database = {
           prep_time_minutes?: number | null
           updated_at?: string | null
           min_order_amount?: number | null
+          cancellation_fee?: number | null
           open_time?: string | null
           close_time?: string | null
         }

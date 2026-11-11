@@ -11,6 +11,7 @@ import { initiateRefund } from '@/app/actions/ownerActions';
 import { ensureReturnOtp } from '@/lib/otpIssuer';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { computeOrderCancellation, type CancelStage } from '@/lib/cancellation';
+import { loadCancellationFee } from '@/lib/orderSettings';
 import { closePickupCode } from '@/lib/pickupCode';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 import { detectImageType, extensionForImageType } from '@/lib/imageSignature';
@@ -193,6 +194,8 @@ export async function updateOrderStatus(
       gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
     }
 
+    const cancellationFee = await loadCancellationFee();
+
     const cancellation = computeOrderCancellation({
       orderStatus: currentStatus,
       riderId: (order as { rider_id?: string | null }).rider_id ?? null,
@@ -204,6 +207,7 @@ export async function updateOrderStatus(
       taxEnabled,
       gstRate,
       taxMode,
+      fee: cancellationFee,
     });
     cancelStage = cancellation.stage;
     refundAmount = cancellation.refundAmount;
@@ -261,15 +265,20 @@ export async function updateOrderStatus(
           logger.error('[updateOrderStatus] Failed to flag requires_refund:', flagError);
         }
       }
-      const refundRes = await initiateRefund(orderId, refundAmount);
-      if (!refundRes.success) {
-        logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
-        revalidatePath('/admin/orders');
-        revalidatePath('/admin/reports');
-        return {
-          success: true,
-          warning: `Order cancelled and refund flagged for retry: ${refundRes.error}. The recovery sweep will retry automatically.`,
-        };
+      const deferRefund = cancelStage === 3 && Boolean((order as { rider_id?: string | null }).rider_id);
+      if (deferRefund) {
+        logger.log(`[updateOrderStatus] stage-3 refund deferred until food return: order=${orderId}`);
+      } else {
+        const refundRes = await initiateRefund(orderId, refundAmount);
+        if (!refundRes.success) {
+          logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
+          revalidatePath('/admin/orders');
+          revalidatePath('/admin/reports');
+          return {
+            success: true,
+            warning: `Order cancelled and refund flagged for retry: ${refundRes.error}. The recovery sweep will retry automatically.`,
+          };
+        }
       }
     } else {
       logger.log(
@@ -300,7 +309,10 @@ export async function updateOrderStatus(
       if (returnError && returnError.code !== '23505') {
         logger.error('Return record creation failed during stage-3 cancellation:', returnError);
         revalidatePath('/admin/orders');
-        return { success: true, warning: `Order cancelled, but return record failed: ${returnError.message}` };
+        return {
+          success: true,
+          warning: `Order cancelled, but the return record failed: ${returnError.message}. The refund is held until the return is recorded — record it manually or use the admin refund override.`,
+        };
       }
       const otpRes = await ensureReturnOtp(orderId);
       if (!otpRes.success) logger.warn('[stage3] return OTP not issued:', otpRes.error);

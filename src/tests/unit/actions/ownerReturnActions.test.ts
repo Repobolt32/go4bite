@@ -1,6 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ from: vi.fn() }));
+const refundMocks = vi.hoisted(() => ({
+  executeRefund: vi.fn().mockResolvedValue({ success: true }),
+}));
+
+vi.mock('@/lib/refundExecution', () => ({
+  executeRefund: refundMocks.executeRefund,
+  loadRazorpayClient: vi.fn(),
+}));
 
 vi.mock('@/lib/auth', () => ({ verifyAdminSession: vi.fn(async () => ({ success: true })) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -64,6 +72,7 @@ function makeRidersUpdateChain(captured: Record<string, unknown>[], error: unkno
 
 beforeEach(() => {
   vi.clearAllMocks();
+  refundMocks.executeRefund.mockResolvedValue({ success: true });
 });
 
 describe('confirmFoodReturn (Task 2)', () => {

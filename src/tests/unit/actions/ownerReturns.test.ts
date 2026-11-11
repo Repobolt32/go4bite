@@ -1,6 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ from: vi.fn() }));
+const refundMocks = vi.hoisted(() => ({
+  executeRefund: vi.fn().mockResolvedValue({ success: true }),
+}));
+
+vi.mock('@/lib/refundExecution', () => ({
+  executeRefund: refundMocks.executeRefund,
+  loadRazorpayClient: vi.fn(),
+}));
 
 vi.mock('@/lib/auth', () => ({ verifyAdminSession: vi.fn(async () => ({ success: true })) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -47,6 +55,7 @@ function ridersUpdateQuery(captured: Record<string, unknown>[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  refundMocks.executeRefund.mockResolvedValue({ success: true });
 });
 
 describe('confirmFoodReturn (Part C)', () => {
@@ -70,6 +79,39 @@ describe('confirmFoodReturn (Part C)', () => {
     expect(res.success).toBe(false);
     expect(res.error).toContain('No return found');
     expect(mocks.from).toHaveBeenCalledTimes(1);
+  });
+
+  it('triggers the deferred refund when the owner confirms the food return', async () => {
+    const captured: Record<string, unknown>[] = [];
+    mocks.from
+      .mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending' }))
+      .mockReturnValueOnce(updateQuery(captured));
+
+    const res = await confirmFoodReturn(ORDER);
+
+    expect(res.success).toBe(true);
+    expect(refundMocks.executeRefund).toHaveBeenCalledWith(ORDER);
+  });
+
+  it('does not refund when the return was already closed (no-op path)', async () => {
+    mocks.from.mockReturnValueOnce(readQuery({ id: 'ret1', status: 'returned' }));
+
+    const res = await confirmFoodReturn(ORDER);
+
+    expect(res.success).toBe(true);
+    expect(refundMocks.executeRefund).not.toHaveBeenCalled();
+  });
+
+  it('tolerates "no payment to refund" for COD orders', async () => {
+    const captured: Record<string, unknown>[] = [];
+    mocks.from
+      .mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending' }))
+      .mockReturnValueOnce(updateQuery(captured));
+    refundMocks.executeRefund.mockResolvedValueOnce({ success: false, error: 'No payment to refund' });
+
+    const res = await confirmFoodReturn(ORDER);
+
+    expect(res.success).toBe(true);
   });
 });
 

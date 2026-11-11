@@ -99,6 +99,9 @@ vi.mock('@/app/actions/distanceActions', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
   getGoogleMapsTripRouteData: distanceMocks.getGoogleMapsTripRouteData,
   getGoogleMapsRouteMatrixData: distanceMocks.getGoogleMapsRouteMatrixData,
+}));
+
+vi.mock('@/lib/routePolyline', () => ({
   fetchRoutePolyline: distanceMocks.fetchRoutePolyline,
 }));
 

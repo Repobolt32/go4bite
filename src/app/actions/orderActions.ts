@@ -32,6 +32,7 @@ import { applyOffers } from '@/lib/offers';
 import { toPaise, fromPaise, computeBillMath } from '@/lib/billMath';
 import { getLicenseState } from '@/lib/license';
 import { computeOrderCancellation, resolveCancelStage } from '@/lib/cancellation';
+import { loadCancellationFee } from '@/lib/orderSettings';
 import {
   getDeploymentTenantId,
   resolveRazorpayCredentials,
@@ -665,6 +666,10 @@ export async function generateRazorpayOrder(orderId: string) {
       logger.warn(`[generateRazorpayOrder] FAILURE: Order ${orderId} already paid`);
       return { success: false, error: 'Order already paid' };
     }
+    if (order.order_status === 'cancelled') {
+      logger.warn(`[generateRazorpayOrder] FAILURE: Order ${orderId} is cancelled`);
+      return { success: false, error: 'This order has been cancelled' };
+    }
 
     const ownsOrder = customerSessionAllowsOrder(
       customerSession.session,
@@ -1128,6 +1133,8 @@ export async function cancelOrder(orderId: string, reason?: string) {
       createdAt: order.created_at ?? null,
     });
 
+    const cancellationFee = stage >= 1 ? await loadCancellationFee() : 0;
+
     const storedTaxAmount = Number(order.tax_amount ?? 0);
     const storedTaxRate = Number(order.tax_rate ?? 0);
 
@@ -1162,6 +1169,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
       totalAmount: Number(order.total_amount ?? 0),
       taxEnabled,
       gstRate,
+      fee: cancellationFee,
       stage,
       taxMode,
     });
@@ -1243,8 +1251,10 @@ export async function cancelOrder(orderId: string, reason?: string) {
 
     // Part C: a stage-3 cancellation (food already picked up) requires the
     // rider to bring it back. Mirror the admin path.
+    const deferRefund = stage === 3 && Boolean(order.rider_id);
     let returnLegFailed = false;
-    if (stage === 3 && order.rider_id) {
+    let returnFailureMessage = '';
+    if (deferRefund && order.rider_id) {
       const distanceKm = Number(order.distance_km ?? 0);
       const payoutConfig = await getRiderPayoutConfig();
       let returnLegEarning = 0;
@@ -1263,34 +1273,39 @@ export async function cancelOrder(orderId: string, reason?: string) {
       });
       if (returnError && returnError.code !== '23505') {
         // F7: flag the failure so refundWarning can surface it to the caller.
-        // The cancel itself succeeds but the rider has no return leg —
-        // support must coordinate the pickup manually.
+        // Money never moves before food is confirmed returned; an insert failure
+        // holds the refund for manual return recording or admin refund override.
         logger.error('[cancelOrder] Return record creation failed during stage-3 cancellation:', returnError);
         returnLegFailed = true;
+        returnFailureMessage = returnError.message || 'Unknown database error';
       } else {
         const otpRes = await ensureReturnOtp(orderId);
         if (!otpRes.success) logger.warn('[stage3] return OTP not issued:', otpRes.error);
       }
     }
 
-    // Stage 0 must refund immediately, not after the 30-40 minute recovery
-    // sweep. Stages 1-3 refund their computed partial amount through the same
-    // executor. Failure keeps the order cancelled + requires_refund so the
-    // cron retries with the stored amount.
-    // BUG-6: warnings accumulate — a failed rider return leg AND a failed
-    // refund must BOTH reach the customer/support.
-    const warnings: string[] = [];
-    if (returnLegFailed) {
-      warnings.push('Rider return leg could not be created — please contact support to arrange food pickup.');
-    }
-
+    // Stage 0-2 (and stage-3 owner delivery with no rider) refund immediately;
+    // stage-3 with a rider defers payout until the food return is confirmed.
+    // Failure keeps the order cancelled + requires_refund so the cron retries.
     // moneyCaptured is derived from the DB-confirmed post-update row (the
     // guarded update's return value), never from the stale in-memory snapshot.
     const moneyCaptured =
       updatedOrder.payment_status === 'paid' ||
       updatedOrder.payment_status === 'requires_refund' ||
       (updatedOrder.payment_status === 'pending' && !!updatedOrder.razorpay_payment_id);
-    if (order.payment_method !== 'cod' && moneyCaptured && refundAmount > 0) {
+
+    const warnings: string[] = [];
+    if (returnLegFailed) {
+      if (order.payment_method !== 'cod' && moneyCaptured && refundAmount > 0) {
+        warnings.push(
+          `Order cancelled, but the return record failed: ${returnFailureMessage}. The refund is held until the food return is recorded — record it manually or use the admin refund override.`,
+        );
+      } else {
+        warnings.push('Rider return leg could not be created — please contact support to arrange food pickup.');
+      }
+    }
+
+    if (order.payment_method !== 'cod' && moneyCaptured && refundAmount > 0 && !deferRefund) {
       try {
         const refundRes = await executeRefund(orderId, refundAmount);
         if (!refundRes.success) {
@@ -1313,7 +1328,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
       }
     } else {
       logger.log(
-        `[cancelOrder] no-money cancel order=${orderId} stage=${stage} method=${order.payment_method} amount=${refundAmount}`,
+        `[cancelOrder] ${deferRefund ? 'deferred-stage3' : 'no-money'} cancel order=${orderId} stage=${stage} method=${order.payment_method} amount=${refundAmount}`,
       );
     }
     const refundWarning = warnings.length > 0 ? warnings.join(' ') : undefined;

@@ -79,7 +79,7 @@ vi.mock('@/lib/orderRoute', () => ({
   ensureOrderRoutePolyline: orderRouteMocks.ensureOrderRoutePolyline,
 }));
 
-import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, updateOperatingHours, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, ownerConfirmDelivery, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
+import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, updateCancellationFee, updateMinOrderAmount, updateOperatingHours, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, ownerConfirmDelivery, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
 import { revalidatePath } from 'next/cache';
 import { calculateRiderPayout, DEFAULT_RIDER_PAYOUT } from '@/lib/riderPayout';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
@@ -1612,6 +1612,77 @@ describe('ownerActions', () => {
     });
   });
 
+  describe('updateCancellationFee + updateMinOrderAmount', () => {
+    it('rejects a non-admin session', async () => {
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+      await expect(updateCancellationFee(-5)).resolves.toEqual({ success: false, error: 'Unauthorized' });
+      await expect(updateMinOrderAmount(-5)).resolves.toEqual({ success: false, error: 'Unauthorized' });
+      mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: true, session: { role: 'staff' } });
+      await expect(updateCancellationFee(25)).resolves.toEqual({ success: false, error: 'Unauthorized' });
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('rejects a negative or non-finite fee', async () => {
+      await expect(updateCancellationFee(-1)).resolves.toEqual({ success: false, error: 'Invalid cancellation fee' });
+      await expect(updateCancellationFee(Number.NaN)).resolves.toEqual({ success: false, error: 'Invalid cancellation fee' });
+      await expect(updateCancellationFee(10_000_000)).resolves.toEqual({ success: false, error: 'Invalid cancellation fee' });
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('rejects a negative or non-finite minimum order value', async () => {
+      await expect(updateMinOrderAmount(-1)).resolves.toEqual({ success: false, error: 'Invalid minimum order value' });
+      await expect(updateMinOrderAmount(Number.NaN)).resolves.toEqual({ success: false, error: 'Invalid minimum order value' });
+      await expect(updateMinOrderAmount(10_000_000)).resolves.toEqual({ success: false, error: 'Invalid minimum order value' });
+      expect(mocks.mockFrom).not.toHaveBeenCalled();
+    });
+
+    it('saves a valid fee and mirrors the existing update pattern', async () => {
+      const update = makeUpdateChain([{ id: 1 }], null);
+      mocks.mockFrom.mockReturnValueOnce(update as never);
+      await expect(updateCancellationFee(25)).resolves.toEqual({ success: true });
+      expect(mocks.mockFrom).toHaveBeenCalledWith('restaurant_settings');
+      expect(update.update).toHaveBeenCalledWith(
+        expect.objectContaining({ cancellation_fee: 25, updated_at: expect.any(String) }),
+      );
+      expect(update.eq).toHaveBeenCalledWith('id', 1);
+      expect(revalidatePath).toHaveBeenCalledWith('/admin/settings');
+      expect(revalidatePath).toHaveBeenCalledWith('/admin/orders');
+      expect(revalidatePath).toHaveBeenCalledWith('/checkout');
+    });
+
+    it('saves a valid minimum order value', async () => {
+      const update = makeUpdateChain([{ id: 1 }], null);
+      mocks.mockFrom.mockReturnValueOnce(update as never);
+      await expect(updateMinOrderAmount(199)).resolves.toEqual({ success: true });
+      expect(mocks.mockFrom).toHaveBeenCalledWith('restaurant_settings');
+      expect(update.update).toHaveBeenCalledWith(
+        expect.objectContaining({ min_order_amount: 199, updated_at: expect.any(String) }),
+      );
+      expect(update.eq).toHaveBeenCalledWith('id', 1);
+      expect(revalidatePath).toHaveBeenCalledWith('/admin/settings');
+      expect(revalidatePath).toHaveBeenCalledWith('/admin/orders');
+      expect(revalidatePath).toHaveBeenCalledWith('/checkout');
+    });
+
+    it('returns sanitized error messages on DB update failures', async () => {
+      const errChain = {
+        update: vi.fn().mockReturnValue({
+          eq: vi.fn().mockResolvedValue({ error: { message: 'db timeout' } }),
+        }),
+      };
+      mocks.mockFrom.mockReturnValueOnce(errChain as never).mockReturnValueOnce(errChain as never);
+      await expect(updateCancellationFee(25)).resolves.toEqual({
+        success: false,
+        error: 'Failed to save cancellation fee',
+      });
+      await expect(updateMinOrderAmount(199)).resolves.toEqual({
+        success: false,
+        error: 'Failed to save minimum order value',
+      });
+    });
+  });
+
   describe('updateOperatingHours (B2)', () => {
     it('rejects unauthorized callers without touching settings', async () => {
       mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
@@ -2542,6 +2613,115 @@ describe('ownerActions', () => {
       const result = await runRefundRecovery();
       expect(result.success).toBe(false);
       expect(result.error).toBe('read failed');
+    });
+
+    it('holds a stage-3 refund whose return row is still pending', async () => {
+      const staleOrder = {
+        id: 'b2222222-2222-4222-8222-222222222222',
+        razorpay_payment_id: 'pay_hold',
+        total_amount: 240,
+        restaurant_id: null,
+        order_status: 'cancelled',
+        delivered_at: null,
+        cancellation_refund_amount: 200,
+        cancellation_stage: 3,
+        rider_id: '11111111-2222-3333-4444-555555555555',
+        updated_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+      };
+
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => Promise.resolve({ data: [], error: null }),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({ lt: () => Promise.resolve({ data: [staleOrder], error: null }) }),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>)
+        .mockReturnValueOnce({
+          select: mocks.mockSelect.mockReturnValueOnce({
+            eq: () => ({
+              maybeSingle: () => Promise.resolve({ data: { status: 'pending' }, error: null }),
+            }),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>);
+
+      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const result = await runRefundRecovery();
+
+      expect(result.success).toBe(true);
+      expect((result as { held?: number }).held).toBe(1);
+      expect(razorpayMocks.payments.refund).not.toHaveBeenCalled();
+    });
+
+    it('nets payment.fee from a returned stage-3 order refund in runRefundRecovery', async () => {
+      const returnedOrder = {
+        id: 'c3333333-3333-4333-8333-333333333333',
+        razorpay_payment_id: 'pay_ret_3',
+        total_amount: 240,
+        restaurant_id: null,
+        order_status: 'cancelled',
+        delivered_at: null,
+        cancellation_refund_amount: 200,
+        cancellation_stage: 3,
+        rider_id: '11111111-2222-3333-4444-555555555555',
+        updated_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+      };
+
+      rzpFactory.getRazorpayClient.mockResolvedValue({ payments: razorpayMocks.payments });
+      razorpayMocks.payments.fetch.mockResolvedValueOnce({
+        amount: 24000,
+        amount_refunded: 0,
+        fee: 566,
+      });
+      razorpayMocks.payments.refund.mockResolvedValueOnce({ id: 'rfnd_3', status: 'processed' });
+
+      let orderSelectCalls = 0;
+      mocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'order_returns') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({ data: { status: 'returned' }, error: null }),
+              }),
+            }),
+          } as unknown as ReturnType<typeof mocks.mockFrom>;
+        }
+        return {
+          select: vi.fn().mockImplementation(() => {
+            orderSelectCalls += 1;
+            return orderSelectCalls === 1
+              ? { eq: vi.fn().mockResolvedValue({ data: [], error: null }) }
+              : {
+                  eq: vi.fn().mockReturnValue({
+                    lt: vi.fn().mockResolvedValue({ data: [returnedOrder], error: null }),
+                  }),
+                };
+          }),
+          update: vi.fn().mockReturnValue({
+            eq: vi.fn().mockImplementation(() => ({
+              eq: vi.fn().mockReturnValue({
+                select: vi.fn().mockReturnValue({
+                  single: vi.fn().mockResolvedValue({ data: { id: returnedOrder.id }, error: null }),
+                }),
+              }),
+              then: (resolve: (v: unknown) => void) => resolve({ error: null, count: 1 }),
+            })),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>;
+      });
+
+      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const result = await runRefundRecovery();
+
+      expect(result.success).toBe(true);
+      expect(result.autoRefunded).toBe(1);
+      expect(razorpayMocks.payments.refund).toHaveBeenCalledWith('pay_ret_3', {
+        amount: 19434,
+        speed: 'normal',
+      });
     });
   });
 });

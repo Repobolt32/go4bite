@@ -108,8 +108,7 @@ refund mistaken for a wrong charge and re-refunded.
 **3.6 Staged customer cancellation** — Cancel at each stage: ≤30 s free window, pre-dispatch,
 rider assigned, out-for-delivery.
 Should be: a stage ladder (0–3) computes the refund amount server-side and shows it
-pre-confirm: stage 0 full total; stage 1 minus cancellation fee; stage 2 food + tax with
-delivery fee kept; stage 3 food base value. Amount + `cancellation_stage` stored at cancel
+pre-confirm: stage 0 (no cooking started — the ≤30 s free window, or an order auto-cancelled before acceptance) refunds the full total; stages 1–2 refund the total minus the flat cancellation fee; stage 3 refunds the total minus the flat fee minus the delivery fee, less payment gateway charges, and is paid only after the food is confirmed returned. Amount + `cancellation_stage` stored at cancel
 time — even when payment hasn't landed yet — and NOT recomputed later (a retry must not
 silently shift the stage 1→2). Cancelled order never keeps `delivered_at`. Watch: wrong ladder
 amount; refund computed from client input; stage shifting between failed attempts.

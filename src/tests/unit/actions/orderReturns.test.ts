@@ -54,6 +54,10 @@ const profileRead = (data: Record<string, unknown>) => ({
   select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data, error: null }) }) }),
 });
 
+const settingsRead = (data: Record<string, unknown>) => ({
+  select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data, error: null }) }) }),
+});
+
 const guardedUpdate = (data: Record<string, unknown>) => ({
   update: () => ({
     eq: () => ({
@@ -98,6 +102,7 @@ describe('stage-3 cancellation creates a return record (Part C)', () => {
         }),
       )
       .mockReturnValueOnce(profileRead({ tax_enabled: false, gst_rate: 0 }))
+      .mockReturnValueOnce(settingsRead({ cancellation_fee: 0 }))
       .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }))
       .mockReturnValueOnce(flagUpdate())
       .mockReturnValueOnce({
@@ -133,6 +138,7 @@ describe('stage-3 cancellation creates a return record (Part C)', () => {
         }),
       )
       .mockReturnValueOnce(profileRead({ tax_enabled: false, gst_rate: 0 }))
+      .mockReturnValueOnce(settingsRead({ cancellation_fee: 0 }))
       .mockReturnValueOnce(guardedUpdate({ id: VALID_ORDER, payment_status: 'paid' }))
       .mockReturnValueOnce(flagUpdate());
 

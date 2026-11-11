@@ -101,6 +101,8 @@ async function main() {
   'supabase/migrations/20261101000001_webhook_event_status_lifecycle.sql',
   'supabase/migrations/20261101000002_order_pickup_codes.sql',
   'supabase/migrations/20261106000000_rider_entered_pickup_otp.sql',
+  'supabase/migrations/20261111000000_restaurant_settings_cancellation_fee.sql',
+  'supabase/migrations/20261111000100_auto_cancel_refund_amount.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

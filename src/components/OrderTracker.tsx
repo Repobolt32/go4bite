@@ -188,11 +188,13 @@ export default function OrderTracker({
       : null;
   const previewRetainedText = isOnlinePay && cancelPreview
     ? cancelPreview.stage === 3
-      ? `${formatINR(cancelPreview.keptDeliveryFee)} delivery fee and ${formatINR(cancelPreview.foodGst)} food GST are retained.`
+      ? `${formatINR(cancelPreview.cancellationFee)} cancellation fee and ${formatINR(cancelPreview.keptDeliveryFee)} delivery fee are retained, plus payment gateway charges. The refund is paid after the food reaches the restaurant.`
       : cancelPreview.stage === 2
-        ? `${formatINR(cancelPreview.keptDeliveryFee)} delivery fee is retained.`
-        : cancelPreview.stage === 1 && cancelPreview.totalAmount > cancelPreview.refundAmount
-          ? `${formatINR(cancelPreview.totalAmount - cancelPreview.refundAmount)} cancellation fee is retained.`
+        ? cancelPreview.cancellationFee > 0
+          ? `${formatINR(cancelPreview.cancellationFee)} cancellation fee is retained.`
+          : null
+        : cancelPreview.stage === 1 && cancelPreview.cancellationFee > 0
+          ? `${formatINR(cancelPreview.cancellationFee)} cancellation fee is retained.`
           : null
     : null;
   const cancelledRefundText = !isOnlinePay

@@ -314,6 +314,19 @@ describe('executeRefund — failed gross refunds stay retryable (BUG-10 correcte
     expect(recoveredUpdate).toBeDefined();
     expect(recoveredUpdate).toHaveProperty('refunded_amount', 635);
   });
+
+  it('stage-3 stored refund nets the Razorpay fee before payout', async () => {
+    const updates: Record<string, unknown>[] = [];
+    stubDb({ ...orderRow, cancellation_stage: 3 }, updates);
+
+    razorpayPkg.fetch.mockResolvedValue(cappedPayment(0));
+    razorpayPkg.refund.mockResolvedValue({ id: 'rfnd_stage3', status: 'processed' });
+
+    const result = await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+    expect(result.success).toBe(true);
+    expect(razorpayPkg.refund).toHaveBeenCalledWith('pay_cap', expect.objectContaining({ amount: 62002 }));
+  });
 });
 
 /** Fake cron DB: refund_processing sweep (stateful), stale requires_refund claim. */

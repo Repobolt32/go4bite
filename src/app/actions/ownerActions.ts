@@ -24,7 +24,7 @@ import { logger } from '@/lib/logger';
 import { RETURN_FORCE_CLOSE_MINUTES } from '@/lib/cancellation';
 import { envInt } from '@/lib/envNumber';
 import { executeRefund, loadRazorpayClient } from '@/lib/refundExecution';
-import { resolveRefundAmountPaise } from '@/lib/refundAmount';
+import { resolveStageRefundAmountPaise } from '@/lib/refundAmount';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { mintPickupCode } from '@/lib/pickupCode';
@@ -1323,7 +1323,7 @@ function isVerifiedWrite(res: { error: { message?: string } | null; count?: numb
 export async function runRefundRecovery(): Promise<{ success: boolean; error?: string; recovered?: number; reverted?: number; autoRefunded?: number; held?: number; failed?: number }> {
   const { data: stuckOrders, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, razorpay_payment_id, total_amount, restaurant_id, order_status, delivered_at, cancellation_refund_amount')
+    .select('id, razorpay_payment_id, total_amount, restaurant_id, order_status, delivered_at, cancellation_refund_amount, cancellation_stage, rider_id')
     .eq('payment_status', 'refund_processing');
 
   if (fetchError) return { success: false, error: fetchError.message };
@@ -1385,10 +1385,14 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
       // `resolveRefundAmountPaise` subtraction.
       const amountRefundedPaise = Number(payment.amount_refunded ?? 0);
       const paymentAmountPaise = Number(payment.amount);
-      const entitlementPaise = resolveRefundAmountPaise({
+      const rawFee = Number((payment as { fee?: number | null }).fee ?? 0);
+      const providerFeePaise = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 0;
+      const entitlementPaise = resolveStageRefundAmountPaise({
         storedRefundRupees: order.cancellation_refund_amount,
         paymentAmountPaise: Number.isFinite(paymentAmountPaise) ? paymentAmountPaise : 0,
         alreadyRefundedPaise: 0,
+        cancellationStage: (order as { cancellation_stage?: number | null }).cancellation_stage ?? null,
+        providerFeePaise,
       });
       if (amountRefundedPaise > 0 && amountRefundedPaise >= entitlementPaise) {
         const recoveredRes = await supabaseAdmin
@@ -1438,7 +1442,7 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
 
   const { data: staleFlagged, error: staleError } = await supabaseAdmin
     .from('orders')
-    .select('id, razorpay_payment_id, total_amount, restaurant_id, order_status, delivered_at, cancellation_refund_amount')
+    .select('id, razorpay_payment_id, total_amount, restaurant_id, order_status, delivered_at, cancellation_refund_amount, cancellation_stage, rider_id')
     .eq('payment_status', 'requires_refund')
     .lt('updated_at', graceCutoff);
 
@@ -1455,6 +1459,20 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
         logger.warn(`[recoverStuckRefunds] leaving ${order.id} flagged: order is ${order.order_status} (delivered_at=${order.delivered_at ?? 'null'})`);
         held++;
         continue;
+      }
+      if (
+        (order as { cancellation_stage?: number | null }).cancellation_stage === 3 &&
+        (order as { rider_id?: string | null }).rider_id
+      ) {
+        const { data: returnRow, error: returnErr } = await supabaseAdmin
+          .from('order_returns')
+          .select('status')
+          .eq('order_id', order.id)
+          .maybeSingle();
+        if (returnErr || (returnRow as { status?: string | null } | null)?.status !== 'returned') {
+          held++;
+          continue;
+        }
       }
       if (!order.razorpay_payment_id) continue;
       const razorpay = await loadRazorpayClient(order.restaurant_id ?? null);
@@ -1491,10 +1509,15 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
           throw new Error('Invalid captured amount from Razorpay');
         }
 
-        refundAmount = resolveRefundAmountPaise({
+        const rawFee = Number((payment as { fee?: number | null }).fee ?? 0);
+        const providerFeePaise = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 0;
+
+        refundAmount = resolveStageRefundAmountPaise({
           storedRefundRupees: order.cancellation_refund_amount,
           paymentAmountPaise,
           alreadyRefundedPaise,
+          cancellationStage: (order as { cancellation_stage?: number | null }).cancellation_stage ?? null,
+          providerFeePaise,
         });
 
         if (refundAmount <= 0) {
@@ -1683,6 +1706,58 @@ export async function updateAutoRejectMinutes(minutes: number) {
   revalidatePath('/admin/settings');
   revalidatePath('/admin/orders');
   return { success: true };
+}
+
+type NonNegativeRestaurantSettingColumn = 'cancellation_fee' | 'min_order_amount';
+
+async function updateNumericRestaurantSetting(
+  column: NonNegativeRestaurantSettingColumn,
+  value: number,
+  invalidError: string,
+  saveError: string,
+): Promise<{ success: boolean; error?: string }> {
+  const auth = await verifyAdminSession();
+  if (!auth.success || auth.session?.role !== 'admin') {
+    return { success: false, error: 'Unauthorized' };
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 9_999_999) {
+    return { success: false, error: invalidError };
+  }
+  const payload = {
+    ...(column === 'cancellation_fee' ? { cancellation_fee: parsed } : { min_order_amount: parsed }),
+    updated_at: new Date().toISOString(),
+  };
+  const { error } = await supabaseAdmin
+    .from('restaurant_settings')
+    .update(payload)
+    .eq('id', 1);
+  if (error) {
+    logger.error(`${saveError}:`, error);
+    return { success: false, error: saveError };
+  }
+  revalidatePath('/admin/settings');
+  revalidatePath('/admin/orders');
+  revalidatePath('/checkout');
+  return { success: true };
+}
+
+export async function updateCancellationFee(fee: number) {
+  return updateNumericRestaurantSetting(
+    'cancellation_fee',
+    fee,
+    'Invalid cancellation fee',
+    'Failed to save cancellation fee',
+  );
+}
+
+export async function updateMinOrderAmount(minAmount: number) {
+  return updateNumericRestaurantSetting(
+    'min_order_amount',
+    minAmount,
+    'Invalid minimum order value',
+    'Failed to save minimum order value',
+  );
 }
 
 const OPERATING_HOURS_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -2115,6 +2190,16 @@ export async function confirmFoodReturn(
       .eq('order_id', orderId)
       .eq('status', 'pending');
     if (updateError) return { success: false, error: updateError.message };
+
+    const refundRes = await executeRefund(orderId);
+    if (!refundRes.success) {
+      const msg = String(refundRes.error ?? '');
+      if (!/no payment to refund|no razorpay payment/i.test(msg)) {
+        logger.warn('[confirmFoodReturn] deferred refund failed:', refundRes.error);
+        revalidatePath('/admin/orders');
+        return { success: true, warning: `Return recorded, but the refund failed: ${msg}. The recovery sweep will retry.` };
+      }
+    }
 
     revalidatePath('/admin/orders');
     return { success: true };
