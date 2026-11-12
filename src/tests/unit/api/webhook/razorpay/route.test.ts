@@ -347,7 +347,7 @@ describe('razorpay webhook', () => {
 
     const updateCall = mockUpdate.mock.calls[0][0];
     expect(updateCall.payment_status).toBe('failed');
-    expect(updateCall.order_status).toBe('created');
+    expect(updateCall.order_status).toBeUndefined();
   });
 
   it('P12: persists the payment id and acks when the order is already requires_refund', async () => {

@@ -347,7 +347,6 @@ async function handlePaymentFailed(
     .update(
       {
         payment_status: "failed",
-        order_status: "created",
         ...(razorpay_payment_id && { razorpay_payment_id }),
       },
       { count: "exact" }
