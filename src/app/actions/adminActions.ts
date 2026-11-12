@@ -17,7 +17,7 @@ import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 import { detectImageType, extensionForImageType } from '@/lib/imageSignature';
 
 const ALLOWED_ORDER_STATUSES = ['created', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled'];
-const ALLOWED_PAYMENT_STATUSES = ['pending', 'paid', 'requires_refund', 'refund_processing', 'refunded'];
+const ALLOWED_PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'requires_refund', 'refund_processing', 'refunded'];
 
 // Tags are allow-listed to strings only: a non-string value inside the JSONB
 // array would fail the customer-side zod parse and blank the whole menu.
@@ -146,6 +146,7 @@ export async function updateOrderStatus(
     cancel_reason?: string;
     rider_id?: string | null;
     delivered_at?: string | null;
+    payment_status?: string;
     cancellation_stage?: number;
     cancellation_refund_amount?: number;
     pickup_otp_verified_at?: string;
@@ -160,6 +161,17 @@ export async function updateOrderStatus(
     updateData.pickup_otp_verified_at = new Date().toISOString();
     updateData.manual_dispatch = true;
     updateData.manual_dispatch_note = 'Admin forced out-for-delivery: pickup verified in person';
+  }
+
+  if (status === 'delivered') {
+    updateData.delivered_at = new Date().toISOString();
+    const paymentMethod = (order as { payment_method?: string | null }).payment_method;
+    if (
+      paymentMethod === 'cod' &&
+      (order.payment_status === 'pending' || order.payment_status === 'failed')
+    ) {
+      updateData.payment_status = 'paid';
+    }
   }
 
   let cancelStage: CancelStage | null = null;
