@@ -1484,7 +1484,8 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
           .select('status')
           .eq('order_id', order.id)
           .maybeSingle();
-        if (returnErr || (returnRow as { status?: string | null } | null)?.status !== 'returned') {
+        const returnStatus = (returnRow as { status?: string | null } | null)?.status;
+        if (returnErr || (returnStatus !== 'returned' && returnStatus !== 'force_closed')) {
           held++;
           continue;
         }
@@ -2290,8 +2291,26 @@ export async function forceCloseReturn(
       await enforcePenaltySuspension(riderId);
     }
 
+    // The deferred stage-3 refund was released only by confirmFoodReturn.
+    // Force-closing is a terminal resolution too: release it now, and let the
+    // recovery sweep retry if the provider call fails.
+    let warning: string | undefined;
+    try {
+      const refundRes = await executeRefund(orderId);
+      if (
+        !refundRes.success &&
+        refundRes.error &&
+        !/no payment to refund|no razorpay payment/i.test(refundRes.error)
+      ) {
+        warning = `Return force-closed, but the refund could not be started: ${refundRes.error}. It will be retried automatically.`;
+      }
+    } catch (err) {
+      logger.error('[forceCloseReturn] Refund release failed:', err);
+      warning = 'Return force-closed, but the refund could not be started. It will be retried automatically.';
+    }
+
     revalidatePath('/admin/orders');
-    return { success: true };
+    return { success: true, warning };
   } catch (err) {
     logger.error('[forceCloseReturn] failed:', err);
     return { success: false, error: 'Failed to force-close return' };
