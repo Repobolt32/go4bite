@@ -1,7 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { toOrderRecord, type OrderRecord } from '@/types/orders';
 import CancelledOrdersClient from '@/components/admin/CancelledOrdersClient';
-import { verifyAdminSession } from '@/lib/auth';
+import { requireAdminSession } from '@/lib/adminGuard';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,15 +37,7 @@ export async function getCancelledOrdersPageData(): Promise<{
 }
 
 export default async function AdminCancelledOrdersPage() {
-  const auth = await verifyAdminSession();
-  if (!auth.success || auth.session?.role !== 'admin') {
-    return (
-      <div className="p-8 bg-red-50 text-red-500 rounded-2xl border border-red-100">
-        <h2 className="font-bold mb-2">Access Denied</h2>
-        <p>You must be logged in as an admin to view this page.</p>
-      </div>
-    );
-  }
+  await requireAdminSession();
 
   const { orders, returnMap } = await getCancelledOrdersPageData();
 
