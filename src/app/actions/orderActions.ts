@@ -47,7 +47,6 @@ const CUSTOMER_CANCELLABLE_STATUSES = [
   'confirmed',
   'preparing',
   'ready',
-  'awaiting_pickup_otp',
   'out_for_delivery',
 ];
 

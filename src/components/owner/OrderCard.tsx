@@ -46,7 +46,6 @@ const statusBadge = (status: string | null) => {
     confirmed: 'bg-red-50 text-red-600 border-red-200',
     preparing: 'bg-yellow-50 text-yellow-600 border-yellow-100',
     ready: 'bg-amber-50 text-amber-600 border-amber-100',
-    awaiting_pickup_otp: 'bg-blue-50 text-blue-600 border-blue-200',
     out_for_delivery: 'bg-orange-50 text-orange-600 border-orange-100',
     delivered: 'bg-green-50 text-green-600 border-green-100',
     cancelled: 'bg-gray-50 text-gray-500 border-gray-200',

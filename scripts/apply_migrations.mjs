@@ -103,6 +103,8 @@ async function main() {
   'supabase/migrations/20261106000000_rider_entered_pickup_otp.sql',
   'supabase/migrations/20261111000000_restaurant_settings_cancellation_fee.sql',
   'supabase/migrations/20261111000100_auto_cancel_refund_amount.sql',
+  'supabase/migrations/20261112000000_rapido_cod_settlement.sql',
+  'supabase/migrations/20261112000100_drop_awaiting_pickup_otp_status.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

@@ -2268,7 +2268,7 @@ describe('ownerActions', () => {
     it('batch stop-2 cannot override before stop 1 is delivered', async () => {
       mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
       mocks.mockFrom.mockReturnValueOnce(overrideFetch({ ...baseOrder, batch_id: 'b1', batch_index: 2 }));
-      mocks.mockFrom.mockReturnValueOnce({ select: () => ({ eq: () => ({ eq: () => ({ single: async () => ({ data: { order_status: 'awaiting_pickup_otp' }, error: null }) }) }) }) as unknown as ReturnType<typeof mocks.mockFrom> });
+      mocks.mockFrom.mockReturnValueOnce({ select: () => ({ eq: () => ({ eq: () => ({ single: async () => ({ data: { order_status: 'out_for_delivery' }, error: null }) }) }) }) as unknown as ReturnType<typeof mocks.mockFrom> });
       const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door');
       expect(result.success).toBe(false);
       expect(result.error).toBe('Batch: deliver stop 1 first');

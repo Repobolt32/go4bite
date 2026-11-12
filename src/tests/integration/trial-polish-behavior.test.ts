@@ -48,6 +48,7 @@ vi.mock('next/headers', () => ({
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
+  unstable_cache: (fn: unknown) => fn,
 }));
 
 const DEFAULT_FEES = {
@@ -66,7 +67,6 @@ type SeedOrderOptions = {
   distance_km?: number;
   withPickupProof?: boolean;
   outForDelivery?: boolean;
-  awaitingPickup?: boolean;
 };
 
 describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () => {
@@ -108,11 +108,7 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
   }
 
   async function seedCodOrder(opts: SeedOrderOptions): Promise<string> {
-    const status = opts.outForDelivery
-      ? 'out_for_delivery'
-      : opts.awaitingPickup
-        ? 'awaiting_pickup_otp'
-        : 'ready';
+    const status = opts.outForDelivery ? 'out_for_delivery' : 'ready';
     const row: Record<string, unknown> = {
       customer_name: `${TAG}_Customer`,
       customer_phone: '9800000018',
