@@ -137,7 +137,12 @@ describe('RiderDashboardPage', () => {
     // getRiderSession() — never from localStorage.
     mocks.getRiderSession.mockResolvedValue({
       success: true,
-      rider: { id: riderSession.id, name: riderSession.name, phone: riderSession.phone },
+      rider: {
+        id: riderSession.id,
+        name: riderSession.name,
+        phone: riderSession.phone,
+        is_online: false,
+      },
       token: riderSession.token,
     });
     mocks.getRiderStats.mockResolvedValue(defaultStats);
@@ -296,8 +301,19 @@ describe('RiderDashboardPage', () => {
   // Policy: localStorage restores the hook's UI state at mount; DB writes
   // happen only on explicit toggle, app-resume reconcile, or logout. The
   // rollback-on-DB-failure path is covered by useRiderOnlineSync.test.tsx.
-  it('restores online=true from localStorage at mount without a DB write (F13)', async () => {
-    localStorage.setItem('rider_isOnline', 'true');
+  it('hydrates online state from the DB session even when localStorage says false', async () => {
+    localStorage.setItem('rider_isOnline', 'false');
+    mocks.getRiderSession.mockResolvedValue({
+      success: true,
+      rider: {
+        id: riderSession.id,
+        name: riderSession.name,
+        phone: riderSession.phone,
+        is_online: true,
+      },
+      token: riderSession.token,
+    });
+
     render(<RiderDashboardPage />);
 
     await screen.findByTestId('terminal-view');
@@ -305,24 +321,50 @@ describe('RiderDashboardPage', () => {
     expect(mocks.setRiderOnline).not.toHaveBeenCalled();
   });
 
-  it('mount with nothing saved stays offline without a DB write; resume sync writes false (kills stale-true) (F13)', async () => {
+  it('does not restore online from localStorage when the DB says offline', async () => {
+    localStorage.setItem('rider_isOnline', 'true');
     render(<RiderDashboardPage />);
 
     await screen.findByTestId('terminal-view');
+    expect(screen.queryByText(/Online & Ready/)).toBeNull();
     expect(mocks.setRiderOnline).not.toHaveBeenCalled();
+  });
+
+  it('resume re-reads the DB session instead of re-pushing localStorage', async () => {
+    localStorage.setItem('rider_isOnline', 'true');
+    mocks.getRiderSession
+      .mockResolvedValueOnce({
+        success: true,
+        rider: {
+          id: riderSession.id,
+          name: riderSession.name,
+          phone: riderSession.phone,
+          is_online: false,
+        },
+        token: riderSession.token,
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        rider: {
+          id: riderSession.id,
+          name: riderSession.name,
+          phone: riderSession.phone,
+          is_online: true,
+        },
+        token: riderSession.token,
+      });
+
+    render(<RiderDashboardPage />);
+
+    await screen.findByTestId('terminal-view');
+    expect(screen.queryByText(/Online & Ready/)).toBeNull();
 
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    // The resume listener attaches in an effect that depends on the hydrated
-    // rider+token, which can commit a tick after `terminal-view` first appears.
-    // Retry the dispatch until it is observed rather than sleeping.
     await waitFor(() => {
       document.dispatchEvent(new Event('visibilitychange'));
-      expect(mocks.setRiderOnline).toHaveBeenCalledWith(
-        expect.any(String),
-        riderSession.id,
-        false,
-      );
+      expect(screen.getByText(/Online & Ready/)).toBeInTheDocument();
     });
+    expect(mocks.setRiderOnline).not.toHaveBeenCalled();
     visibility.mockRestore();
   });
 
