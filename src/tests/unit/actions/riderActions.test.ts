@@ -453,7 +453,36 @@ describe('riderActions', () => {
       const result = await getRiderSession();
 
       expect(result.success).toBe(true);
-      expect(result.rider).toEqual({ id: VALID_RIDER_ID, name: 'Test Rider', phone: '9999999999' });
+      expect(result.rider).toEqual({
+        id: VALID_RIDER_ID,
+        name: 'Test Rider',
+        phone: '9999999999',
+        is_online: false,
+      });
+      expect(result.token).toBe('signed_token_123');
+    });
+
+    it('getRiderSession returns is_online: true when presence row is online', async () => {
+      authMocks.verifyRiderSession.mockResolvedValueOnce({
+        success: true,
+        session: { id: VALID_RIDER_ID, name: 'Test Rider', phone: '9999999999' },
+      });
+      mocks.mockVerifyRiderToken.mockResolvedValueOnce({
+        success: true,
+        session: { id: VALID_RIDER_ID, name: 'Test Rider', phone: '9999999999' },
+      });
+      cookiesMocks.get.mockReturnValueOnce({ value: 'signed_token_123' });
+      mocks.mockMaybeSingle.mockResolvedValueOnce({ data: { is_online: true }, error: null });
+
+      const result = await getRiderSession();
+
+      expect(result.success).toBe(true);
+      expect(result.rider).toEqual({
+        id: VALID_RIDER_ID,
+        name: 'Test Rider',
+        phone: '9999999999',
+        is_online: true,
+      });
       expect(result.token).toBe('signed_token_123');
     });
 

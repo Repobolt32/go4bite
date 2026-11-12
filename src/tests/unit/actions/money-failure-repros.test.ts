@@ -427,6 +427,7 @@ describe('5.2 auto-cancel racing payment completion', () => {
 
     expect(result.success).toBe(true);
     expect(result.message).toMatch(/payment reference stored/i);
+    expect(result.data?.outcome).toBe('refund_pending');
     expect(idCaptured[0]).toMatchObject({ razorpay_payment_id: 'pay_race_id' });
   });
 });

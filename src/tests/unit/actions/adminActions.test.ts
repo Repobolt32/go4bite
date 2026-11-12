@@ -187,6 +187,50 @@ describe('adminActions', () => {
       }));
     });
 
+    it('settles a COD order when an admin marks it delivered', async () => {
+      let captured: Record<string, unknown> = {};
+      mocks.mockFrom
+        .mockReturnValueOnce({
+          select: () => ({
+            eq: () => ({
+              single: () => Promise.resolve({
+                data: {
+                  order_status: 'out_for_delivery',
+                  payment_status: 'pending',
+                  payment_method: 'cod',
+                  batch_id: null,
+                  rider_id: null,
+                },
+                error: null,
+              }),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          update: (payload: Record<string, unknown>) => {
+            captured = payload;
+            return {
+              eq: () => ({
+                eq: () => ({
+                  select: () => ({
+                    single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'paid' }, error: null }),
+                  }),
+                }),
+              }),
+            };
+          },
+        });
+
+      const result = await updateOrderStatus(VALID_ORDER, 'delivered');
+
+      expect(result.success).toBe(true);
+      expect(captured).toMatchObject({
+        order_status: 'delivered',
+        payment_status: 'paid',
+      });
+      expect(typeof captured.delivered_at).toBe('string');
+    });
+
     it('should return error on DB failure during update', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'created', payment_status: 'paid', payment_method: 'online' }, error: null }) }) }) })

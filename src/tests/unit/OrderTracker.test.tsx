@@ -56,7 +56,6 @@ describe('OrderTracker — Visible Cancel Button (CAN-1..10)', () => {
     'confirmed',
     'preparing',
     'ready',
-    'awaiting_pickup_otp',
     'out_for_delivery',
   ];
 

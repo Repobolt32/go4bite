@@ -141,4 +141,21 @@ describe('forceCloseReturn (Part C)', () => {
     expect(res.success).toBe(true);
     expect(captured[0]).toEqual(expect.objectContaining({ status: 'force_closed', confirmed_by: 'owner_force' }));
   });
+
+  it('releases the deferred refund after force-closing a stale return', async () => {
+    const captured: Record<string, unknown>[] = [];
+    const ridersCaptured: Record<string, unknown>[] = [];
+    const oldIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    mocks.from
+      .mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending', created_at: oldIso, rider_id: 'rider-1' }))
+      .mockReturnValueOnce(updateQuery(captured))
+      .mockReturnValueOnce(readQuery({ penalty_count: 0 }))
+      .mockReturnValueOnce(ridersUpdateQuery(ridersCaptured))
+      .mockReturnValueOnce(readQuery({ penalty_count: 1 }));
+
+    const res = await forceCloseReturn(ORDER, { reason: 'Rider did not return food' });
+
+    expect(res.success).toBe(true);
+    expect(refundMocks.executeRefund).toHaveBeenCalledWith(ORDER);
+  });
 });

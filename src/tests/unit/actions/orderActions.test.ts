@@ -913,6 +913,7 @@ authMocks.verifyCustomerSession.mockReset();
         const result = await verifyPaymentSignature(mockCallback);
         expect(result.success).toBe(true);
         expect(result.message).toBe('Already processed');
+        expect(result.data?.outcome).toBe('paid');
       } finally {
         process.env.E2E_MODE = ORIGINAL_E2E;
       }
@@ -1051,6 +1052,7 @@ authMocks.verifyCustomerSession.mockReset();
           expect.objectContaining({ payment_status: 'paid', order_status: 'confirmed' })
         );
         expect(mockRefundUpdate).toHaveBeenCalledWith({ payment_status: 'requires_refund', razorpay_payment_id: 'pay_test_abc' });
+        expect(result.data?.outcome).toBe('refund_pending');
       } finally {
         process.env.E2E_MODE = ORIGINAL_E2E;
       }

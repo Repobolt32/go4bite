@@ -113,7 +113,7 @@ export default function RiderDashboardPage() {
   const isLoggingOutRef = useRef(false);
 
   // ─── Online state sync (F13: optimistic + rollback) ───────────────────────
-  const { isOnline, setIsOnline } = useRiderOnlineSync(
+  const { isOnline, setIsOnline, hydrateOnline } = useRiderOnlineSync(
     rider ? { token: rider.token, id: rider.id } : null,
   );
 
@@ -164,8 +164,7 @@ export default function RiderDashboardPage() {
       }
       setRider({ id: result.rider.id, name: result.rider.name, phone: result.rider.phone, token: result.token });
 
-      const savedOnline = localStorage.getItem('rider_isOnline') === 'true';
-      setIsOnline(savedOnline);
+      hydrateOnline(result.rider.is_online === true);
     })();
 
     return () => { cancelled = true; };
@@ -308,17 +307,15 @@ export default function RiderDashboardPage() {
 
       const currentRider = riderRef.current;
       if (!currentRider) return;
-      const savedOnline = localStorage.getItem('rider_isOnline') === 'true';
-      setRiderOnline(currentRider.token, currentRider.id, savedOnline).then((res) => {
-        if (!res.success) logger.warn('[RiderDashboard] Failed to re-sync online state on resume:', res.error);
-      }).catch((err) => {
-        logger.warn('[RiderDashboard] Failed to re-sync online state on resume:', err);
-      });
+      const session = await getRiderSession();
+      if (session.success && session.rider) {
+        hydrateOnline(session.rider.is_online === true);
+      }
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [rider?.id, rider?.token]);
+  }, [rider?.id, rider?.token, hydrateOnline]);
 
   const handleRefresh = async () => {
     setRefreshing(true);

@@ -56,7 +56,6 @@ const CANCELLABLE_STATUSES = [
   'confirmed',
   'preparing',
   'ready',
-  'awaiting_pickup_otp',
   'out_for_delivery',
 ];
 const FREE_CANCEL_STATUSES = ['created', 'confirmed'];

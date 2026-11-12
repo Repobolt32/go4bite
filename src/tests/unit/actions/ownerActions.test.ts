@@ -2268,7 +2268,7 @@ describe('ownerActions', () => {
     it('batch stop-2 cannot override before stop 1 is delivered', async () => {
       mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
       mocks.mockFrom.mockReturnValueOnce(overrideFetch({ ...baseOrder, batch_id: 'b1', batch_index: 2 }));
-      mocks.mockFrom.mockReturnValueOnce({ select: () => ({ eq: () => ({ eq: () => ({ single: async () => ({ data: { order_status: 'awaiting_pickup_otp' }, error: null }) }) }) }) as unknown as ReturnType<typeof mocks.mockFrom> });
+      mocks.mockFrom.mockReturnValueOnce({ select: () => ({ eq: () => ({ eq: () => ({ single: async () => ({ data: { order_status: 'out_for_delivery' }, error: null }) }) }) }) as unknown as ReturnType<typeof mocks.mockFrom> });
       const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door');
       expect(result.success).toBe(false);
       expect(result.error).toBe('Batch: deliver stop 1 first');
@@ -2779,6 +2779,74 @@ describe('ownerActions', () => {
       expect(result.success).toBe(true);
       expect(result.autoRefunded).toBe(1);
       expect(razorpayMocks.payments.refund).toHaveBeenCalledWith('pay_ret_3', {
+        amount: 19434,
+        speed: 'normal',
+      });
+    });
+
+    it('releases a refund when the stage-3 return was force_closed', async () => {
+      const forceClosedOrder = {
+        id: 'c4444444-4444-4444-8444-444444444444',
+        razorpay_payment_id: 'pay_ret_4',
+        total_amount: 240,
+        restaurant_id: null,
+        order_status: 'cancelled',
+        delivered_at: null,
+        cancellation_refund_amount: 200,
+        cancellation_stage: 3,
+        rider_id: '11111111-2222-3333-4444-555555555555',
+        updated_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+      };
+
+      rzpFactory.getRazorpayClient.mockResolvedValue({ payments: razorpayMocks.payments });
+      razorpayMocks.payments.fetch.mockResolvedValueOnce({
+        amount: 24000,
+        amount_refunded: 0,
+        fee: 566,
+      });
+      razorpayMocks.payments.refund.mockResolvedValueOnce({ id: 'rfnd_4', status: 'processed' });
+
+      let orderSelectCalls = 0;
+      mocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'order_returns') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({ data: { status: 'force_closed' }, error: null }),
+              }),
+            }),
+          } as unknown as ReturnType<typeof mocks.mockFrom>;
+        }
+        return {
+          select: vi.fn().mockImplementation(() => {
+            orderSelectCalls += 1;
+            return orderSelectCalls === 1
+              ? { eq: vi.fn().mockResolvedValue({ data: [], error: null }) }
+              : {
+                  eq: vi.fn().mockReturnValue({
+                    lt: vi.fn().mockResolvedValue({ data: [forceClosedOrder], error: null }),
+                  }),
+                };
+          }),
+          update: vi.fn().mockReturnValue({
+            eq: vi.fn().mockImplementation(() => ({
+              eq: vi.fn().mockReturnValue({
+                select: vi.fn().mockReturnValue({
+                  single: vi.fn().mockResolvedValue({ data: { id: forceClosedOrder.id }, error: null }),
+                }),
+              }),
+              then: (resolve: (v: unknown) => void) => resolve({ error: null, count: 1 }),
+            })),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>;
+      });
+
+      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const result = await runRefundRecovery();
+
+      expect(result.success).toBe(true);
+      expect(result.autoRefunded).toBe(1);
+      expect(razorpayMocks.payments.refund).toHaveBeenCalledWith('pay_ret_4', {
         amount: 19434,
         speed: 'normal',
       });

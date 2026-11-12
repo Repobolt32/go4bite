@@ -199,7 +199,7 @@ export async function logoutRider(riderId: string, sessionToken?: string) {
  */
 export async function getRiderSession(): Promise<{
   success: boolean;
-  rider?: { id: string; name: string; phone: string };
+  rider?: { id: string; name: string; phone: string; is_online: boolean };
   token?: string;
   error?: string;
 }> {
@@ -215,9 +215,18 @@ export async function getRiderSession(): Promise<{
     return { success: false, error: tokenCheck.error || 'Unauthorized' };
   }
 
+  const { data: presence } = await supabaseAdmin
+    .from('riders')
+    .select('is_online')
+    .eq('id', tokenCheck.session.id)
+    .maybeSingle();
+
   return {
     success: true,
-    rider: tokenCheck.session,
+    rider: {
+      ...tokenCheck.session,
+      is_online: (presence as { is_online?: boolean | null } | null)?.is_online === true,
+    },
     token,
   };
 }

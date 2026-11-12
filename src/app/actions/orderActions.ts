@@ -9,7 +9,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { validatePaymentVerification } from 'razorpay/dist/utils/razorpay-utils';
 import { CartItem } from '@/types/menu';
 import { Database } from '@/types/database.types';
-import { RazorpayPaymentCallback } from '@/types/payment';
+import { RazorpayPaymentCallback, VerifyPaymentResult } from '@/types/payment';
 import { getGoogleMapsRouteData, getGoogleMapsRouteDataForAddress } from './distanceActions';
 import { fetchLegRouteCached, legRouteKey } from '@/lib/tripRouteCache';
 import { calculateDeliveryFee, deliveryFeeConfigFromRow } from '@/lib/deliveryFee';
@@ -47,7 +47,6 @@ const CUSTOMER_CANCELLABLE_STATUSES = [
   'confirmed',
   'preparing',
   'ready',
-  'awaiting_pickup_otp',
   'out_for_delivery',
 ];
 
@@ -811,7 +810,7 @@ export async function generateRazorpayOrder(orderId: string) {
  * Context7: validatePaymentVerification({ order_id, payment_id }, signature, secret)
  * Uses SDK utility instead of manual HMAC for correctness.
  */
-export async function verifyPaymentSignature(response: RazorpayPaymentCallback) {
+export async function verifyPaymentSignature(response: RazorpayPaymentCallback): Promise<VerifyPaymentResult> {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = response;
 
@@ -878,7 +877,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
 
     if (order.payment_status === 'paid') {
       logger.log(`[verifyPaymentSignature] Order ${order.id} already paid — idempotent response.`);
-      return { success: true, message: 'Already processed' };
+      return { success: true, message: 'Already processed', data: { outcome: 'paid' } };
     }
 
     // HUNT-012: a valid signature proves the callback came from Razorpay, not
@@ -929,7 +928,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
 
       if (revived) {
         logger.log(`[verifyPaymentSignature] Order ${order.id} revived as confirmed after auto-cancel.`);
-        return { success: true, message: 'Revived after auto-cancel' };
+        return { success: true, message: 'Revived after auto-cancel', data: { outcome: 'paid' } };
       }
 
       const { error: refundError } = await supabaseAdmin
@@ -944,7 +943,11 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
       } else {
         logger.warn(`[verifyPaymentSignature] Payment captured for cancelled order ${order.id} — flagged requires_refund.`);
       }
-      return { success: true, message: 'Cancelled order — flagged requires_refund' };
+      return {
+        success: true,
+        message: 'Cancelled order — flagged requires_refund',
+        data: { outcome: 'refund_pending' },
+      };
     }
 
     // The client callback can also be the first place we learn the payment id
@@ -969,7 +972,11 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
         logger.warn(`[verifyPaymentSignature] Payment id already stored or order terminal for ${order.id}.`);
       }
 
-      return { success: true, message: 'Cancelled order — payment reference stored for refund' };
+      return {
+        success: true,
+        message: 'Cancelled order — payment reference stored for refund',
+        data: { outcome: 'refund_pending' },
+      };
     }
 
     logger.log(`[verifyPaymentSignature] Updating DB to mark order ${order.id} as paid...`);
@@ -1015,7 +1022,11 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
           logger.error(`[verifyPaymentSignature] Failed to flag requires_refund after lost race for order ${order.id}:`, raceRefundError);
           return { success: false, error: 'Failed to record refund flag' };
         }
-        return { success: true, message: 'Cancelled order — flagged requires_refund' };
+        return {
+          success: true,
+          message: 'Cancelled order — flagged requires_refund',
+          data: { outcome: 'refund_pending' },
+        };
       }
 
       if (
@@ -1038,7 +1049,11 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
           return { success: false, error: 'Failed to record payment reference' };
         }
 
-        return { success: true, message: 'Cancelled order — payment reference stored for refund' };
+        return {
+          success: true,
+          message: 'Cancelled order — payment reference stored for refund',
+          data: { outcome: 'refund_pending' },
+        };
       }
 
       // Another request already updated this order
@@ -1051,7 +1066,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback) 
     }
 
     logger.log(`[verifyPaymentSignature] SUCCESS: Order ${order.id} marked as paid in DB.`);
-    return { success: true };
+    return { success: true, data: { outcome: 'paid' } };
   } catch (err) {
     if (err instanceof PaymentTenantError) {
       return { success: false, error: err.message };
