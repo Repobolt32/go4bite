@@ -785,12 +785,24 @@ export default function CheckoutForm({
           try {
             const verifyResult = await verifyPaymentSignature(response);
             if (verifyResult.success) {
-              console.log('[CheckoutForm] SUCCESS: Payment verified, clearing cart and redirecting...');
-              clearCheckoutIdempotencyKey();
-              saveCustomerCache(formData);
-              pendingOrderRef.current = null;
-              clearCart();
-              router.push(`/checkout/success?order_id=${orderId}`);
+              if (verifyResult.data?.outcome === 'refund_pending') {
+                // Money was captured, but the order was already cancelled and a
+                // refund is queued. Never show the success page for this case.
+                clearCheckoutIdempotencyKey();
+                saveCustomerCache(formData);
+                pendingOrderRef.current = null;
+                clearCart();
+                setError(
+                  'Your payment was received, but this order had already been cancelled. A refund is being processed automatically.',
+                );
+              } else {
+                console.log('[CheckoutForm] SUCCESS: Payment verified, clearing cart and redirecting...');
+                clearCheckoutIdempotencyKey();
+                saveCustomerCache(formData);
+                pendingOrderRef.current = null;
+                clearCart();
+                router.push(`/checkout/success?order_id=${orderId}`);
+              }
             } else {
               const errorMsg = verifyResult.error || 'Payment verification failed';
               console.error('[CheckoutForm] FAILURE: Verification rejected by server:', errorMsg);
