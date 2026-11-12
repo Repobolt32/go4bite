@@ -141,6 +141,7 @@ export default function OrderTracker({
   const [paymentStatus, setPaymentStatus] = useState<string | null>(initialPaymentStatus);
   const [refundAmount, setRefundAmount] = useState<number | null>(initialRefundAmount ?? null);
   const [recenterCount, setRecenterCount] = useState(0);
+  const [mapRevealed, setMapRevealed] = useState(false);
 
   // Clock skew correction: compute offset between server time and client time.
   // A malformed serverNow must be ignored (keep the last good offset) rather
@@ -382,7 +383,19 @@ export default function OrderTracker({
           Cancel Order
         </button>
       )}
-      {canRenderMap && (
+      {canRenderMap && !mapRevealed && (
+        <button
+          type="button"
+          data-testid="show-map-button"
+          aria-label="Show live map"
+          onClick={() => setMapRevealed(true)}
+          className="pointer-events-auto absolute top-40 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 min-h-[44px] px-5 py-3 bg-white/95 border border-slate-200 text-slate-700 rounded-2xl shadow-lg hover:bg-white active:scale-95 transition-all font-black uppercase tracking-wider text-xs font-mono"
+        >
+          <Map size={16} />
+          Show Live Map
+        </button>
+      )}
+      {canRenderMap && mapRevealed && (
         <div className="absolute inset-0 pointer-events-auto">
           <LiveRiderMap
             riderLat={riderLocation ? riderLocation.lat : null}
@@ -394,7 +407,7 @@ export default function OrderTracker({
           />
         </div>
       )}
-      {riderLocation && canRenderMap && (
+      {riderLocation && canRenderMap && mapRevealed && (
         <button
           type="button"
           title="Recenter Map"

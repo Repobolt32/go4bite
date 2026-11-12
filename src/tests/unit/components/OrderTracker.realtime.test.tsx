@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import OrderTracker from '@/components/OrderTracker';
 
@@ -63,6 +63,7 @@ describe('OrderTracker rider tracking source (P1)', () => {
       />,
     );
 
+    fireEvent.click(screen.getByTestId('show-map-button'));
     expect(await screen.findByTestId('live-rider-map')).toBeTruthy();
     expect(screen.getByText('Live Sync: Active')).toBeTruthy();
   });
