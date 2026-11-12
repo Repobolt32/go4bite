@@ -1354,6 +1354,47 @@ describe('ownerActions', () => {
       expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
 
+    it('reuses the cached trip route for a repeated combine of the same pair within TTL', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderARow, error: null })
+        .mockResolvedValueOnce({ data: orderBRow, error: null })
+        .mockResolvedValueOnce({ data: riderRow, error: null })
+        .mockResolvedValueOnce({ data: orderARow, error: null })
+        .mockResolvedValueOnce({ data: orderBRow, error: null })
+        .mockResolvedValueOnce({ data: riderRow, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 3.0 });
+      mocks.mockRpc.mockResolvedValue({ error: null });
+
+      const first = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
+      const second = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
+
+      expect(first.success).toBe(true);
+      expect(second.success).toBe(true);
+      expect(tripMocks.getGoogleMapsTripRouteData).toHaveBeenCalledTimes(1);
+    });
+
+    it('never caches a failed trip lookup so a retry re-validates live', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderARow, error: null })
+        .mockResolvedValueOnce({ data: orderBRow, error: null })
+        .mockResolvedValueOnce({ data: riderRow, error: null })
+        .mockResolvedValueOnce({ data: orderARow, error: null })
+        .mockResolvedValueOnce({ data: orderBRow, error: null })
+        .mockResolvedValueOnce({ data: riderRow, error: null });
+      tripMocks.getGoogleMapsTripRouteData
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ ...tripRoute, distanceKm: 3.0 });
+      mocks.mockRpc.mockResolvedValue({ error: null });
+
+      const first = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
+      const second = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
+
+      expect(first.success).toBe(false);
+      expect(first.error).toContain('Route unavailable');
+      expect(second.success).toBe(true);
+      expect(tripMocks.getGoogleMapsTripRouteData).toHaveBeenCalledTimes(2);
+    });
+
     it('should block combine when trip ETA misses stop-2 promise', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({ data: orderARow, error: null })
@@ -1834,6 +1875,25 @@ describe('ownerActions', () => {
       const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/Route unavailable/);
+    });
+
+    it('reuses the cached trip route for a repeated merge of the same pair within TTL', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderAHeld, error: null })
+        .mockResolvedValueOnce({ data: orderBHeld, error: null })
+        .mockResolvedValueOnce({ data: riderHeld, error: null })
+        .mockResolvedValueOnce({ data: orderAHeld, error: null })
+        .mockResolvedValueOnce({ data: orderBHeld, error: null })
+        .mockResolvedValueOnce({ data: riderHeld, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ distanceKm: 2.5, durationSeconds: 600 });
+      mocks.mockRpc.mockResolvedValue({ error: null });
+
+      const first = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+      const second = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+
+      expect(first.success).toBe(true);
+      expect(second.success).toBe(true);
+      expect(tripMocks.getGoogleMapsTripRouteData).toHaveBeenCalledTimes(1);
     });
 
     it('should block when trip ETA misses promise', async () => {

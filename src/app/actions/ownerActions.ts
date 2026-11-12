@@ -27,6 +27,7 @@ import { executeRefund, loadRazorpayClient } from '@/lib/refundExecution';
 import { resolveStageRefundAmountPaise } from '@/lib/refundAmount';
 import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
+import { fetchTripRouteCached, tripRouteKey } from '@/lib/tripRouteCache';
 import { mintPickupCode } from '@/lib/pickupCode';
 import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { calculateRiderPayout } from '@/lib/riderPayout';
@@ -807,13 +808,20 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
     }
 
     // Real 2-stop route validates the combine. Failure blocks.
-    const tripRoute = await getGoogleMapsTripRouteData(
-      resto.lat,
-      resto.lng,
-      first.lat,
-      first.lng,
-      second.lat,
-      second.lng
+    const firstLat = first.lat;
+    const firstLng = first.lng;
+    const secondLat = second.lat;
+    const secondLng = second.lng;
+    const tripRoute = await fetchTripRouteCached(
+      tripRouteKey(resto, { lat: firstLat, lng: firstLng }, { lat: secondLat, lng: secondLng }),
+      () => getGoogleMapsTripRouteData(
+        resto.lat,
+        resto.lng,
+        firstLat,
+        firstLng,
+        secondLat,
+        secondLng
+      )
     );
     if (!tripRoute) {
       return { success: false, error: 'Route unavailable — combine blocked. Never batch on a guess.' };
@@ -1174,13 +1182,20 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
     }
 
     // Real 2-stop route validates the merge. Failure blocks.
-    const tripRoute = await getGoogleMapsTripRouteData(
-      resto.lat,
-      resto.lng,
-      first.lat,
-      first.lng,
-      second.lat,
-      second.lng
+    const firstLat = first.lat;
+    const firstLng = first.lng;
+    const secondLat = second.lat;
+    const secondLng = second.lng;
+    const tripRoute = await fetchTripRouteCached(
+      tripRouteKey(resto, { lat: firstLat, lng: firstLng }, { lat: secondLat, lng: secondLng }),
+      () => getGoogleMapsTripRouteData(
+        resto.lat,
+        resto.lng,
+        firstLat,
+        firstLng,
+        secondLat,
+        secondLng
+      )
     );
     if (!tripRoute) {
       return { success: false, error: 'Route unavailable — merge blocked. Never batch on a guess.' };

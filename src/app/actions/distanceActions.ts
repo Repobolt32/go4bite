@@ -8,7 +8,7 @@ import { getClientIp } from '@/lib/clientIp';
 import { rateLimit } from '@/lib/rateLimit';
 import type { LatLng } from '@/lib/batch';
 import type { MatrixResult } from '@/lib/batchMatrix';
-import { matrixLegKey } from '@/lib/tripRouteCache';
+import { fetchLegRouteCached, legRouteKey, matrixLegKey } from '@/lib/tripRouteCache';
 
 import {
   getGoogleMapsApiKey,
@@ -142,10 +142,10 @@ export async function getGoogleMapsRouteDataForAddress(address: string): Promise
 
 /**
  * Read-only delivery-fee preview for a destination pin: real Google road
- * distance (rate-limited + leg-cached inside getGoogleMapsRouteData) mapped
- * through the shared slab function. Reads restaurant coords from app_settings
- * with an env fallback. Used by checkout to show
- * the exact fee the moment a pin drops and to persist distanceKm on saved
+ * distance (rate-limited in getGoogleMapsRouteData, leg-cached here with the
+ * same key as createOrder) mapped through the shared slab function. Reads
+ * restaurant coords from app_settings with an env fallback. Used by checkout to
+ * show the exact fee the moment a pin drops and to persist distanceKm on saved
  * addresses (0 further calls when the address is re-selected).
  */
 export async function quoteDeliveryFee(
@@ -168,7 +168,10 @@ export async function quoteDeliveryFee(
     return { success: false, error: 'Restaurant location not configured' };
   }
   const feeConfig = await getCachedDeliveryFeeConfig();
-  const route = await getGoogleMapsRouteData(origin.lat, origin.lng, lat, lng);
+  const legKey = legRouteKey(origin, { lat, lng });
+  const route = await fetchLegRouteCached(legKey, () =>
+    getGoogleMapsRouteData(origin.lat, origin.lng, lat, lng)
+  );
   if (!route) {
     return { success: false, error: 'route_unavailable' };
   }

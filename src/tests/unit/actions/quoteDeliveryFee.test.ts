@@ -31,12 +31,14 @@ vi.mock('@/lib/deliveryFeeConfig', () => ({
 let fetchMock: ReturnType<typeof vi.fn>;
 import { getCachedDeliveryFeeConfig } from '@/lib/deliveryFeeConfig';
 import { quoteDeliveryFee } from '@/app/actions/distanceActions';
+import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 
 // Real slab math is exercised (no pricing mock):
 // calculateDeliveryFee(5.53) = 15 + ceil(5.53)*7 = 57; 0.01 km -> 30.
 describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
   beforeEach(() => {
     rateLimitState.allow = true;
+    clearTripRouteCaches();
     process.env.NEXT_PUBLIC_RESTO_LAT = '24.797471691999753';
     process.env.NEXT_PUBLIC_RESTO_LNG = '85.0100327655486';
     fetchMock = vi.fn().mockResolvedValue({
@@ -57,6 +59,22 @@ describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
     const res = await quoteDeliveryFee(24.79747, 85.01003);
     expect(res).toEqual({ success: true, data: { distanceKm: 0.01, deliveryFee: 30 } });
     expect(fetchMock).not.toHaveBeenCalled(); // proximity shortcut, no billable call
+  });
+
+  it('caches the leg so repeated identical quotes within TTL hit Google once', async () => {
+    const first = await quoteDeliveryFee(28.7041, 77.1025);
+    const second = await quoteDeliveryFee(28.7041, 77.1025);
+
+    expect(first).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 57 } });
+    expect(second).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares the cache across coords that round to the same 4 decimals', async () => {
+    await quoteDeliveryFee(28.70411, 77.10251);
+    await quoteDeliveryFee(28.70414, 77.10254);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('custom fee config threads through the quote (5.53 km -> 74, not default 57)', async () => {

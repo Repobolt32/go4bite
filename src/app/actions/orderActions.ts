@@ -11,7 +11,7 @@ import { CartItem } from '@/types/menu';
 import { Database } from '@/types/database.types';
 import { RazorpayPaymentCallback } from '@/types/payment';
 import { getGoogleMapsRouteData, getGoogleMapsRouteDataForAddress } from './distanceActions';
-import { fetchLegRouteCached } from '@/lib/tripRouteCache';
+import { fetchLegRouteCached, legRouteKey } from '@/lib/tripRouteCache';
 import { calculateDeliveryFee, deliveryFeeConfigFromRow } from '@/lib/deliveryFee';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
@@ -276,7 +276,7 @@ async function computeOrderPricing(
   } catch {
     return { ok: false, error: 'Restaurant location not configured. Contact support.' };
   }
-  const legKey = `leg:${restoCoords.lat.toFixed(4)},${restoCoords.lng.toFixed(4)}:${input.lat.toFixed(4)},${input.lng.toFixed(4)}`;
+  const legKey = legRouteKey(restoCoords, { lat: input.lat, lng: input.lng });
   const routeData = await fetchLegRouteCached(legKey, () =>
     getGoogleMapsRouteData(restoCoords.lat, restoCoords.lng, input.lat, input.lng)
   );

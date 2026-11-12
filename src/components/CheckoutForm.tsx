@@ -229,6 +229,7 @@ export default function CheckoutForm({
   const mapInstanceRef = useRef<GoogleMapInstance | null>(null);
   const markerInstanceRef = useRef<GoogleMarkerInstance | null>(null);
   const dragListenerRef = useRef<MapsEventListener | null>(null);
+  const feeCfgRef = useRef(feeCfg);
   const [offersLoading, setOffersLoading] = useState(false);
   const [isRazorpayReady, setIsRazorpayReady] = useState(false);
 
@@ -396,97 +397,99 @@ export default function CheckoutForm({
   }, []);
 
   useEffect(() => {
+    feeCfgRef.current = feeCfg;
+  }, [feeCfg]);
+
+  // Mount-only map init: the Map and Marker are created once per checkout.
+  // Coordinate changes flow through the update effect below and mutate the
+  // existing instances instead of constructing a new (billable) map load.
+  useEffect(() => {
     if (!showMap || !mapRef.current) return;
 
     const center = (formData.lat && formData.lng)
       ? { lat: formData.lat, lng: formData.lng }
       : mapPreview;
     if (!center) return;
+    if (mapInstanceRef.current) return;
 
-    const google = (window as unknown as { google?: { maps: { Map: new (el: HTMLElement, opt: Record<string, unknown>) => GoogleMapInstance; Marker: new (opt: Record<string, unknown>) => GoogleMarkerInstance; event?: { removeListener: (h: unknown) => void; clearInstanceListeners: (obj: unknown) => void } } } }).google;
+    const google = (window as unknown as { google?: { maps: { Map: new (el: HTMLElement, opt: Record<string, unknown>) => GoogleMapInstance; Marker: new (opt: Record<string, unknown>) => GoogleMarkerInstance } } }).google;
     if (!google || !google.maps) {
       console.warn('Google Maps API not loaded yet.');
-      if (dragListenerRef.current) {
-        try {
-          const g = (window as unknown as { google?: { maps?: { event?: { removeListener: (h: unknown) => void } } } }).google;
-          if (g?.maps?.event?.removeListener) g.maps.event.removeListener(dragListenerRef.current);
-          else dragListenerRef.current.remove();
-        } catch {}
-        dragListenerRef.current = null;
-      }
-      if (markerInstanceRef.current) {
-        try { markerInstanceRef.current.setMap(null); } catch {}
-        markerInstanceRef.current = null;
-      }
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current = null;
-      }
       return;
     }
 
     const latLng = { lat: center.lat, lng: center.lng };
 
-    if (!mapInstanceRef.current) {
-      const map = new google.maps.Map(mapRef.current, {
-        center: latLng,
-        zoom: 16,
-        disableDefaultUI: true,
-        zoomControl: true,
-      });
-      mapInstanceRef.current = map;
+    const map = new google.maps.Map(mapRef.current, {
+      center: latLng,
+      zoom: 16,
+      disableDefaultUI: true,
+      zoomControl: true,
+    });
+    mapInstanceRef.current = map;
 
-      const marker = new google.maps.Marker({
-        position: latLng,
-        map: map,
-        draggable: true,
-        title: 'Drag me to adjust your exact location!',
-      });
-      markerInstanceRef.current = marker;
+    const marker = new google.maps.Marker({
+      position: latLng,
+      map: map,
+      draggable: true,
+      title: 'Drag me to adjust your exact location!',
+    });
+    markerInstanceRef.current = marker;
 
-      const handle = marker.addListener('dragend', async () => {
-        const newPos = marker.getPosition();
-        if (newPos) {
-          const newLat = newPos.lat();
-          const newLng = newPos.lng();
-          logger.log('[GoogleMap] Marker dragged', { lat: newLat, lng: newLng });
+    const handle = marker.addListener('dragend', async () => {
+      const newPos = marker.getPosition();
+      if (newPos) {
+        const newLat = newPos.lat();
+        const newLng = newPos.lng();
+        logger.log('[GoogleMap] Marker dragged', { lat: newLat, lng: newLng });
 
-          setFormData(prev => ({ ...prev, lat: newLat, lng: newLng }));
-          setLocationStatus({ type: 'loading', message: 'Calculating delivery fee for adjusted pin…' });
-          setDeliveryFee(0);
+        setFormData(prev => ({ ...prev, lat: newLat, lng: newLng }));
+        setLocationStatus({ type: 'loading', message: 'Calculating delivery fee for adjusted pin…' });
+        setDeliveryFee(0);
 
-          try {
-            const { getAppSettings } = await import('@/app/actions/settingsActions');
-            const settingsRes = await getAppSettings();
-            const settings = settingsRes.data;
-            const distance = await resolveLocationFee(newLat, newLng);
-            if (distance === null) throw new Error('No distance source');
-            const maxRadius = settings?.max_delivery_radius || 10;
+        try {
+          const { getAppSettings } = await import('@/app/actions/settingsActions');
+          const settingsRes = await getAppSettings();
+          const settings = settingsRes.data;
+          const distance = await resolveLocationFee(newLat, newLng);
+          if (distance === null) throw new Error('No distance source');
+          const maxRadius = settings?.max_delivery_radius || 10;
 
-            if (distance > maxRadius) {
-              setLocationStatus({ type: 'error', message: `Sorry, we don't deliver in this area. (Distance: ${distance.toFixed(1)}km, Max: ${maxRadius}km)` });
-              setFormData(prev => ({ ...prev, lat: null, lng: null }));
-              setLocationConfirmed(false);
-              setDeliveryFee(0);
-              return;
-            }
-
-            const fee = calculateDeliveryFee(distance, feeCfg);
-            setDeliveryFee(fee);
-            setLocationStatus({ type: 'success', message: 'Location Verified & Fee Updated' });
-            setLocationConfirmed(true);
-          } catch (err) {
-            console.error('[GoogleMap] dragend error:', err);
-            const msg = err instanceof Error ? err.message : 'Unknown error';
-            setLocationStatus({ type: 'error', message: `Configuration Error: ${msg}` });
+          if (distance > maxRadius) {
+            setLocationStatus({ type: 'error', message: `Sorry, we don't deliver in this area. (Distance: ${distance.toFixed(1)}km, Max: ${maxRadius}km)` });
+            setFormData(prev => ({ ...prev, lat: null, lng: null }));
+            setLocationConfirmed(false);
+            setDeliveryFee(0);
+            return;
           }
-        }
-      });
-      dragListenerRef.current = handle;
-    } else {
-      mapInstanceRef.current?.setCenter(latLng);
-      markerInstanceRef.current?.setPosition(latLng);
-    }
 
+          const fee = calculateDeliveryFee(distance, feeCfgRef.current);
+          setDeliveryFee(fee);
+          setLocationStatus({ type: 'success', message: 'Location Verified & Fee Updated' });
+          setLocationConfirmed(true);
+        } catch (err) {
+          console.error('[GoogleMap] dragend error:', err);
+          const msg = err instanceof Error ? err.message : 'Unknown error';
+          setLocationStatus({ type: 'error', message: `Configuration Error: ${msg}` });
+        }
+      }
+    });
+    dragListenerRef.current = handle;
+  }, [showMap, isMapScriptLoaded, formData.lat, formData.lng, mapPreview, resolveLocationFee]);
+
+  // Recenter / move the existing instances only — never construct a new map.
+  useEffect(() => {
+    if (!showMap) return;
+    const center = (formData.lat && formData.lng)
+      ? { lat: formData.lat, lng: formData.lng }
+      : mapPreview;
+    if (!center) return;
+
+    mapInstanceRef.current?.setCenter(center);
+    markerInstanceRef.current?.setPosition(center);
+  }, [showMap, formData.lat, formData.lng, mapPreview]);
+
+  useEffect(() => {
     return () => {
       if (dragListenerRef.current) {
         try {
@@ -509,7 +512,7 @@ export default function CheckoutForm({
         mapInstanceRef.current = null;
       }
     };
-  }, [showMap, formData.lat, formData.lng, mapPreview, isMapScriptLoaded, resolveLocationFee, feeCfg]);
+  }, []);
 
 
   const detectLocation = async () => {
