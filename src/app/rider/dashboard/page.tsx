@@ -25,6 +25,7 @@ import { useRiderOnlineSync } from '@/components/rider/useRiderOnlineSync';
 import { useToast } from '@/components/ui/ToastProvider';
 import { readDashCache, writeDashCache, clearDashCache } from '@/lib/riderDashCache';
 import { hideRiderSplash } from '@/lib/capacitorSplash';
+import { withTimeout } from '@/lib/withTimeout';
 
 interface RiderSession {
   id: string;
@@ -70,6 +71,10 @@ interface HistoryOrder {
 // BUG-011 (c): the rider session JWT lives ONLY in an httpOnly cookie (set by
 // loginRider). No session helper writes to localStorage anymore — the token is
 // held in React state only and rehydrated server-side via getRiderSession().
+
+const DASHBOARD_REQUEST_TIMEOUT_MS = 10_000;
+const HISTORY_REQUEST_TIMEOUT_MS = 8_000;
+const HISTORY_TTL_MS = 30_000;
 
 /** Restaurant coords for the return-leg navigation (env-driven; null if unset). */
 function safeRestoCoords(): { lat: number | null; lng: number | null } {
@@ -145,6 +150,9 @@ export default function RiderDashboardPage() {
     let cancelled = false;
 
     (async () => {
+      // The native splash must not wait for the session round trip.
+      void hideRiderSplash();
+
       const cached = readDashCache();
       if (cached) {
         setRider({ id: cached.rider.id, name: cached.rider.name, phone: cached.rider.phone, token: '' });
@@ -155,7 +163,6 @@ export default function RiderDashboardPage() {
       }
 
       const result = await getRiderSession();
-      hideRiderSplash();
       if (cancelled) return;
       if (!result.success || !result.rider || !result.token) {
         clearDashCache();
@@ -204,7 +211,11 @@ export default function RiderDashboardPage() {
     if (!currentRider?.token || isLoggingOutRef.current) return;
 
     try {
-      const res = await getRiderDashboardData(currentRider.token, currentRider.id);
+      const res = await withTimeout(
+        getRiderDashboardData(currentRider.token, currentRider.id),
+        DASHBOARD_REQUEST_TIMEOUT_MS,
+        'rider dashboard refresh',
+      );
       if (isLoggingOutRef.current || !riderRef.current) return;
 
       // Detect auth expiry from combined response. Only a run of
@@ -220,10 +231,12 @@ export default function RiderDashboardPage() {
       }
       authExpiryStreak.current = 0;
 
-      if (res.stats) setStats(res.stats as RiderStats);
-      setActiveOrders((res.activeOrders as unknown as ActiveOrder[]) || []);
-      setPendingReturns(res.pendingReturns ?? []);
-      setPenaltyNotice(res.penaltyNotice ?? null);
+      if (res.stats !== undefined) setStats(res.stats as RiderStats);
+      if (res.activeOrders !== undefined) {
+        setActiveOrders(res.activeOrders as unknown as ActiveOrder[]);
+      }
+      if (res.pendingReturns !== undefined) setPendingReturns(res.pendingReturns);
+      if (res.penaltyNotice !== undefined) setPenaltyNotice(res.penaltyNotice);
 
       if (!isLoggingOutRef.current) {
         writeDashCache({
@@ -237,18 +250,27 @@ export default function RiderDashboardPage() {
     }
   }, [handleAuthExpired]);
 
-  const HISTORY_TTL_MS = 30_000;
   const historyFetchedAtRef = useRef(0);
+  const historyOrdersRef = useRef<HistoryOrder[]>([]);
+  useEffect(() => {
+    historyOrdersRef.current = historyOrders;
+  }, [historyOrders]);
+
   const fetchHistory = useCallback(async (force = false) => {
     const current = riderRef.current;
     if (!current?.token) return;
     if (!force && Date.now() - historyFetchedAtRef.current < HISTORY_TTL_MS) return;
     historyFetchedAtRef.current = Date.now();
-    setHistoryLoading(true);
+    // Cold loads show the skeleton; refetches keep the previous list on screen.
+    setHistoryLoading(historyOrdersRef.current.length === 0);
     try {
-      const res = await getRider24HHistory(current.token, current.id);
+      const res = await withTimeout(
+        getRider24HHistory(current.token, current.id),
+        HISTORY_REQUEST_TIMEOUT_MS,
+        'rider 24h history',
+      );
       if (res?.success) setHistoryOrders(res.data || []);
-    } catch { /* transient — keep last list */ }
+    } catch { /* transient/timeout — keep last list */ }
     finally { setHistoryLoading(false); }
   }, []);
 
@@ -286,10 +308,17 @@ export default function RiderDashboardPage() {
   }, [refreshData]);
 
   // ─── Polling (Realtime on orders is anon-blocked; polling only BUG-021) ──────
+  const pollInFlightRef = useRef(false);
   useEffect(() => {
     if (!rider?.id || !rider?.token) return;
-    const pollInterval = setInterval(() => {
-      refreshDataRef.current();
+    const pollInterval = setInterval(async () => {
+      if (document.visibilityState === 'hidden' || pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      try {
+        await refreshDataRef.current();
+      } finally {
+        pollInFlightRef.current = false;
+      }
     }, 10000);
     return () => clearInterval(pollInterval);
   }, [rider?.id, rider?.token]);

@@ -71,6 +71,14 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 
+const splashMocks = vi.hoisted(() => ({
+  hideRiderSplash: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('@/lib/capacitorSplash', () => ({
+  hideRiderSplash: splashMocks.hideRiderSplash,
+}));
+
 vi.mock('@/app/actions/riderActions', () => ({
   getRiderDashboardData: mocks.getRiderDashboardData,
   getRiderStats: mocks.getRiderStats,
@@ -100,8 +108,13 @@ vi.mock('@/components/rider/EarningsView', () => ({
   },
 }));
 
+const historyViewProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
+
 vi.mock('@/components/rider/HistoryView', () => ({
-  default: () => <div data-testid="history-view">HistoryView Mock</div>,
+  default: (props: Record<string, unknown>) => {
+    historyViewProps.current = props;
+    return <div data-testid="history-view">HistoryView Mock</div>;
+  },
 }));
 
 const riderSession = {
@@ -444,6 +457,7 @@ describe('RiderDashboardPage', () => {
     // the clock jumps by 24h.
     const pending = () => new Promise<never>(() => {});
     mocks.getRiderDashboardData.mockReturnValue(pending());
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
 
     vi.useFakeTimers();
     try {
@@ -459,6 +473,7 @@ describe('RiderDashboardPage', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000); });
       expect(mocks.refreshRiderSessionToken.mock.calls.length).toBe(afterMount + 1);
     } finally {
+      visibility.mockRestore();
       vi.useRealTimers();
     }
   });
@@ -711,6 +726,121 @@ describe('RiderDashboardPage', () => {
       expect(mocks.getRiderDashboardData.mock.calls.length).toBeGreaterThanOrEqual(2);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('hides the native splash before the session round trip resolves', async () => {
+    mocks.getRiderSession.mockReturnValue(new Promise(() => {}));
+    render(<RiderDashboardPage />);
+
+    await waitFor(() => expect(splashMocks.hideRiderSplash).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the last active orders when a response omits them (timed-out read)', async () => {
+    const order = {
+      id: 'o1', friendly_id: 'F1', order_status: 'out_for_delivery',
+      customer_name: 'A', delivery_address: 'X', distance_km: 2,
+      rider_earning: 41, lat: 1, lng: 2, manual_dispatch: false,
+      batch_id: null, batch_index: null, rider_accepted_at: null,
+    };
+    mocks.getRiderDashboardData
+      .mockResolvedValueOnce({
+        success: true, stats: defaultStats, activeOrders: [order],
+        pendingReturns: [], penaltyNotice: null, authExpired: false,
+      })
+      .mockResolvedValueOnce({ success: true, stats: defaultStats, authExpired: false });
+
+    vi.useFakeTimers();
+    try {
+      render(<RiderDashboardPage />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(terminalViewProps.current?.activeOrders).toEqual([order]);
+
+      await act(async () => { fireEvent.click(screen.getByTitle('Refresh')); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(mocks.getRiderDashboardData).toHaveBeenCalledTimes(2);
+      expect(terminalViewProps.current?.activeOrders).toEqual([order]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not overlap poll requests (a hung poll skips the next tick)', async () => {
+    let resolveHanging!: (value: unknown) => void;
+    mocks.getRiderDashboardData
+      .mockResolvedValueOnce({ success: true, stats: defaultStats, activeOrders: [], authExpired: false })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveHanging = resolve; }));
+
+    vi.useFakeTimers();
+    try {
+      render(<RiderDashboardPage />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const afterMount = mocks.getRiderDashboardData.mock.calls.length;
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(mocks.getRiderDashboardData.mock.calls.length).toBe(afterMount + 1);
+
+      // The first poll is still in flight; the next interval must be skipped.
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      expect(mocks.getRiderDashboardData.mock.calls.length).toBe(afterMount + 1);
+
+      resolveHanging({ success: true, stats: defaultStats, activeOrders: [], authExpired: false });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips the 10s poll while the app is backgrounded', async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      render(<RiderDashboardPage />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const afterMount = mocks.getRiderDashboardData.mock.calls.length;
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(mocks.getRiderDashboardData.mock.calls.length).toBe(afterMount);
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the previous history list visible while revalidating (no skeleton)', async () => {
+    const first = [{
+      id: 'o1', friendly_id: 'F1', customer_name: 'A', delivery_address: 'Addr',
+      distance_km: 2, rider_earning: 41, delivered_at: new Date().toISOString(),
+    }];
+    mocks.getRider24HHistory.mockResolvedValueOnce({ success: true, data: first });
+
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    let resolveSecond!: (value: unknown) => void;
+    try {
+      render(<RiderDashboardPage />);
+      await screen.findByTestId('terminal-view');
+      await waitFor(() => expect(mocks.getRiderDashboardData).toHaveBeenCalled());
+
+      await act(async () => { fireEvent.click(screen.getByText('History')); });
+      await waitFor(() => expect(historyViewProps.current?.orders).toEqual(first));
+      expect(historyViewProps.current?.loading).toBe(false);
+
+      // Expire the 30s TTL and leave the refetch hanging.
+      nowSpy.mockReturnValue(1_031_000);
+      mocks.getRider24HHistory.mockReturnValueOnce(
+        new Promise((resolve) => { resolveSecond = resolve; }),
+      );
+      await act(async () => { fireEvent.click(screen.getByText('Terminal')); });
+      await act(async () => { fireEvent.click(screen.getByText('History')); });
+      await waitFor(() => expect(mocks.getRider24HHistory).toHaveBeenCalledTimes(2));
+
+      expect(historyViewProps.current?.orders).toEqual(first);
+      expect(historyViewProps.current?.loading).toBe(false);
+
+      resolveSecond({ success: true, data: first });
+      await act(async () => { await Promise.resolve(); });
+    } finally {
+      nowSpy.mockRestore();
     }
   });
 });
