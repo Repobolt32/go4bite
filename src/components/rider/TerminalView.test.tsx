@@ -205,6 +205,50 @@ describe('TerminalView', () => {
     expect(zeroValues.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('shows this week\'s earnings and delivery count', () => {
+    render(
+      <TerminalView
+        riderId="rider-1"
+        sessionToken="tok"
+        isOnline={true}
+        geoError={null}
+        stats={{ ...defaultStats, weekEarnings: 2450, weekDeliveries: 18 }}
+        activeOrder={null}
+        actionLoading={false}
+        onToggleOnline={vi.fn()}
+        onStartRiding={vi.fn()}
+        onDelivered={vi.fn()}
+        onAcceptBroadcast={vi.fn()}
+      />
+    );
+
+    const strip = screen.getByTestId('week-earnings');
+    expect(strip).toHaveTextContent('₹2450');
+    expect(strip).toHaveTextContent('18 deliveries');
+  });
+
+  it('shows zero this week when stats are missing', () => {
+    render(
+      <TerminalView
+        riderId="rider-1"
+        sessionToken="tok"
+        isOnline={false}
+        geoError={null}
+        stats={null}
+        activeOrder={null}
+        actionLoading={false}
+        onToggleOnline={vi.fn()}
+        onStartRiding={vi.fn()}
+        onDelivered={vi.fn()}
+        onAcceptBroadcast={vi.fn()}
+      />
+    );
+
+    const strip = screen.getByTestId('week-earnings');
+    expect(strip).toHaveTextContent('₹0');
+    expect(strip).toHaveTextContent('0 deliveries');
+  });
+
   // ─── Active Order Card ────────────────────────────────────────────
   it('should not render active order card when no active order', () => {
     render(

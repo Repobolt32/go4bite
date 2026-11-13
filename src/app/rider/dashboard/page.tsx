@@ -40,6 +40,8 @@ interface RiderStats {
   todayDeliveries: number;
   todayEarnings: number;
   todayDistanceKm: number;
+  weekEarnings?: number;
+  weekDeliveries?: number;
 }
 
 interface ActiveOrder {

@@ -20,6 +20,8 @@ interface RiderStats {
   todayEarnings: number;
   todayDeliveries: number;
   todayDistanceKm: number;
+  weekEarnings?: number;
+  weekDeliveries?: number;
 }
 
 interface ActiveOrder {
@@ -70,6 +72,8 @@ export default function TerminalView({
   const todayEarnings = stats?.todayEarnings ?? 0;
   const todayOrders = stats?.todayDeliveries ?? 0;
   const todayDistance = stats?.todayDistanceKm ?? 0;
+  const weekEarnings = stats?.weekEarnings ?? 0;
+  const weekDeliveries = stats?.weekDeliveries ?? 0;
 
   const resolvedActiveOrders = activeOrders
     ? activeOrders
@@ -296,6 +300,20 @@ export default function TerminalView({
           <p className="text-xs font-medium text-[#9C9C9C] normal-case tracking-wide">Distance</p>
           <p className="text-xl font-bold mt-0.5">{todayDistance} km</p>
         </div>
+      </div>
+
+      {/* This week summary */}
+      <div
+        data-testid="week-earnings"
+        className="flex items-center justify-between bg-[#252525] border border-[#363636] rounded-2xl px-4 py-3 mb-8"
+      >
+        <div>
+          <p className="text-xs font-medium text-[#9C9C9C] normal-case tracking-wide">This week</p>
+          <p className="text-[10px] font-medium text-[#696969] mt-0.5">
+            {weekDeliveries} {weekDeliveries === 1 ? 'delivery' : 'deliveries'}
+          </p>
+        </div>
+        <p className="text-lg font-bold text-[#3AB757]">₹{weekEarnings}</p>
       </div>
 
       {/* Active Order Cards */}

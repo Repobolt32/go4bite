@@ -843,4 +843,22 @@ describe('RiderDashboardPage', () => {
       nowSpy.mockRestore();
     }
   });
+
+  it('forwards this week\'s earnings to TerminalView', async () => {
+    mocks.getRiderDashboardData.mockResolvedValue({
+      success: true,
+      stats: { ...defaultStats, weekEarnings: 2450, weekDeliveries: 18 },
+      activeOrders: [],
+      authExpired: false,
+    });
+
+    render(<RiderDashboardPage />);
+    await screen.findByTestId('terminal-view');
+    await waitFor(() =>
+      expect(terminalViewProps.current?.stats).toMatchObject({
+        weekEarnings: 2450,
+        weekDeliveries: 18,
+      }),
+    );
+  });
 });
