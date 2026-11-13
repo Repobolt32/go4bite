@@ -22,6 +22,14 @@ if (isDev) {
   app.commandLine.appendSwitch('disable-software-rasterizer');
   app.commandLine.appendSwitch('no-sandbox');
   app.commandLine.appendSwitch('disable-gpu-sandbox');
+} else if (process.platform === 'win32') {
+  // Windows 11 26xxx + Electron 42: the sandboxed GPU process CHECK-fails
+  // (exit 0x80000003) six times, then Chromium aborts with
+  // "FATAL: GPU process isn't usable" — the dashboard flashes a blank
+  // splash and exits. With only the GPU sandbox disabled the renderers
+  // still never paint. Renderer sandbox off is the only working mode;
+  // hardware acceleration stays on (BUG-063).
+  app.commandLine.appendSwitch('no-sandbox');
 }
 
 // Disable autoplay policy globally in Chromium to allow audio without user interaction
