@@ -18,10 +18,12 @@ import { recordRiderLocation } from '@/lib/riderLocationWrite';
 import { pickupOtpMatches } from '@/lib/pickupOtp';
 import { PICKUP_CODE_LENGTH, PICKUP_CODE_MAX_ATTEMPTS, PICKUP_CODE_LOCKOUT_SECONDS } from '@/lib/pickupCode';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
+import { withTimeout } from '@/lib/withTimeout';
 import { getCurrentMonthRange, getCurrentWeekRange } from '@/lib/weekRange';
 import type { OrderRecord } from '@/types/orders';
 
 const OFFER_REJECT_COOLDOWN_SECONDS = 300;
+const RIDER_DB_TIMEOUT_MS = 6_000;
 
 // VC-5.2: a delivery is only payable when the rider is physically at the
 // delivery address (self-reported GPS is corroborated by the velocity cap in
@@ -848,21 +850,24 @@ export async function setRiderOnline(sessionToken: string, riderId: string, isOn
 export async function getRiderStats(riderId: string, sessionToken?: string) {
   if (!isValidUUID(riderId) || !sessionToken) {
     return {
-      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0, todayDistanceKm: 0,
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
+      todayDistanceKm: 0, weekDeliveries: 0, weekEarnings: 0,
     };
   }
 
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || session.session?.id !== riderId) {
     return {
-      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0, todayDistanceKm: 0,
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
+      todayDistanceKm: 0, weekDeliveries: 0, weekEarnings: 0,
     };
   }
 
   const riderCheck = await verifyRiderExists(riderId, sessionToken);
   if (!riderCheck.success) {
     return {
-      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0, todayDistanceKm: 0,
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
+      todayDistanceKm: 0, weekDeliveries: 0, weekEarnings: 0,
     };
   }
 
@@ -884,35 +889,45 @@ async function computeRiderStats(riderId: string) {
   const mm = String(indiaTime.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(indiaTime.getUTCDate()).padStart(2, '0');
   const todayIso = new Date(`${yyyy}-${mm}-${dd}T00:00:00+05:30`).toISOString();
+  const todayStartMs = new Date(todayIso).getTime();
 
-  const { count: todayDeliveries } = await supabaseAdmin
+  const { weekStart } = getCurrentWeekRange();
+  const weekStartIso = new Date(`${weekStart}T00:00:00+05:30`).toISOString();
+
+  // One read for the current week; today is a subset of the same rows.
+  // Replaces the previous count + aggregate pair (2 reads → 1).
+  const { data: weekOrders } = await supabaseAdmin
     .from('orders')
-    .select('*', { count: 'exact', head: true })
+    .select('rider_earning, distance_km, delivered_at')
     .eq('rider_id', riderId)
     .eq('order_status', 'delivered')
-    .gte('delivered_at', todayIso);
+    .gte('delivered_at', weekStartIso);
 
-  const { data: todayAgg } = await supabaseAdmin
-    .from('orders')
-    .select('rider_earning, distance_km, batch_id')
-    .eq('rider_id', riderId)
-    .eq('order_status', 'delivered')
-    .gte('delivered_at', todayIso);
-
+  let todayDeliveries = 0;
   let todayEarnings = 0;
   let todayDistance = 0;
+  let weekDeliveries = 0;
+  let weekEarnings = 0;
 
-  for (const o of todayAgg || []) {
-    todayEarnings += o.rider_earning || 0;
-    todayDistance += o.distance_km || 0;
+  for (const o of weekOrders || []) {
+    weekDeliveries += 1;
+    weekEarnings += o.rider_earning || 0;
+
+    if (o.delivered_at && new Date(o.delivered_at).getTime() >= todayStartMs) {
+      todayDeliveries += 1;
+      todayEarnings += o.rider_earning || 0;
+      todayDistance += o.distance_km || 0;
+    }
   }
 
   return {
     totalDeliveries: rider?.total_deliveries || 0,
     totalEarnings: rider?.total_earnings || 0,
-    todayDeliveries: todayDeliveries || 0,
+    todayDeliveries,
     todayEarnings,
     todayDistanceKm: Math.round(todayDistance * 10) / 10,
+    weekDeliveries,
+    weekEarnings,
   };
 }
 
@@ -950,8 +965,12 @@ export async function getRiderActiveOrders(riderId: string, sessionToken?: strin
 
 /**
  * One round trip for the dashboard 10s poll: single token verify
- * (verifyRiderToken already enforces token_version + is_active) then both
- * data reads in parallel. Replaces the 3-action poll (14 DB queries → ~5).
+ * (verifyRiderToken already enforces token_version + is_active) then the
+ * data reads in parallel. Every read is capped so a stalled connection can
+ * not block the rider action queue.
+ *
+ * A timed-out section is omitted from the response. The client keeps its
+ * last rendered value instead of clearing a live order card.
  */
 export async function getRiderDashboardData(sessionToken: string, riderId: string): Promise<{
   success: boolean;
@@ -965,28 +984,63 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
   if (!isValidUUID(riderId) || !sessionToken) {
     return { success: false, authExpired: true };
   }
-  const session = await verifyRiderToken(sessionToken);
+
+  let session: Awaited<ReturnType<typeof verifyRiderToken>>;
+  try {
+    session = await withTimeout(
+      verifyRiderToken(sessionToken),
+      RIDER_DB_TIMEOUT_MS,
+      'rider token verify',
+    );
+  } catch (err) {
+    logger.error('[RiderActions] dashboard token verification failed or timed out', err);
+    return { success: false, authExpired: false, error: 'Dashboard refresh timed out' };
+  }
+
   if (!session.success || session.session?.id !== riderId) {
     return { success: false, authExpired: true };
   }
-  const [stats, activeOrders, pendingReturns, weekReturns] = await Promise.all([
-    computeRiderStats(riderId),
-    fetchActiveOrders(riderId),
-    fetchPendingReturns(riderId),
-    fetchRiderWeekReturns(riderId, currentWeekStartIso()),
-  ]);
-  if (weekReturns.error) {
-    logger.error('[RiderActions] dashboard week returns query failed', weekReturns.error);
+
+  const [statsResult, activeOrdersResult, pendingReturnsResult, weekReturnsResult] =
+    await Promise.allSettled([
+      withTimeout(computeRiderStats(riderId), RIDER_DB_TIMEOUT_MS, 'rider stats'),
+      withTimeout(fetchActiveOrders(riderId), RIDER_DB_TIMEOUT_MS, 'rider active orders'),
+      withTimeout(fetchPendingReturns(riderId), RIDER_DB_TIMEOUT_MS, 'rider pending returns'),
+      withTimeout(
+        fetchRiderWeekReturns(riderId, currentWeekStartIso()),
+        RIDER_DB_TIMEOUT_MS,
+        'rider week returns',
+      ),
+    ]);
+
+  if (weekReturnsResult.status === 'rejected') {
+    logger.error('[RiderActions] dashboard week returns timed out', weekReturnsResult.reason);
+  } else if (weekReturnsResult.value.error) {
+    logger.error('[RiderActions] dashboard week returns query failed', weekReturnsResult.value.error);
   }
-  const returnRows = weekReturns.error ? [] : weekReturns.rows;
+
+  const weekReturnsOk =
+    weekReturnsResult.status === 'fulfilled' && !weekReturnsResult.value.error;
+  const returnRows = weekReturnsOk ? weekReturnsResult.value.rows : [];
   const penalized = returnRows.filter((r) => Number(r.penalty_amount ?? 0) > 0);
-  const penaltyNotice = penalized.length > 0
-    ? {
-        count: penalized.length,
-        total: penalized.reduce((sum, r) => sum + Number(r.penalty_amount ?? 0), 0),
-      }
-    : null;
-  return { success: true, authExpired: false, stats, activeOrders, pendingReturns, penaltyNotice };
+
+  return {
+    success: true,
+    authExpired: false,
+    stats: statsResult.status === 'fulfilled' ? statsResult.value : undefined,
+    activeOrders:
+      activeOrdersResult.status === 'fulfilled' ? activeOrdersResult.value : undefined,
+    pendingReturns:
+      pendingReturnsResult.status === 'fulfilled' ? pendingReturnsResult.value : undefined,
+    penaltyNotice: weekReturnsOk
+      ? penalized.length > 0
+        ? {
+            count: penalized.length,
+            total: penalized.reduce((sum, r) => sum + Number(r.penalty_amount ?? 0), 0),
+          }
+        : null
+      : undefined,
+  };
 }
 
 export async function getRiderActiveOrder(riderId: string, sessionToken?: string) {
@@ -1604,6 +1658,19 @@ export async function getRider24HHistory(sessionToken: string, riderId: string) 
     return { success: false, error: 'Invalid rider ID', data: [] };
   }
 
+  try {
+    return await withTimeout(
+      loadRider24HHistory(sessionToken, riderId),
+      RIDER_DB_TIMEOUT_MS,
+      'rider 24h history',
+    );
+  } catch (err) {
+    logger.error('[RiderActions] 24h history failed or timed out', err);
+    return { success: false, error: 'History request timed out', data: [] };
+  }
+}
+
+async function loadRider24HHistory(sessionToken: string, riderId: string) {
   const session = await verifyRiderToken(sessionToken);
   if (!session.success) return { success: false, error: session.error, data: [] };
   if (!session.session || session.session.id !== riderId) {

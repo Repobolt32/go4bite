@@ -51,7 +51,9 @@ describe('getRiderDashboardData', () => {
     expect(res.stats?.totalDeliveries).toBe(50);
     expect(res.activeOrders).toEqual([]);
     expect(mocks.verifyRiderToken).toHaveBeenCalledTimes(1);
-    expect(fromMock).toHaveBeenCalledTimes(6); // riders totals + count + agg + active orders + pending returns + week returns
+    expect(res.stats?.weekEarnings).toBe(0);
+    expect(res.stats?.weekDeliveries).toBe(0);
+    expect(fromMock).toHaveBeenCalledTimes(5); // riders totals + orders week (1 read) + active orders + pending returns + week returns
   });
 
   it('auth failure → definitive authExpired, no data queries', async () => {
@@ -90,14 +92,62 @@ describe('getRiderDashboardData', () => {
     expect(res.penaltyNotice).toEqual({ count: 1, total: 410 });
   });
 
-  it('RD-4 & RD-5: exactly 1 auth verification and 6 data DB queries (riders 1 + orders 3 + returns 2)', async () => {
+  it('RD-4 & RD-5: exactly 1 auth verification and 5 data DB queries (riders 1 + orders 2 + returns 2)', async () => {
     const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
     await getRiderDashboardData('tok', RIDER);
     expect(mocks.verifyRiderToken).toHaveBeenCalledTimes(1);
     const tableCalls = fromMock.mock.calls.map((c) => c[0]);
     expect(tableCalls.filter((t) => t === 'riders')).toHaveLength(1);
-    expect(tableCalls.filter((t) => t === 'orders')).toHaveLength(3);
+    expect(tableCalls.filter((t) => t === 'orders')).toHaveLength(2);
     expect(tableCalls.filter((t) => t === 'order_returns')).toHaveLength(2);
-    expect(fromMock).toHaveBeenCalledTimes(6);
+    expect(fromMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('a hung data read times out and returns partial data without claiming auth expiry', async () => {
+    vi.useFakeTimers();
+    try {
+      fromMock.mockImplementation((table: string) => {
+        if (table === 'riders') {
+          return chainable({ data: { total_deliveries: 5, total_earnings: 1000 }, error: null });
+        }
+        return chainable(new Promise<never>(() => {}));
+      });
+
+      const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
+      const pending = getRiderDashboardData('tok', RIDER);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(6_000);
+      const res = await pending;
+
+      expect(res.success).toBe(true);
+      expect(res.authExpired).toBe(false);
+      expect(res.stats).toBeUndefined();
+      expect(res.activeOrders).toBeUndefined();
+      expect(res.pendingReturns).toBeUndefined();
+      expect(res.penaltyNotice).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a hung token verification times out without triggering the logout streak', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.verifyRiderToken.mockReturnValue(new Promise(() => {}));
+
+      const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
+      const pending = getRiderDashboardData('tok', RIDER);
+      await vi.advanceTimersByTimeAsync(6_000);
+      const res = await pending;
+
+      expect(res).toEqual({
+        success: false,
+        authExpired: false,
+        error: 'Dashboard refresh timed out',
+      });
+      expect(fromMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

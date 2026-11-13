@@ -1724,17 +1724,17 @@ describe('riderActions', () => {
       expect(result.todayDistanceKm).toBe(0);
     });
 
-    it('should return total stats from riders table and today stats from orders', async () => {
+    it('returns totals plus today and week aggregates from one order read', async () => {
       mockRiderExists();
       mocks.mockSingle.mockResolvedValueOnce({
         data: { total_deliveries: 42, total_earnings: 25000 },
         error: null,
       });
-      mocks.mockGte.mockResolvedValueOnce({ count: 3, error: null });
+      const todayIso = new Date().toISOString();
       mocks.mockGte.mockResolvedValueOnce({
         data: [
-          { rider_earning: 550, distance_km: 5.0 },
-          { rider_earning: 600, distance_km: 10.0 },
+          { rider_earning: 550, distance_km: 5.0, delivered_at: todayIso },
+          { rider_earning: 600, distance_km: 10.0, delivered_at: '2020-01-01T00:00:00.000Z' },
         ],
         error: null,
       });
@@ -1743,17 +1743,16 @@ describe('riderActions', () => {
 
       expect(result.totalDeliveries).toBe(42);
       expect(result.totalEarnings).toBe(25000);
-      expect(result.todayDeliveries).toBe(3);
-      expect(result.todayEarnings).toBe(1150);
-      expect(result.todayDistanceKm).toBe(15);
+      expect(result.todayDeliveries).toBe(1);
+      expect(result.todayEarnings).toBe(550);
+      expect(result.todayDistanceKm).toBe(5);
+      expect(result.weekDeliveries).toBe(2);
+      expect(result.weekEarnings).toBe(1150);
     });
 
     it('should handle null rider data gracefully', async () => {
       mockRiderExists();
       mocks.mockSingle.mockResolvedValueOnce({ data: null, error: null });
-      mocks.mockGte.mockResolvedValueOnce({ count: 0, error: null });
-      mocks.mockGte.mockResolvedValueOnce({ data: [], error: null });
-      mocks.mockGte.mockResolvedValueOnce({ count: 0, error: null });
       mocks.mockGte.mockResolvedValueOnce({ data: [], error: null });
 
       const result = await getRiderStats(VALID_RIDER_ID, 'valid_token');
@@ -1762,6 +1761,8 @@ describe('riderActions', () => {
       expect(result.totalEarnings).toBe(0);
       expect(result.todayDeliveries).toBe(0);
       expect(result.todayEarnings).toBe(0);
+      expect(result.weekDeliveries).toBe(0);
+      expect(result.weekEarnings).toBe(0);
     });
 
     it('sums stored rider_earning with no bonus and no breakdown columns', async () => {
@@ -1770,11 +1771,11 @@ describe('riderActions', () => {
         data: { total_deliveries: 2, total_earnings: 94 },
         error: null,
       });
-      mocks.mockGte.mockResolvedValueOnce({ count: 2, error: null });
+      const todayIso = new Date().toISOString();
       mocks.mockGte.mockResolvedValueOnce({
         data: [
-          { rider_earning: 53, distance_km: 3.5, batch_id: 'batch-xyz' },
-          { rider_earning: 41, distance_km: 2.0, batch_id: 'batch-xyz' },
+          { rider_earning: 53, distance_km: 3.5, batch_id: 'batch-xyz', delivered_at: todayIso },
+          { rider_earning: 41, distance_km: 2.0, batch_id: 'batch-xyz', delivered_at: todayIso },
         ],
         error: null,
       });
@@ -1783,6 +1784,8 @@ describe('riderActions', () => {
 
       expect(result.todayEarnings).toBe(94);
       expect(result.todayDeliveries).toBe(2);
+      expect(result.weekEarnings).toBe(94);
+      expect(result.weekDeliveries).toBe(2);
       expect(result).not.toHaveProperty('todayNightlyBonus');
       expect(result).not.toHaveProperty('todayDeliveryFees');
       expect(result).not.toHaveProperty('todayPickupPay');
@@ -2598,6 +2601,25 @@ describe('riderActions', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBe('Database error');
+    });
+
+    it('times out a hung history read instead of blocking the tab', async () => {
+      mockRiderExists();
+      mocks.mockLimit.mockReturnValueOnce(new Promise(() => {}));
+
+      vi.useFakeTimers();
+      try {
+        const pending = getRider24HHistory('valid_token', VALID_RIDER_ID);
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(6_000);
+        const result = await pending;
+
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('History request timed out');
+        expect(result.data).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
