@@ -97,9 +97,11 @@
     "files": [
       "electron/main.js",
       "electron/config.js",
-      "electron/printer/**/*",
+      "electron/navigation.js",
       "electron/preload.js",
+      "electron/splash.html",
       "electron/bell.html",
+      "electron/printer/**/*",
       "electron/package.json",
       "electron/assets/**/*",
       "electron/.next/standalone/**/*",
