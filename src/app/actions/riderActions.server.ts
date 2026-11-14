@@ -903,19 +903,31 @@ async function computeRiderStats(riderId: string) {
     .eq('order_status', 'delivered')
     .gte('delivered_at', weekStartIso);
 
+  const weekRows = weekOrders || [];
+  const needsPayoutFallback = weekRows.some(
+    (o) => o.rider_earning == null && o.distance_km != null,
+  );
+  const payoutConfig = needsPayoutFallback ? await getRiderPayoutConfig() : null;
+
   let todayDeliveries = 0;
   let todayEarnings = 0;
   let todayDistance = 0;
   let weekDeliveries = 0;
   let weekEarnings = 0;
 
-  for (const o of weekOrders || []) {
+  for (const o of weekRows) {
+    const earning =
+      o.rider_earning ??
+      (o.distance_km != null && payoutConfig
+        ? calculateRiderPayout(o.distance_km, payoutConfig)
+        : 0);
+
     weekDeliveries += 1;
-    weekEarnings += o.rider_earning || 0;
+    weekEarnings += earning;
 
     if (o.delivered_at && new Date(o.delivered_at).getTime() >= todayStartMs) {
       todayDeliveries += 1;
-      todayEarnings += o.rider_earning || 0;
+      todayEarnings += earning;
       todayDistance += o.distance_km || 0;
     }
   }

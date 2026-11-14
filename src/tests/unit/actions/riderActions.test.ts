@@ -1750,6 +1750,30 @@ describe('riderActions', () => {
       expect(result.weekEarnings).toBe(1150);
     });
 
+    it('uses the payout fallback for a delivered week row with null rider_earning', async () => {
+      mockRiderExists();
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: { total_deliveries: 2, total_earnings: 81 },
+        error: null,
+      });
+      const todayIso = new Date().toISOString();
+      mocks.mockGte.mockResolvedValueOnce({
+        data: [
+          { rider_earning: null, distance_km: 3.0, delivered_at: todayIso },
+          { rider_earning: 41, distance_km: 2.0, delivered_at: todayIso },
+        ],
+        error: null,
+      });
+
+      const result = await getRiderStats(VALID_RIDER_ID, 'valid_token');
+
+      expect(result.weekDeliveries).toBe(2);
+      expect(result.weekEarnings).toBe(81);
+      expect(result.todayDeliveries).toBe(2);
+      expect(result.todayEarnings).toBe(81);
+      expect(result.todayDistanceKm).toBe(5);
+    });
+
     it('should handle null rider data gracefully', async () => {
       mockRiderExists();
       mocks.mockSingle.mockResolvedValueOnce({ data: null, error: null });
