@@ -1774,6 +1774,19 @@ describe('riderActions', () => {
       expect(result.todayDistanceKm).toBe(5);
     });
 
+    it('excludes soft-deleted delivered orders from the week read', async () => {
+      mockRiderExists();
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: { total_deliveries: 1, total_earnings: 41 },
+        error: null,
+      });
+      mocks.mockGte.mockResolvedValueOnce({ data: [], error: null });
+
+      await getRiderStats(VALID_RIDER_ID, 'valid_token');
+
+      expect(mocks.mockIs).toHaveBeenCalledWith('deleted_at', null);
+    });
+
     it('should handle null rider data gracefully', async () => {
       mockRiderExists();
       mocks.mockSingle.mockResolvedValueOnce({ data: null, error: null });

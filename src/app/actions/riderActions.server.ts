@@ -899,6 +899,7 @@ async function computeRiderStats(riderId: string) {
   const { data: weekOrders } = await supabaseAdmin
     .from('orders')
     .select('rider_earning, distance_km, delivered_at')
+    .is('deleted_at', null)
     .eq('rider_id', riderId)
     .eq('order_status', 'delivered')
     .gte('delivered_at', weekStartIso);
