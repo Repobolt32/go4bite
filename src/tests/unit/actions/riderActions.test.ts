@@ -137,6 +137,8 @@ import {
   updateLocation,
   getRiderStats,
   getRiderActiveOrder,
+  getRiderActiveOrders,
+  getRiderPendingReturns,
   getUnassignedOrders,
   getOffersForRider,
   rejectOffer,
@@ -1826,6 +1828,46 @@ describe('riderActions', () => {
       expect(result).not.toHaveProperty('todayNightlyBonus');
       expect(result).not.toHaveProperty('todayDeliveryFees');
       expect(result).not.toHaveProperty('todayPickupPay');
+    });
+
+    it('returns zero stats when the week read rejects', async () => {
+      mockRiderExists();
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: { total_deliveries: 1, total_earnings: 40 },
+        error: null,
+      });
+      mocks.mockGte.mockRejectedValueOnce(new Error('network down'));
+
+      const result = await getRiderStats(VALID_RIDER_ID, 'valid_token');
+
+      expect(result.totalDeliveries).toBe(0);
+      expect(result.todayDeliveries).toBe(0);
+      expect(result.weekEarnings).toBe(0);
+    });
+  });
+
+  // ─── getRiderActiveOrders ────────────────────────────────────────
+  describe('getRiderActiveOrders', () => {
+    it('returns empty data when the orders read rejects', async () => {
+      mockRiderExists();
+      mocks.mockLimit.mockRejectedValueOnce(new Error('network down'));
+
+      const result = await getRiderActiveOrders(VALID_RIDER_ID, 'valid_token');
+
+      expect(result).toEqual({ data: [] });
+    });
+  });
+
+  // ─── getRiderPendingReturns ──────────────────────────────────────
+  describe('getRiderPendingReturns', () => {
+    it('returns an empty list when the returns read rejects', async () => {
+      mocks.mockEq
+        .mockReturnValueOnce(mocks.mockEq())
+        .mockRejectedValueOnce(new Error('network down'));
+
+      const result = await getRiderPendingReturns('valid_token');
+
+      expect(result).toEqual([]);
     });
   });
 

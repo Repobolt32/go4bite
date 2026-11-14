@@ -71,7 +71,12 @@ export async function getRiderPendingReturns(
 ): Promise<{ returnId: string; orderId: string; createdAt: string | null }[]> {
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || !session.session?.id) return [];
-  return fetchPendingReturns(session.session.id);
+  try {
+    return await fetchPendingReturns(session.session.id);
+  } catch (err) {
+    logger.error('[RiderActions] getRiderPendingReturns fallback:', err);
+    return [];
+  }
 }
 
 /** Post-auth read of pending returns (extracted so the dashboard verifies once). */
@@ -83,7 +88,11 @@ async function fetchPendingReturns(
     .select('id, order_id, created_at')
     .eq('rider_id', riderId)
     .eq('status', 'pending');
-  if (error || !data) return [];
+  if (error) {
+    logger.error('Failed to fetch rider pending returns:', error);
+    throw new Error(`rider pending returns read failed: ${error.message}`);
+  }
+  if (!data) return [];
   return data.map((r) => ({ returnId: r.id, orderId: r.order_id, createdAt: r.created_at }));
 }
 
@@ -871,16 +880,28 @@ export async function getRiderStats(riderId: string, sessionToken?: string) {
     };
   }
 
-  return computeRiderStats(riderId);
+  try {
+    return await computeRiderStats(riderId);
+  } catch (err) {
+    logger.error('[RiderActions] getRiderStats fallback:', err);
+    return {
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
+      todayDistanceKm: 0, weekDeliveries: 0, weekEarnings: 0,
+    };
+  }
 }
 
 /** Post-auth stats computation (extracted so getRiderDashboardData can reuse it). */
 async function computeRiderStats(riderId: string) {
-  const { data: rider } = await supabaseAdmin
+  const { data: rider, error: riderError } = await supabaseAdmin
     .from('riders')
     .select('total_deliveries, total_earnings')
     .eq('id', riderId)
     .single();
+
+  if (riderError) {
+    throw new Error(`rider stats: riders read failed: ${riderError.message}`);
+  }
 
   // IST midnight boundary
   const now = new Date();
@@ -896,13 +917,17 @@ async function computeRiderStats(riderId: string) {
 
   // One read for the current week; today is a subset of the same rows.
   // Replaces the previous count + aggregate pair (2 reads → 1).
-  const { data: weekOrders } = await supabaseAdmin
+  const { data: weekOrders, error: weekError } = await supabaseAdmin
     .from('orders')
     .select('rider_earning, distance_km, delivered_at')
     .is('deleted_at', null)
     .eq('rider_id', riderId)
     .eq('order_status', 'delivered')
     .gte('delivered_at', weekStartIso);
+
+  if (weekError) {
+    throw new Error(`rider stats: week orders read failed: ${weekError.message}`);
+  }
 
   const weekRows = weekOrders || [];
   const needsPayoutFallback = weekRows.some(
@@ -955,7 +980,7 @@ async function fetchActiveOrders(riderId: string): Promise<Record<string, unknow
 
   if (error) {
     logger.error('Failed to fetch rider active orders:', error);
-    return [];
+    throw new Error(`rider active orders read failed: ${error.message}`);
   }
   return data || [];
 }
@@ -973,7 +998,12 @@ export async function getRiderActiveOrders(riderId: string, sessionToken?: strin
   const active = await verifyRiderExists(riderId, sessionToken);
   if (!active.success) return { data: [], authExpired: true };
 
-  return { data: await fetchActiveOrders(riderId) };
+  try {
+    return { data: await fetchActiveOrders(riderId) };
+  } catch (err) {
+    logger.error('[RiderActions] getRiderActiveOrders fallback:', err);
+    return { data: [] };
+  }
 }
 
 /**

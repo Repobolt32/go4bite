@@ -71,12 +71,88 @@ describe('getRiderDashboardData', () => {
     expect(await getRiderDashboardData('tok', 'not-a-uuid')).toEqual({ success: false, authExpired: true });
   });
 
-  it('orders query error → success with empty activeOrders (not a crash)', async () => {
-    fromMock.mockImplementation((table: string) => chainable(table === 'riders' ? statsRow : { data: null, count: 0 }));
+  it('active orders read error → activeOrders omitted (not cleared to [])', async () => {
+    let ordersCall = 0;
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'riders') return chainable(statsRow);
+      if (table === 'orders') {
+        ordersCall += 1;
+        return ordersCall === 1
+          ? chainable({ data: null, error: { message: 'db down' } })
+          : chainable({ data: [], count: 0 });
+      }
+      return chainable({ data: [], count: 0 });
+    });
+
     const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
     const res = await getRiderDashboardData('tok', RIDER);
+
     expect(res.success).toBe(true);
-    expect(res.activeOrders).toEqual([]);
+    expect(res.authExpired).toBe(false);
+    expect(res.activeOrders).toBeUndefined();
+    expect(res.stats).toBeDefined();
+  });
+
+  it('stats read error → stats omitted, active orders still applied', async () => {
+    const activeOrder = { id: 'o1', order_status: 'preparing' };
+    let ordersCall = 0;
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'riders') return chainable(statsRow);
+      if (table === 'orders') {
+        ordersCall += 1;
+        return ordersCall === 1
+          ? chainable({ data: [activeOrder], error: null })
+          : chainable({ data: null, error: { message: 'db down' } });
+      }
+      return chainable({ data: [], count: 0 });
+    });
+
+    const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
+    const res = await getRiderDashboardData('tok', RIDER);
+
+    expect(res.stats).toBeUndefined();
+    expect(res.activeOrders).toEqual([activeOrder]);
+  });
+
+  it('pending returns read error → pendingReturns omitted, penaltyNotice still derived', async () => {
+    const returnsRow = { id: 'r1', order_id: 'o1', created_at: null, penalty_amount: 410 };
+    let returnsCall = 0;
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'riders') return chainable(statsRow);
+      if (table === 'order_returns') {
+        returnsCall += 1;
+        return returnsCall === 1
+          ? chainable({ data: null, error: { message: 'db down' } })
+          : chainable({ data: [returnsRow], error: null });
+      }
+      return chainable({ data: [], count: 0 });
+    });
+
+    const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
+    const res = await getRiderDashboardData('tok', RIDER);
+
+    expect(res.pendingReturns).toBeUndefined();
+    expect(res.penaltyNotice).toEqual({ count: 1, total: 410 });
+  });
+
+  it('week returns read error → penaltyNotice omitted (banner keeps its last value)', async () => {
+    let returnsCall = 0;
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'riders') return chainable(statsRow);
+      if (table === 'order_returns') {
+        returnsCall += 1;
+        return returnsCall === 1
+          ? chainable({ data: [], error: null })
+          : chainable({ data: null, error: { message: 'db down' } });
+      }
+      return chainable({ data: [], count: 0 });
+    });
+
+    const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
+    const res = await getRiderDashboardData('tok', RIDER);
+
+    expect(res.pendingReturns).toEqual([]);
+    expect(res.penaltyNotice).toBeUndefined();
   });
 
   it('derives penaltyNotice from the week returns rows', async () => {
