@@ -44,9 +44,6 @@ export default function RiderPayoutsPanel() {
     setWeekRange(getCurrentWeekRange());
   }, []);
 
-  const weekStart = weekRange?.weekStart ?? '';
-  const weekEnd = weekRange?.weekEnd ?? '';
-
   const loadPayouts = useCallback(async () => {
     const res = await getWeeklyRiderPayouts();
     if (!res || !res.success) {
@@ -75,6 +72,8 @@ export default function RiderPayoutsPanel() {
   }, [loadPayouts]);
 
   const handleSettle = async (payout: RiderPayout) => {
+    const { weekStart: activeWeekStart, weekEnd: activeWeekEnd } =
+      weekRange ?? getCurrentWeekRange();
     const balance = payout.balance ?? (payout.weekTotalDue - (payout.settledAmount ?? 0));
     const remaining = Math.max(0, balance);
     if (remaining <= 0) {
@@ -90,8 +89,8 @@ export default function RiderPayoutsPanel() {
 
     const result = await settleWeeklyPayout({
       riderId: payout.riderId,
-      weekStart,
-      weekEnd,
+      weekStart: activeWeekStart,
+      weekEnd: activeWeekEnd,
       notes: notes[payout.riderId] || undefined,
     });
 

@@ -352,8 +352,13 @@ test.describe.serial('Post-hoc merge E2E', () => {
 
       // The rider must be ONLINE or dispatchOrder's batch branch blocks the
       // dispatch (by design E4: never strand a trip on an offline rider).
-      await riderPage.locator('button:has-text("GO ONLINE")').click();
-      await expect(riderPage.locator('text=Online & Ready')).toBeVisible({
+      // The seed already sets is_online: true, so the toggle may render
+      // GO OFFLINE — only click it when the app shows the offline state.
+      const onlineIndicator = riderPage.locator('text=Online & Ready');
+      const goOnline = riderPage.locator('button:has-text("GO ONLINE")');
+      await expect(onlineIndicator.or(goOnline)).toBeVisible({ timeout: 15000 });
+      if (await goOnline.isVisible()) await goOnline.click();
+      await expect(onlineIndicator).toBeVisible({
         timeout: 15000,
       });
       // The toggle syncs to the DB async — wait for it, or the dispatch
@@ -515,8 +520,15 @@ test.describe.serial('Post-hoc merge E2E', () => {
     const row = page.locator('tr', { hasText: riders.r1.phone });
     await expect(row).toBeVisible({ timeout: 30000 });
     const cells = await row.first().locator('td').allInnerTexts();
-    // cells: Rider | Orders | Delivery | Pickup | Bonus | Total Due | Action
-    const totalDue = Number(cells[5].replace(/[^0-9]/g, ''));
+    // Columns evolve (Penalty was added): resolve Balance by header, not index.
+    const headers = await row
+      .first()
+      .locator('xpath=ancestor::table')
+      .locator('thead th')
+      .allInnerTexts();
+    const balanceIdx = headers.findIndex((h) => /balance/i.test(h));
+    expect(balanceIdx).toBeGreaterThan(-1);
+    const totalDue = Number(cells[balanceIdx].replace(/[^0-9]/g, ''));
     // BUSINESS INVARIANT: the owner pays exactly the merged trip total —
     // not the solo total (the first-stop pickup must not be charged on top
     // of the trip earning that already carries the trip dead miles).
