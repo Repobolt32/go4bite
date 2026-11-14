@@ -766,26 +766,35 @@ describe('RiderDashboardPage', () => {
   });
 
   it('does not overlap poll requests (a hung poll skips the next tick)', async () => {
-    let resolveHanging!: (value: unknown) => void;
     mocks.getRiderDashboardData
       .mockResolvedValueOnce({ success: true, stats: defaultStats, activeOrders: [], authExpired: false })
-      .mockReturnValueOnce(new Promise((resolve) => { resolveHanging = resolve; }));
+      .mockReturnValueOnce(new Promise(() => {}));
 
     vi.useFakeTimers();
     try {
       render(<RiderDashboardPage />);
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       const afterMount = mocks.getRiderDashboardData.mock.calls.length;
 
+      // t=10s: first poll starts and hangs forever.
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
       expect(mocks.getRiderDashboardData.mock.calls.length).toBe(afterMount + 1);
 
-      // The first poll is still in flight; the next interval must be skipped.
-      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      // t=20s: the interval tick fires BEFORE the hung poll's 10s client
+      // timeout (verified: vitest 4.1.11 fake timers order same-deadline
+      // timers by scheduling time, and the interval reschedules before the
+      // timeout is created inside the previous tick). The tick sees
+      // pollInFlightRef true and skips; the timeout then releases the guard.
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
       expect(mocks.getRiderDashboardData.mock.calls.length).toBe(afterMount + 1);
 
-      resolveHanging({ success: true, stats: defaultStats, activeOrders: [], authExpired: false });
-      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      // t=30s: guard released at t=20s, polling resumes.
+      mocks.getRiderDashboardData.mockResolvedValue({
+        success: true, stats: defaultStats, activeOrders: [], authExpired: false,
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(mocks.getRiderDashboardData.mock.calls.length).toBe(afterMount + 2);
     } finally {
       vi.useRealTimers();
     }
