@@ -11,6 +11,7 @@ import { rateLimit } from '@/lib/rateLimit';
 import { CANCEL_FREE_WINDOW_SECONDS, computeCancellationRefund, resolveCancelStage, type CancelRefundPreview } from '@/lib/cancellation';
 import { loadCancellationFee } from '@/lib/orderSettings';
 import { headers } from 'next/headers';
+import { getClientIp } from '@/lib/clientIp';
 
 // BUG-064 follow-up: rate limits are scoped per (client, order) so independent
 // viewers of one shared tracking link never starve each other. The legacy
@@ -21,9 +22,7 @@ const LEGACY_READ_LIMIT = 20;
 async function clientKey(): Promise<string> {
   try {
     const h = await headers();
-    const forwarded = h.get('x-forwarded-for') ?? '';
-    const ip = forwarded.split(',')[0]?.trim();
-    return ip || 'unknown';
+    return getClientIp(h);
   } catch {
     // No request scope (e.g. direct invocation in tests): fall back to a
     // shared per-order bucket rather than failing.

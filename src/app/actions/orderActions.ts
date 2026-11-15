@@ -1376,6 +1376,9 @@ export async function sendHelpMessage(orderId: string, message: string) {
     if (!message || message.trim() === '') {
       return { success: false, error: 'Help message cannot be empty' };
     }
+    if (message.length > 500) {
+      return { success: false, error: 'Help message too long (max 500 characters).' };
+    }
 
     const auth = await verifyCustomerSession();
     if (!auth.success || !auth.session) {
