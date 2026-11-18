@@ -134,6 +134,29 @@ describe('buildKOT pickup code', () => {
   });
 });
 
+describe('buildBill pickup code', () => {
+  it('prints the pickup code between the payment line and the footer', () => {
+    const p = makePrinterStub();
+    buildBill(p, { ...dto, pickupCode: '482913' });
+    expect(p.calls).toContain('println:PICKUP CODE: 482913');
+    const pay = p.calls.indexOf('println:Paid Online');
+    const code = p.calls.indexOf('println:PICKUP CODE: 482913');
+    const backLeft = p.calls.indexOf('alignLeft', code);
+    const footer = p.calls.findIndex((c) => c.includes('Thanks & Visit Again'));
+    expect(pay).toBeGreaterThan(-1);
+    expect(code).toBeGreaterThan(pay);
+    expect(backLeft).toBeGreaterThan(code);
+    expect(footer).toBeGreaterThan(backLeft);
+    expect(p.calls).toContain('cut');
+  });
+
+  it('prints no code line when the order has no active code', () => {
+    const p = makePrinterStub();
+    buildBill(p, dto);
+    expect(p.calls.some((c) => c.includes('PICKUP CODE'))).toBe(false);
+  });
+});
+
 describe('buildBill', () => {
   it('prints a TAX INVOICE with FSSAI, GSTIN, GST split and grand total', () => {
     const p = makePrinterStub();
