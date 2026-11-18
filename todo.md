@@ -1,10 +1,10 @@
 # TODO
 
-Last updated: 2026-11-14. Items 1–3 were found by the independent review of the 2026-11-13 rider-dashboard work (shipped in `b425406`, `d1b8417`, `b7c43b5`, `a517822`). **TDD implementation plan ready:** `docs/superpowers/plans/2026-11-14-rider-dashboard-review-fixes.md` (git-ignored). Item 4 is approval-gated and out of that plan's scope.
+Last updated: 2026-11-18. Items 1–3 were found by the independent review of the 2026-11-13 rider-dashboard work and are **FIXED** (commits noted per item). Item 4 is approval-gated and out of plan scope.
 
 ---
 
-## 1. Week earnings on Terminal can disagree with the Earnings tab (MEDIUM — product bug)
+## 1. Week earnings on Terminal can disagree with the Earnings tab (MEDIUM — product bug) — **FIXED** in `3a42b19`, `435611d`
 
 **Files:**
 - `src/app/actions/riderActions.server.ts` — `computeRiderStats` (week query ~:899-904, sums ~:912-921)
@@ -18,7 +18,7 @@ Last updated: 2026-11-14. Items 1–3 were found by the independent review of th
 
 ---
 
-## 2. A resolved DB error (not a hang) wipes live UI state (MEDIUM — product bug)
+## 2. A resolved DB error (not a hang) wipes live UI state (MEDIUM — product bug) — **FIXED** in `151e539`
 
 **Files:**
 - `src/app/actions/riderActions.server.ts:1004-1043` — only rejected (timed-out) sections become `undefined`
@@ -31,7 +31,7 @@ Last updated: 2026-11-14. Items 1–3 were found by the independent review of th
 
 ---
 
-## 3. Poll-guard test is vacuous (MEDIUM — test defect)
+## 3. Poll-guard test is vacuous (MEDIUM — test defect) — **FIXED** in `c06da63`
 
 **File:** `src/app/rider/dashboard/page.test.tsx:768-792` (guard under test: `src/app/rider/dashboard/page.tsx:316-324`)
 
