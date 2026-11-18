@@ -66,6 +66,15 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 
 **Electron installer (SEC-7 / audit C1 — reworked 2026-10-09):** the installer no longer bundles `.env`. A packaged app reads owner-supplied JSON from `%APPDATA%/Resto Dashboard/env.json` (keys: any env var — `SUPABASE_SECRET_KEY`, `JWT_SECRET`, `NEXT_PUBLIC_RESTO_NAME`, `ELECTRON_SERVER_URL`, etc.) for the window title, tray, and the local standalone server. Ship/installer-verified: `release/` contains no `.env`.
 
+### VC-1.1 evidence (2026-11-18)
+
+- History scan for key names/private-key markers: clean — hits are source/docs/tests referencing key **names**, never values
+- Paths with markers: `.env.example` only (placeholder template, 0 live-looking values)
+- `.env` / `onboarding/` / `release/` history: none
+- Live-value grep in the current tree: clean — 0 live-looking values (`service_role`/`rzp_live_`/JWT hits are SQL policies, prefix detection, and fake test fixtures)
+- Local-only Cline checkpoint `refs/cline/checkpoints/1791803536734_w1170/2` (commit `feb1913`, never on a branch/remote): `vercel-prod.env` has empty secret values; its `VERCEL_OIDC_TOKEN` expired 2026-10-11T01:16:54Z
+- Decision: `clean; rotation only` — no history purge. Full log: `docs/plans/2026-10-30-trial-launch-ops-EVIDENCE.md`
+
 
 ## Per-Restaurant Clone Checklist (before restaurant #N goes live)
 
