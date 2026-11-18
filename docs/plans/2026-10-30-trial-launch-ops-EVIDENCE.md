@@ -24,6 +24,15 @@ Conclusion: history carries key **names** only (source/docs/tests), never live v
 
 ## Task 4 — pending (domain plumbing; owner deferred)
 
-## Task 5 — pending
+## Task 5 — T-3 require Electron for trial owner alerts (2026-11-18)
+
+Implementation was already present in the tree (copy at `src/components/admin/OrderSettingsForm.tsx:120-123`; decision section at `docs/DEPLOY-CHECKLIST.md` §"Owner order alerts (2026-10-31)"). Gate re-run against a local dev server (`next dev`, `http://localhost:3000`), Playwright sign-in with `ADMIN_PASSWORD` from `.env`.
+
+| Task | Gate | Command | Observed | Verdict |
+|------|------|---------|----------|---------|
+| 5 | O5a | `/admin/login` → `/admin/settings?tab=orders`, read rendered body text | exact sentence visible character-for-character: "Order alerts only fire while this dashboard is open or the Resto desktop app is running. Trials use the desktop app so the bell still rings with the tab closed." | PASS |
+| 5 | O5b | same page, scan body for owner web-push/email claims | no such claim found | PASS |
+| 5 | Step 3 | `npm run lint` | exit 0; 0 errors, 24 pre-existing warnings | PASS |
+| 5 | note | copy renders as plain slate text, not the plan's amber warning box (`mt-2 ... amber-50`); gate is copy-only, so styling deviation not required to change | PASS |
 
 ## Task 6 — pending
