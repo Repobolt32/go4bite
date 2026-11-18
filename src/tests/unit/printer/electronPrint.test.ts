@@ -122,6 +122,8 @@ describe('buildKOT pickup code', () => {
     const code = p.calls.indexOf('println:PICKUP CODE: 482913');
     expect(p.calls.indexOf('bold:true')).toBeLessThan(code);
     expect(p.calls.indexOf('doubleHeight')).toBeLessThan(code);
+    expect(p.calls.indexOf('normal')).toBeGreaterThan(code);
+    expect(p.calls.indexOf('bold:false')).toBeGreaterThan(code);
     expect(p.calls.indexOf('cut')).toBeGreaterThan(code);
     expect(p.calls.filter((c) => c === 'drawLine').length).toBe(2);
   });
@@ -145,6 +147,8 @@ describe('buildBill pickup code', () => {
     const footer = p.calls.findIndex((c) => c.includes('Thanks & Visit Again'));
     expect(pay).toBeGreaterThan(-1);
     expect(code).toBeGreaterThan(pay);
+    expect(p.calls.indexOf('normal', code)).toBeGreaterThan(code);
+    expect(p.calls.indexOf('bold:false', code)).toBeGreaterThan(code);
     expect(backLeft).toBeGreaterThan(code);
     expect(footer).toBeGreaterThan(backLeft);
     expect(p.calls).toContain('cut');
