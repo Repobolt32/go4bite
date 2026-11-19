@@ -145,6 +145,23 @@ describe('getOrderForPrint', () => {
     expect(otpMocks.decryptPickupOtp).toHaveBeenCalledWith('enc');
   });
 
+  it('attaches the active pickup code for a ready order too', async () => {
+    mockTables({ ...orderRow, order_status: 'ready' }, profileRow, { code_enc: 'enc', closed_at: null });
+    const res = await getOrderForPrint(ORDER_ID);
+    expect(res.success).toBe(true);
+    expect(res.data?.pickupCode).toBe('482913');
+    expect(otpMocks.decryptPickupOtp).toHaveBeenCalledWith('enc');
+  });
+
+  it('omits the code when it cannot be decrypted', async () => {
+    mockTables(orderRow, profileRow, { code_enc: 'enc', closed_at: null });
+    otpMocks.decryptPickupOtp.mockReturnValue(null);
+    const res = await getOrderForPrint(ORDER_ID);
+    expect(res.success).toBe(true);
+    expect(res.data?.pickupCode).toBeUndefined();
+    expect(otpMocks.decryptPickupOtp).toHaveBeenCalledWith('enc');
+  });
+
   it('omits the code when it is closed (dispatched or cancelled)', async () => {
     mockTables(orderRow, profileRow, { code_enc: 'enc', closed_at: '2026-10-09T07:05:00.000Z' });
     const res = await getOrderForPrint(ORDER_ID);

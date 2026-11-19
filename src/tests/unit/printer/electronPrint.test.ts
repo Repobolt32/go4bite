@@ -120,8 +120,10 @@ describe('buildKOT pickup code', () => {
     buildKOT(p, { ...dto, pickupCode: '482913' });
     expect(p.calls).toContain('println:PICKUP CODE: 482913');
     const code = p.calls.indexOf('println:PICKUP CODE: 482913');
-    expect(p.calls.indexOf('bold:true')).toBeLessThan(code);
-    expect(p.calls.indexOf('doubleHeight')).toBeLessThan(code);
+    const before = p.calls.slice(0, code);
+    expect(before.lastIndexOf('alignCenter')).toBeGreaterThan(before.lastIndexOf('alignLeft'));
+    expect(before).toContain('bold:true');
+    expect(before).toContain('doubleHeight');
     expect(p.calls.indexOf('normal')).toBeGreaterThan(code);
     expect(p.calls.indexOf('bold:false')).toBeGreaterThan(code);
     expect(p.calls.indexOf('cut')).toBeGreaterThan(code);
@@ -143,6 +145,10 @@ describe('buildBill pickup code', () => {
     expect(p.calls).toContain('println:PICKUP CODE: 482913');
     const pay = p.calls.indexOf('println:Paid Online');
     const code = p.calls.indexOf('println:PICKUP CODE: 482913');
+    const before = p.calls.slice(0, code);
+    expect(before.lastIndexOf('alignCenter')).toBeGreaterThan(before.lastIndexOf('alignLeft'));
+    expect(before.lastIndexOf('bold:true')).toBeGreaterThan(before.lastIndexOf('bold:false'));
+    expect(before.lastIndexOf('doubleHeight')).toBeGreaterThan(before.lastIndexOf('normal'));
     const backLeft = p.calls.indexOf('alignLeft', code);
     const footer = p.calls.findIndex((c) => c.includes('Thanks & Visit Again'));
     expect(pay).toBeGreaterThan(-1);
