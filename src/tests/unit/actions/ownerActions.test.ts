@@ -1638,6 +1638,7 @@ describe('ownerActions', () => {
     it('rejects non-integer and out-of-range windows', async () => {
       await expect(updateAutoRejectMinutes(1.5)).resolves.toMatchObject({ success: false });
       await expect(updateAutoRejectMinutes(0)).resolves.toMatchObject({ success: false });
+      await expect(updateAutoRejectMinutes(5)).resolves.toMatchObject({ success: false });
       await expect(updateAutoRejectMinutes(121)).resolves.toMatchObject({ success: false });
       expect(mocks.mockFrom).not.toHaveBeenCalled();
     });
@@ -2648,7 +2649,7 @@ describe('ownerActions', () => {
           }),
         } as unknown as ReturnType<typeof mocks.mockFrom>);
 
-      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const { runRefundRecovery } = await import('@/lib/refundRecovery');
       const result = await runRefundRecovery();
       expect(result.failed).toBe(1);
       expect(result.reverted).toBe(0);
@@ -2669,7 +2670,7 @@ describe('ownerActions', () => {
           }),
         } as unknown as ReturnType<typeof mocks.mockFrom>);
 
-      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const { runRefundRecovery } = await import('@/lib/refundRecovery');
       const result = await runRefundRecovery();
       expect(result.success).toBe(false);
       expect(result.error).toBe('read failed');
@@ -2708,7 +2709,7 @@ describe('ownerActions', () => {
           }),
         } as unknown as ReturnType<typeof mocks.mockFrom>);
 
-      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const { runRefundRecovery } = await import('@/lib/refundRecovery');
       const result = await runRefundRecovery();
 
       expect(result.success).toBe(true);
@@ -2773,7 +2774,7 @@ describe('ownerActions', () => {
         } as unknown as ReturnType<typeof mocks.mockFrom>;
       });
 
-      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const { runRefundRecovery } = await import('@/lib/refundRecovery');
       const result = await runRefundRecovery();
 
       expect(result.success).toBe(true);
@@ -2841,7 +2842,7 @@ describe('ownerActions', () => {
         } as unknown as ReturnType<typeof mocks.mockFrom>;
       });
 
-      const { runRefundRecovery } = await import('@/app/actions/ownerActions');
+      const { runRefundRecovery } = await import('@/lib/refundRecovery');
       const result = await runRefundRecovery();
 
       expect(result.success).toBe(true);
