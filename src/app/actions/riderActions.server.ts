@@ -30,6 +30,11 @@ const RIDER_DB_TIMEOUT_MS = 6_000;
 // VC-5.3) and the pickup code was verified at handover.
 const DELIVERY_ARRIVAL_TOLERANCE_KM = 0.2;
 
+// A stored fix is only delivery proof if it is recent. Background tracking
+// writes every 10 s; 60 s tolerates a few missed writes while rejecting a
+// GPS-denied fallback to an old fix. Owner override is the audited escape hatch.
+const DELIVERY_LOCATION_MAX_AGE_MS = 60_000;
+
 
 export async function verifyRiderExists(riderId: string, sessionToken?: string): Promise<{ success: boolean; error?: string }> {
   try {
@@ -725,9 +730,24 @@ export async function markOrderAsDeliveredRider(sessionToken: string, orderId: s
   // address. Missing/implausible GPS is treated as no proof (fail closed).
   const { data: rider } = await supabaseAdmin
     .from('riders')
-    .select('current_location')
+    .select('current_location, location_updated_at')
     .eq('id', riderId)
     .single();
+
+  const locationUpdatedAt = rider?.location_updated_at;
+  const locationAgeMs = typeof locationUpdatedAt === 'string'
+    ? Date.now() - new Date(locationUpdatedAt).getTime()
+    : Number.NaN;
+  if (!Number.isFinite(locationAgeMs) || locationAgeMs > DELIVERY_LOCATION_MAX_AGE_MS) {
+    logger.warn('[markOrderAsDeliveredRider] refused: rider location stale', {
+      orderId,
+      riderId,
+      locationUpdatedAt,
+      locationAgeMs,
+    });
+    return { success: false, error: 'Delivery proof missing: rider location unavailable' };
+  }
+
   const loc = rider?.current_location as { lat?: unknown; lng?: unknown } | null;
   const riderLat = loc?.lat;
   const riderLng = loc?.lng;

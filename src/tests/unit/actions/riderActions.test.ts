@@ -273,9 +273,31 @@ describe('riderActions', () => {
   const mockRiderLocationQuery = {
     select: () => ({
       eq: () => ({
-        single: () => Promise.resolve({ data: { current_location: { lat: 24.79, lng: 85.01 } }, error: null })
-      })
-    })
+        single: () => Promise.resolve({
+          data: {
+            current_location: { lat: 24.79, lng: 85.01 },
+            location_updated_at: new Date().toISOString(),
+          },
+          error: null,
+        }),
+      }),
+    }),
+  };
+
+  const STALE_LOCATION_AGE_MS = 2 * 60 * 60 * 1000;
+
+  const mockStaleRiderLocationQuery = {
+    select: () => ({
+      eq: () => ({
+        single: () => Promise.resolve({
+          data: {
+            current_location: { lat: 24.79, lng: 85.01 },
+            location_updated_at: new Date(Date.now() - STALE_LOCATION_AGE_MS).toISOString(),
+          },
+          error: null,
+        }),
+      }),
+    }),
   };
 
   function mockCandidateQuery(data: unknown) {
@@ -1516,6 +1538,71 @@ describe('riderActions', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBe('RPC failed');
+    });
+
+    it('refuses a stale stored fix even when it is at the drop pin', async () => {
+      mockRiderExists();
+      mocks.mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            single: () => Promise.resolve({
+              data: {
+                rider_id: VALID_RIDER_ID,
+                order_status: 'out_for_delivery',
+                rider_earning: 650,
+                lat: 24.79,
+                lng: 85.01,
+                pickup_otp_verified_at: '2026-10-19T10:00:00.000Z',
+              },
+              error: null,
+            }),
+          }),
+        }),
+      });
+      mocks.mockFrom.mockReturnValueOnce(mockStaleRiderLocationQuery);
+
+      const result = await markOrderAsDeliveredRider('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Delivery proof missing: rider location unavailable');
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('refuses a stored fix with no freshness timestamp', async () => {
+      mockRiderExists();
+      mocks.mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            single: () => Promise.resolve({
+              data: {
+                rider_id: VALID_RIDER_ID,
+                order_status: 'out_for_delivery',
+                rider_earning: 650,
+                lat: 24.79,
+                lng: 85.01,
+                pickup_otp_verified_at: '2026-10-19T10:00:00.000Z',
+              },
+              error: null,
+            }),
+          }),
+        }),
+      });
+      mocks.mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            single: () => Promise.resolve({
+              data: { current_location: { lat: 24.79, lng: 85.01 } },
+              error: null,
+            }),
+          }),
+        }),
+      });
+
+      const result = await markOrderAsDeliveredRider('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Delivery proof missing: rider location unavailable');
+      expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
 
     it('rejects delivering batch stop 2 before stop 1 is delivered (F11)', async () => {
