@@ -1486,7 +1486,7 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
     if (status === 'refunded' && allowedPaidStates.includes(order.payment_status ?? '')) {
       paymentStatusPatch = { payment_status: 'refunded' };
     }
-    if (status === 'pending' && order.payment_status === 'paid') {
+    if (status === 'pending' && (order.payment_status === 'paid' || order.payment_status === 'refunded')) {
       paymentStatusPatch = { payment_status: 'requires_refund' };
     }
 

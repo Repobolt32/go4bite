@@ -177,7 +177,9 @@ Rider payout slab defaults come from migrations; edit them per clone in Admin Se
       `android/app/src/main/res/values/strings.xml`; the standardized
       `namespace`/`applicationId` in `android/app/build.gradle` stays unchanged.
       Build with `npm run build`, `npm run cap:sync`, then
-      `gradlew.bat assembleRelease`.
+      `gradlew.bat assembleRelease`. Signing material is never copied into a
+      clone: use the CI secrets or a local keystore kept outside the repo
+      (`%USERPROFILE%\.go4bite\android\` on Windows, `~/.go4bite/android/`).
 - [ ] Electron identity: `build.appId` and `build.productName` reflect the
       clone; `npm run electron:build`. The installer ships no `.env`.
 - [ ] Password recovery works: `npm run reset-password -- <RESTO-SLUG>` refuses

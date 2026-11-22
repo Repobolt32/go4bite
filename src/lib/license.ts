@@ -65,8 +65,8 @@ interface LicenseRow {
 /**
  * Plan dates are calendar days in IST (the business timezone), like
  * `plans.ts` does for quotas. Parsing server-local midnight made the
- * expiry drift by the host's UTC offset (S13). Missing dates are
- * unparseable, not "today" (S6).
+ * expiry drift by the host's UTC offset (S13). Missing/invalid dates are
+ * unparseable, not "today" — callers must treat NaN as locked (S6).
  */
 export function parsePlanExpiryMs(planDate: string | null | undefined): number {
   if (!planDate) return Number.NaN;
@@ -77,7 +77,7 @@ function evaluateState(row: LicenseRow | null): LicenseState {
   if (!row) return 'locked';
   if (!row.active) return 'locked';
   const expiryMs = parsePlanExpiryMs(row.plan_expiry);
-  if (Number.isNaN(expiryMs)) return 'fail_open';
+  if (Number.isNaN(expiryMs)) return 'locked';
   const now = Date.now();
   const graceEnd = expiryMs + GRACE_DAYS * 24 * 60 * 60 * 1000;
   if (expiryMs >= now) return 'active';
@@ -101,7 +101,7 @@ export function alertLicenseTransition(state: LicenseState): void {
   lastAlertedState = state;
   const detail =
     state === 'locked'
-      ? 'restaurant row missing/deactivated or plan expired past grace — orders are being refused'
+      ? 'restaurant row missing/deactivated, plan_expiry missing/invalid, or plan expired past grace — orders are being refused'
       : 'central license service unreachable — failing open';
   logger.error(
     `[license][ALERT] License state ${state}: ${detail}. Check the central restaurants row (restaurant_id, active, plan_expiry).`

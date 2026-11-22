@@ -246,8 +246,8 @@ Should be: works against old contract or fails with "refresh please" — never c
 
 ### 8. Plans, usage & license (SaaS layer) — new surfaces
 
-**8.1 Order quota boundary** — Hit the included-orders cap exactly (Starter 250, Growth 1000 / IST
-billing month).
+**8.1 Order quota boundary** — Hit the plan's included-orders cap exactly, in the IST
+billing month.
 Should be: usage counts the billing month in IST; boundary order +1 shows overage = 1 at the
 overage rate; legacy license without a plan = unlimited. Watch: UTC-vs-IST month spill;
 boundaries inclusive/exclusive off-by-one.

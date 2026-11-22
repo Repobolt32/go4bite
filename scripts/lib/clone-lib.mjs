@@ -76,6 +76,21 @@ export function shouldSkipCopy(entryName) {
   return SKIP.has(entryName);
 }
 
+/** Signing material must never be copied into a clone or committed. */
+export function isSensitiveKeyFile(fileName) {
+  const base = String(fileName).toLowerCase();
+  return /\.(keystore|p12|jks|pfx)$/.test(base) || /keystore.*password/.test(base);
+}
+
+export function shouldSkipCopyPath(relPath) {
+  const parts = String(relPath).split(/[\\/]+/).filter((part) => part && part !== '.');
+  if (!parts.length) return false;
+  if (shouldSkipCopy(parts[0])) return true;
+  if (parts[0] === 'android' && parts[1] === '.gradle') return true;
+  if (parts[0] === 'android' && parts[1] === 'app' && parts[2] === 'build') return true;
+  return isSensitiveKeyFile(parts[parts.length - 1]);
+}
+
 function xmlEscape(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

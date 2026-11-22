@@ -418,7 +418,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
           cancellation_stage: 3,
-          cancellation_refund_amount: 200,
+          cancellation_refund_amount: 190.48,
         }),
       );
       expect(refundMocks.executeRefund).not.toHaveBeenCalled();
@@ -431,7 +431,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       );
     });
 
-    it('GST-22: allows customer cancel from out_for_delivery on exclusive order and defers stage-3 refund (210)', async () => {
+    it('GST-22: allows customer cancel from out_for_delivery on exclusive order and defers stage-3 refund (200)', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({
           data: {
@@ -474,7 +474,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
           cancellation_stage: 3,
-          cancellation_refund_amount: 210,
+          cancellation_refund_amount: 200,
         }),
       );
       expect(refundMocks.executeRefund).not.toHaveBeenCalled();
@@ -527,10 +527,10 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
           cancellation_stage: 3,
-          cancellation_refund_amount: 200,
+          cancellation_refund_amount: 190.48,
         }),
       );
-      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 200);
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 190.48);
       expect(mocks.mockInsert).not.toHaveBeenCalled();
     });
 

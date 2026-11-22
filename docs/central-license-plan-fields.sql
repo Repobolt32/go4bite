@@ -13,7 +13,8 @@ ALTER TABLE public.restaurants
   ADD COLUMN IF NOT EXISTS locked_price_inr NUMERIC(10, 2);
 
 -- Optional: assign existing restaurants to a plan (uncomment and edit per restaurant).
--- Plan ids: 'starter' (250) | 'growth' (1000) | 'pro' (unlimited) | 'enterprise' (custom)
+-- Plan ids: 'starter' | 'growth' | 'pro' | 'enterprise'
+-- Included orders and rate are operator-assigned (docs/license-ops.md).
 -- UPDATE public.restaurants
---   SET plan_id = 'starter', included_orders = 250, overage_rate = 2.50
+--   SET plan_id = '<PLAN_ID>', included_orders = <INCLUDED_ORDERS>, overage_rate = <OVERAGE_RATE>
 --   WHERE plan_id IS NULL;

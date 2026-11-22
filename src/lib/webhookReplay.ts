@@ -1,7 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { logger } from "@/lib/logger";
 import { processRazorpayEvent, type RazorpayWebhookEvent } from "@/lib/webhookHandlers";
-import { finalizeWebhookEvent } from "@/lib/webhookEventLedger";
+import { claimWebhookEvent, finalizeWebhookEvent } from "@/lib/webhookEventLedger";
 
 export interface WebhookReplaySummary {
   replayed: number;
@@ -14,7 +14,7 @@ export async function replayStaleWebhookEvents(): Promise<WebhookReplaySummary> 
 
   const { data: rows, error } = await supabaseAdmin
     .from("webhook_events")
-    .select("event_id, payload")
+    .select("event_id, event_type, payload")
     .in("status", ["processing", "failed"])
     .lt("updated_at", cutoff)
     .lt("attempts", 25)
@@ -35,12 +35,21 @@ export async function replayStaleWebhookEvents(): Promise<WebhookReplaySummary> 
 
   for (const row of rows ?? []) {
     if (!row.payload || typeof row.payload !== "object") continue;
+
+    // Re-claim through the ledger so attempts increments and a concurrent
+    // delivery (or another replayer) cannot run the same event twice.
+    const claim = await claimWebhookEvent(row.event_id, row.event_type, row.payload);
+    if (claim !== "claimed" && claim !== "reclaim") continue;
+
     summary.replayed++;
     try {
-      const handlerStatus = await processRazorpayEvent(row.payload as unknown as RazorpayWebhookEvent);
-      if (handlerStatus >= 500) {
-        await finalizeWebhookEvent(row.event_id, "failed", `replayer handler exited ${handlerStatus}`);
+      const outcome = await processRazorpayEvent(row.payload as unknown as RazorpayWebhookEvent);
+      if (outcome.status >= 500) {
+        await finalizeWebhookEvent(row.event_id, "failed", `replayer handler exited ${outcome.status}`);
         summary.failed++;
+      } else if (outcome.ledgerNote) {
+        await finalizeWebhookEvent(row.event_id, "processed", outcome.ledgerNote);
+        summary.ok++;
       } else {
         await finalizeWebhookEvent(row.event_id, "processed");
         summary.ok++;

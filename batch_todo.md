@@ -106,7 +106,7 @@ Method: human walkthrough of every actor path (customer, owner, rider, platform)
 
 ### P7 — Overage billing counts orders that never happened
 - **Area:** Billing / trust
-- **Evidence:** `src/app/actions/usageActions.ts:50-54` counts **all** orders with `deleted_at IS NULL` since the IST month start — including cancelled, auto-cancelled, failed-payment, refunded and unpaid orders. Overage is ₹2.50/order (`src/lib/plans.ts`).
+- **Evidence:** `src/app/actions/usageActions.ts:50-54` counts **all** orders with `deleted_at IS NULL` since the IST month start — including cancelled, auto-cancelled, failed-payment, refunded and unpaid orders. Overage follows the plan catalog (`src/lib/plans.ts`).
 - **Path:** A restaurant with many cancellations/failed online payments is billed for them.
 - **Impact:** Overcharge and invoice disputes.
 - **Fix:** Define billable = delivered (and/or paid non-cancelled) and count only that.

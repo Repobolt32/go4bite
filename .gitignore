@@ -143,3 +143,6 @@ scripts/bin/
 
 # local agent config (never commit)
 .claude/
+
+# security audit output (never commit/push)
+/AUDIT.md

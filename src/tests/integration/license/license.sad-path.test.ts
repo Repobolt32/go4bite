@@ -260,21 +260,22 @@ describe('license sad path (live central DB)', () => {
     }
   });
 
-  it('S6: plan_expiry = NULL → fail_open (orders flow) — flagged free-forever loophole', async () => {
+  it('S6: plan_expiry = NULL → locked, orders refused (free-forever loophole closed)', async () => {
     await seedCentralRow({ active: true, plan_expiry: null });
     resetLicenseCache();
     try {
       const { state } = await checkLicense();
-      expect(state).toBe('fail_open');
+      expect(state).toBe('locked');
       const result = await createOrder(validCodInput);
-      expect(result.success).toBe(true);
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error).toContain('temporarily unavailable');
     } finally {
       await restoreTestRow();
       resetLicenseCache();
     }
   });
 
-  it('S7: garbage expiry string → fail_open', async () => {
+  it('S7: garbage expiry string → locked', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify([{ plan_expiry: 'garbage', active: true }]), {
         status: 200,
@@ -283,7 +284,7 @@ describe('license sad path (live central DB)', () => {
     );
     try {
       const { state } = await checkLicense();
-      expect(state).toBe('fail_open');
+      expect(state).toBe('locked');
     } finally {
       fetchSpy.mockRestore();
     }

@@ -44,7 +44,8 @@ describe('OnboardingForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /create/i }));
     await waitFor(() => expect(provision).toHaveBeenCalled());
     expect(await screen.findByText(/npm run clone -- spice-garden/i)).toBeInTheDocument();
-    expect(await screen.findByText(/generated-pass-1234/i)).toBeInTheDocument();
+    expect(screen.queryByText(/generated-pass-1234/i)).toBeNull();
+    expect(await screen.findByText(/clone script sets it/i)).toBeInTheDocument();
   });
 
   it('surfaces action errors', async () => {

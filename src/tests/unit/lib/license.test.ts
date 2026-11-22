@@ -191,14 +191,35 @@ describe('license', () => {
     }
   });
 
-  // Guard (already passes at HEAD): pins current fail-open behavior; not red-first.
-  it('treats a missing plan_expiry as unparseable (fail-open, not active)', async () => {
+  it('treats a missing plan_expiry as locked, not fail-open (free-forever loophole)', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       mockRow({ plan_expiry: null, active: true });
       const { checkLicense, parsePlanExpiryMs } = await import('@/lib/license');
       expect(Number.isNaN(parsePlanExpiryMs(null))).toBe(true);
-      expect((await checkLicense()).state).toBe('fail_open');
+      expect((await checkLicense()).state).toBe('locked');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('treats a blank plan_expiry as locked', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockRow({ plan_expiry: '', active: true });
+      const { checkLicense } = await import('@/lib/license');
+      expect((await checkLicense()).state).toBe('locked');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('treats an unparseable plan_expiry as locked', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockRow({ plan_expiry: 'garbage', active: true });
+      const { checkLicense } = await import('@/lib/license');
+      expect((await checkLicense()).state).toBe('locked');
     } finally {
       errSpy.mockRestore();
     }

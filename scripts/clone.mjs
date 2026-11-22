@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { assertSlug, renamePackageJson, renameElectronPackage, renameStringsXml, composeCloneEnv, shouldSkipCopy, randomSecret, resolveCloneSupabase } from './lib/clone-lib.mjs';
+import { assertSlug, renamePackageJson, renameElectronPackage, renameStringsXml, composeCloneEnv, shouldSkipCopyPath, randomSecret, resolveCloneSupabase } from './lib/clone-lib.mjs';
 
 const [slug, ...rest] = process.argv.slice(2);
 const dryRun = rest.includes('--dry-run');
@@ -51,9 +51,7 @@ fs.cpSync(root, dest, {
   filter: (src) => {
     const rel = path.relative(root, src);
     if (!rel) return true;
-    const first = rel.split(path.sep)[0];
-    if (first && shouldSkipCopy(first)) return false;
-    if (rel.startsWith('android' + path.sep + '.gradle') || rel.startsWith('android' + path.sep + 'app' + path.sep + 'build')) return false;
+    if (shouldSkipCopyPath(rel)) return false;
     if (path.basename(src).startsWith('.env')) return false; // .env is composed below
     return true;
   },

@@ -24,6 +24,7 @@ Manual fallback: `docs/clone-config.sql` + hand-editing `.env` still work.
 1. Clone must have `.env` with `CAPACITOR_SERVER_URL=https://<deploy>` (written by `npm run clone` if deployUrl was supplied — otherwise set it now).
 2. `npm run build && npm run cap:sync`
 3. `cd android && ./gradlew assembleRelease` (Windows: `.\gradlew.bat`)
+   - Signing keys are never stored in the repo. CI signs with `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD`; for a local signed build keep the keystore outside the tree at `%USERPROFILE%\.go4bite\android\` (Windows) or `~/.go4bite/android/`. `npm run verify:static` rejects signing material inside the repo.
 4. Verify label: aapt dump badging → `<Restaurant> Rider`; package stays `com.resto.rider` (spec D5).
 5. Sideload to the rider's phone; uninstall/reinstall if a previous restaurant's APK used the same package id.
 
@@ -86,7 +87,11 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 
 ### Pricing
 - [ ] Set `DELIVERY_FEE_UPTO_2KM/3KM/5KM`, `AFTER_5KM_BASE`, `AFTER_5KM_PER_KM`, `DEAD_MILES_PER_KM`, `BONUS_6_ORDERS`, `BONUS_10_ORDERS` envs (defaults live in `src/lib/pricing.ts`; unset = current standard fees)
-- [ ] Subscription is flat â‚¹999/month, manual renewal â€” no trial, no auto-billing. Record the renewal date in the tracker.
+- [ ] Plans (manual renewal — no trial, no auto-billing):
+  - Starter ₹1,499 — 500 orders, rider app, 1 rider pool
+  - Growth ₹3,499 — 1,500 orders, batching/dispatch, settlements, reports
+  - Pro ₹7,999 — unlimited fair use, custom domain, WhatsApp notifications, priority support
+- [ ] Record the renewal date in the tracker.
 - Delivery fees are admin-tunable at runtime under **Admin → Settings → Delivery & fees** (5 slabs incl. after-5 base/per-km). The `DELIVERY_FEE_*` envs stay as boot-strap fallbacks: unset env = DB defaults (30/35/45 + 15/7), DB row wins after first save. Hours are set on the same tab — `open_time`/`close_time` blank = always open; set values gate checkout server-side.
 ### Owner order alerts (2026-10-31)
 - Decision: trials require the Resto desktop app (Electron) for order alerts.
@@ -110,5 +115,5 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 ## Plan / Quota (central license DB)
 
 - One time: run `docs/central-license-plan-fields.sql` on the CENTRAL license Supabase project.
-- Plan change (manual, owner-side): `UPDATE public.restaurants SET plan_id='growth', included_orders=1000, overage_rate=2.50, price_locked=false WHERE restaurant_id='<NEXT_PUBLIC_RESTO_ID>';` — visible on next dashboard load. Mid-month changes take effect immediately: usage is recomputed against the new `included_orders` each fetch, so credit accrual stops at swap time (credit-system.md Rule 5).
+- Plan change (manual, owner-side): `UPDATE public.restaurants SET plan_id='<PLAN_ID>', included_orders=<INCLUDED_ORDERS>, overage_rate=<OVERAGE_RATE>, price_locked=false WHERE restaurant_id='<NEXT_PUBLIC_RESTO_ID>';` — visible on next dashboard load. Mid-month changes take effect immediately: usage is recomputed against the new `included_orders` each fetch, so credit accrual stops at swap time (credit-system.md Rule 5).
 - NEVER add quota checks to order placement — overage is billing-only (see `credit-system.md`).

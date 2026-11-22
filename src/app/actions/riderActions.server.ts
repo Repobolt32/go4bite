@@ -22,7 +22,7 @@ import { withTimeout } from '@/lib/withTimeout';
 import { getCurrentMonthRange, getCurrentWeekRange } from '@/lib/weekRange';
 import type { OrderRecord } from '@/types/orders';
 
-const OFFER_REJECT_COOLDOWN_SECONDS = 300;
+const OFFER_REJECT_COOLDOWN_SECONDS = 40;
 const RIDER_DB_TIMEOUT_MS = 6_000;
 
 // VC-5.2: a delivery is only payable when the rider is physically at the
@@ -1009,6 +1009,9 @@ export async function getRiderActiveOrders(riderId: string, sessionToken?: strin
   if (!isValidUUID(riderId) || !sessionToken) return { data: [], authExpired: false };
 
   const session = await verifyRiderToken(sessionToken);
+  if (session.unavailable) {
+    return { data: [], authExpired: false };
+  }
   if (!session.success || session.session?.id !== riderId) {
     return { data: [], authExpired: true };
   }
@@ -1058,6 +1061,10 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
   } catch (err) {
     logger.error('[RiderActions] dashboard token verification failed or timed out', err);
     return { success: false, authExpired: false, error: 'Dashboard refresh timed out' };
+  }
+
+  if (session.unavailable) {
+    return { success: false, authExpired: false, error: 'Dashboard refresh temporarily unavailable' };
   }
 
   if (!session.success || session.session?.id !== riderId) {

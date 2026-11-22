@@ -72,4 +72,58 @@ describe.skipIf(!isDBConfigured)('P3 auto-reject window honours the owner settin
       }
     }
   }, 30000);
+
+  it('defaults the auto-reject window to 30 minutes', async () => {
+    const client = new pg.Client({
+      connectionString: dbUrl,
+      ssl: { rejectUnauthorized: false },
+    });
+    await client.connect();
+    try {
+      const res = await client.query(
+        `SELECT column_default FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'restaurant_settings'
+           AND column_name = 'auto_reject_minutes'`
+      );
+      expect(String(res.rows[0]?.column_default)).toContain('30');
+    } finally {
+      await client.end();
+    }
+  }, 30000);
+
+  it('keeps a 10-minute-old COD order alive even if the stored window is below the floor', async () => {
+    const client = new pg.Client({
+      connectionString: dbUrl,
+      ssl: { rejectUnauthorized: false },
+    });
+    await client.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'UPDATE public.restaurant_settings SET auto_reject_minutes = $1 WHERE id = 1',
+        [5]
+      );
+      const inserted = await client.query(
+        `INSERT INTO public.orders
+           (customer_name, customer_phone, delivery_address, payment_method,
+            total_amount, items, order_status, created_at)
+         VALUES ('ZZ-FLOOR', '9000000002', 'P3 VC address', 'cod', 100, '[]'::jsonb,
+                 'confirmed', now() - INTERVAL '10 minutes')
+         RETURNING id`
+      );
+      await client.query('SELECT public.auto_reject_expired_orders()');
+      const status = await client.query(
+        'SELECT order_status FROM public.orders WHERE id = $1',
+        [inserted.rows[0].id]
+      );
+      expect(status.rows[0]).toMatchObject({ order_status: 'confirmed' });
+    } finally {
+      try {
+        await client.query('ROLLBACK');
+      } finally {
+        await client.end();
+      }
+    }
+  }, 30000);
 });

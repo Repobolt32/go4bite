@@ -38,7 +38,17 @@ export interface RazorpayWebhookEvent {
   created_at?: number;
 }
 
-export async function processRazorpayEvent(event: RazorpayWebhookEvent): Promise<number> {
+export interface RazorpayEventOutcome {
+  status: number;
+  /** Persisted to the webhook ledger even when the event is acked. */
+  ledgerNote?: string;
+}
+
+function toOutcome(result: number | RazorpayEventOutcome): RazorpayEventOutcome {
+  return typeof result === "number" ? { status: result } : result;
+}
+
+export async function processRazorpayEvent(event: RazorpayWebhookEvent): Promise<RazorpayEventOutcome> {
   switch (event.event) {
     case "payment.captured": {
       const razorpay_order_id = event.payload?.payment?.entity?.order_id;
@@ -46,10 +56,10 @@ export async function processRazorpayEvent(event: RazorpayWebhookEvent): Promise
 
       if (!razorpay_order_id || !razorpay_payment_id) {
         logger.error("[Webhook] payment.captured: missing order_id or payment_id");
-        return 400;
+        return { status: 400 };
       }
 
-      return await handlePaymentCaptured(razorpay_order_id, razorpay_payment_id);
+      return { status: await handlePaymentCaptured(razorpay_order_id, razorpay_payment_id) };
     }
 
     case "refund.created":
@@ -58,9 +68,9 @@ export async function processRazorpayEvent(event: RazorpayWebhookEvent): Promise
       const refund = event.payload?.refund?.entity;
       if (!refund?.payment_id || !refund.id) {
         logger.error(`[Webhook] ${event.event}: missing payment_id or refund id`);
-        return 400;
+        return { status: 400 };
       }
-      return await handleRefundEvent(event.event, refund.payment_id, refund.id);
+      return toOutcome(await handleRefundEvent(event.event, refund.payment_id, refund.id));
     }
 
     case "payment.failed": {
@@ -70,15 +80,15 @@ export async function processRazorpayEvent(event: RazorpayWebhookEvent): Promise
 
       if (!razorpay_order_id) {
         logger.error("[Webhook] payment.failed: missing order_id");
-        return 400;
+        return { status: 400 };
       }
 
-      return await handlePaymentFailed(razorpay_order_id, razorpay_payment_id, error_description);
+      return toOutcome(await handlePaymentFailed(razorpay_order_id, razorpay_payment_id, error_description));
     }
 
     default:
       logger.log(`[Webhook] Unhandled event type: ${event.event} — acknowledged.`);
-      return 200;
+      return { status: 200 };
   }
 }
 
@@ -319,16 +329,29 @@ async function handlePaymentFailed(
   razorpay_order_id: string,
   razorpay_payment_id: string | undefined,
   error_description: string
-): Promise<number> {
+): Promise<number | RazorpayEventOutcome> {
   const { data: order, error } = await supabaseAdmin
     .from("orders")
     .select("id, payment_status")
     .eq("razorpay_order_id", razorpay_order_id)
     .single();
 
-  if (error || !order) {
-    logger.error(`[Webhook] payment.failed: Order not found for razorpay_order_id=${razorpay_order_id}`);
+  if (error && (error as { code?: string }).code !== "PGRST116") {
+    logger.error(
+      `[Webhook] payment.failed: order lookup failed for razorpay_order_id=${razorpay_order_id}`,
+      error
+    );
     return 500;
+  }
+
+  if (!order) {
+    // Payment never reached an order we own: Razorpay retrying cannot change
+    // that, so ack and record why in the ledger instead of retrying forever.
+    logger.error(`[Webhook] payment.failed: Order not found for razorpay_order_id=${razorpay_order_id} — acknowledged.`);
+    return {
+      status: 200,
+      ledgerNote: `payment.failed: no order for razorpay_order_id=${razorpay_order_id} (payment=${razorpay_payment_id ?? "unknown"})`,
+    };
   }
 
   // Only mark failed if not already paid (idempotent — don't overwrite a successful payment)
@@ -378,18 +401,31 @@ async function handlePaymentFailed(
  * authoritative lifetime `amount_refunded`, which is compared against the
  * order's entitlement (resolveRefundAmountPaise) before anything is closed.
  */
-async function handleRefundEvent(event: string, razorpay_payment_id: string, refund_id: string): Promise<number> {
+async function handleRefundEvent(
+  event: string,
+  razorpay_payment_id: string,
+  refund_id: string
+): Promise<number | RazorpayEventOutcome> {
   const { data: order, error } = await supabaseAdmin
     .from("orders")
     .select("id, payment_status, cancellation_refund_amount, restaurant_id")
     .eq("razorpay_payment_id", razorpay_payment_id)
     .single();
 
-  if (error || !order) {
+  if (error && (error as { code?: string }).code !== "PGRST116") {
+    logger.error(`[Webhook] ${event}: order lookup failed for payment ${razorpay_payment_id}`, error);
+    return 500;
+  }
+
+  if (!order) {
     // Untraceable provider refund (HUNT-013 orphan): log loudly, ack so the
-    // event is not retried forever; the reconcile cron surfaces it.
+    // event is not retried forever; the ledger keeps the reason and the
+    // reconcile cron surfaces it.
     logger.error(`[Webhook] ${event}: no DB order for payment ${razorpay_payment_id} (refund ${refund_id})`);
-    return 200;
+    return {
+      status: 200,
+      ledgerNote: `orphan refund: no order for payment ${razorpay_payment_id} (${event}, refund ${refund_id})`,
+    };
   }
 
   if (event === "refund.processed") {

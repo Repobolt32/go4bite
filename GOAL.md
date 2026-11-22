@@ -32,14 +32,14 @@
 **Plan (authoritative):** `docs/plans/2026-09-27-order-quota-plans.md` — 7 tasks, TDD, exact code + tests + per-task commits:
 
 - [x] **Task 1: License plan fields** (`efc619d`) — `src/lib/license.ts` `select=*` + `LicenseRow` + `getLicensePlanInfo()`; `docs/central-license-plan-fields.sql`; `docs/DEPLOY-CHECKLIST.md` Plan/Quota section. Tests: 14/14 in `license.test.ts` (9 old unchanged + 5 new).
-- [x] **Task 2: Plan catalog + billing math** (`846ec0d`) — `src/lib/plans.ts` (starter ₹999/250, growth ₹2999/1000, pro ₹6999/unlimited, `computeOverage` ₹2.50/order, IST billing helpers) + `plans.test.ts` 12/12.
+- [x] **Task 2: Plan catalog + billing math** (`846ec0d`) — `src/lib/plans.ts` (starter/growth/pro catalog, `computeOverage`, IST billing helpers) + `plans.test.ts` 12/12.
 - [x] **Task 3: getMonthlyUsage() server action** (`3f36404`) — `src/app/actions/usageActions.ts` derives count from `orders` (IST month, UTC+5:30), advisory only + `usageActions.test.ts` 8/8.
 - [x] **Task 4: Dashboard banner** (`bf4db6d`) — `src/components/owner/PlanUsageBanner.tsx` (renders null on failure) wired into `OwnerDashboardClient.tsx`; `usageActions` mock added to `OwnerDashboardClient` / `OwnerDashboard.timer` / `MergeAlertDashboard` tests — all green unchanged. `PlanUsageBanner.test.tsx` 6/6.
 - [x] **Task 5: /admin/plan page** (`f8a44f6`) — `PlanUsagePanel` (plan card, manual UPI statement, renewal notice, Pro fair-use) + `src/app/admin/plan/page.tsx` + "My Plan" nav in `src/app/admin/layout.tsx`. `PlanUsagePanel.test.tsx` 8/8; `AdminLayout.test.tsx` fixed (lucide mock needed `CreditCard`) → 10/10 combined.
 - [x] **Task 6: Never-block source guard** (`67ae3f9`) — `src/tests/unit/actions/quota-no-gate.test.ts` (3/3 pass; **verified it FAILS when a quota reference is injected into `orderActions.ts`, restored clean**); `todo.md` quota sections checked off with per-item status notes.
 - [x] **Task 7: Full verification & push** (`f09799e`) — `npm run lint` 0 errors / 23 warnings (exact baseline after dropping one unused import), `npm run test` **1282 passed / 12 skipped / 0 failed** (baseline 1231 → +51 new), `npm run build` passes (`/admin/plan` route emitted). Pushed `3d5984b..f09799e` → `origin`.
 
-**Locked decisions:** derive from `orders` (never a separate counter); legacy license = unlimited; UI failure = render nothing (never gate); manual UPI only; no Razorpay SaaS code; copy rules — owner sees "₹155 overage (₹387.50)", customer-facing billing block is informational only. **All held.**
+**Locked decisions:** derive from `orders` (never a separate counter); legacy license = unlimited; UI failure = render nothing (never gate); manual UPI only; no Razorpay SaaS code; copy rules — owner sees the computed overage amount, customer-facing billing block is informational only. **All held.**
 
 ---
 

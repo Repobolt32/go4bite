@@ -414,6 +414,41 @@ describe('RiderDashboardPage', () => {
     expect(screen.queryByText(/Session Expired/)).not.toBeInTheDocument();
   });
 
+  it('three consecutive unavailable polls keep state and do not log out', async () => {
+    mocks.getRiderDashboardData
+      .mockResolvedValueOnce({
+        success: true,
+        stats: defaultStats,
+        activeOrders: [],
+        authExpired: false,
+      })
+      .mockResolvedValue({
+        success: false,
+        authExpired: false,
+        error: 'Dashboard refresh temporarily unavailable',
+      });
+    render(<RiderDashboardPage />);
+
+    await screen.findByTestId('terminal-view');
+    await waitFor(() => expect(terminalViewProps.current?.stats).toEqual(defaultStats));
+
+    for (let i = 0; i < 3; i++) {
+      const btn = screen.queryByTitle('Refresh') as HTMLButtonElement | null;
+      if (!btn) break;
+      await act(async () => { fireEvent.click(btn); });
+      await waitFor(() => {
+        const again = screen.queryByTitle('Refresh') as HTMLButtonElement | null;
+        if (!again) return;
+        expect(again).toBeEnabled();
+      });
+    }
+
+    expect(mocks.getRiderDashboardData.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(mockPush).not.toHaveBeenCalledWith('/rider/login');
+    expect(screen.queryByText(/Session Expired/)).not.toBeInTheDocument();
+    expect(terminalViewProps.current?.stats).toEqual(defaultStats);
+  });
+
   it('a thrown network error during refresh does not redirect to login (VC6)', async () => {
     mocks.getRiderDashboardData.mockRejectedValue(new Error('network down'));
     render(<RiderDashboardPage />);

@@ -92,7 +92,9 @@ export default function OnboardingForm({ apiKey }: Props) {
         <div className="p-3 bg-store-bg rounded-xl border border-black/5">
           <code className="text-store-accent text-sm">{result.cloneCommand}</code>
         </div>
-        <p className="text-sm text-store-muted">Admin password: <span className="text-store-ink font-mono">{result.adminPassword}</span></p>
+        <p className="text-sm text-store-muted">
+          Admin password: the clone script sets it — it uses <code>CLONE_ADMIN_PASSWORD</code> if set, otherwise prints a generated one.
+        </p>
         <p className="text-sm text-store-muted">Expiry: {result.expiryDate}</p>
         <p className="text-sm text-store-muted">Menu items: {result.menuItems}</p>
         <p className="text-sm text-amber-700 bg-amber-50 border border-amber-100 p-3 rounded-xl">

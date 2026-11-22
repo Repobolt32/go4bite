@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { slugify, assertSlug, renamePackageJson, renameStringsXml, composeCloneEnv, shouldSkipCopy, resolveCloneSupabase, isValidSupabaseUrl, isValidSupabaseKey } from '../../../../scripts/lib/clone-lib.mjs';
+import { slugify, assertSlug, renamePackageJson, renameStringsXml, composeCloneEnv, shouldSkipCopy, shouldSkipCopyPath, isSensitiveKeyFile, resolveCloneSupabase, isValidSupabaseUrl, isValidSupabaseKey } from '../../../../scripts/lib/clone-lib.mjs';
 
 const LEGACY_JWT = role => {
   const payload = Buffer.from(JSON.stringify({ role })).toString('base64url');
@@ -191,5 +191,31 @@ describe('shouldSkipCopy', () => {
     expect(shouldSkipCopy('onboarding')).toBe(true);
     expect(shouldSkipCopy('redirect-app')).toBe(true);
     expect(shouldSkipCopy('src')).toBe(false);
+  });
+});
+
+describe('sensitive signing artifacts', () => {
+  it('detects keystore/password files by basename', () => {
+    expect(isSensitiveKeyFile('release.keystore')).toBe(true);
+    expect(isSensitiveKeyFile('release.keystore.password.txt')).toBe(true);
+    expect(isSensitiveKeyFile('upload.p12')).toBe(true);
+    expect(isSensitiveKeyFile('upload.jks')).toBe(true);
+    expect(isSensitiveKeyFile('upload.pfx')).toBe(true);
+    expect(isSensitiveKeyFile('README.md')).toBe(false);
+  });
+
+  it('skips signing artifacts anywhere in the tree', () => {
+    expect(shouldSkipCopyPath('android/release.keystore')).toBe(true);
+    expect(shouldSkipCopyPath('android/release.keystore.password.txt')).toBe(true);
+    expect(shouldSkipCopyPath('android/app/upload.p12')).toBe(true);
+    expect(shouldSkipCopyPath('src/key.pfx')).toBe(true);
+    expect(shouldSkipCopyPath('android\\release.keystore')).toBe(true);
+  });
+
+  it('keeps the existing directory and Android build exclusions', () => {
+    expect(shouldSkipCopyPath('node_modules')).toBe(true);
+    expect(shouldSkipCopyPath('android/.gradle/cache')).toBe(true);
+    expect(shouldSkipCopyPath('android/app/build/outputs/apk/app-debug.apk')).toBe(true);
+    expect(shouldSkipCopyPath('android/app/src/main/AndroidManifest.xml')).toBe(false);
   });
 });

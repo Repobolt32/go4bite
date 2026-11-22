@@ -17,6 +17,11 @@ function fill(current: string, next: string, confirm: string) {
 describe('ChangePasswordForm', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('warns that changing the password signs out existing sessions', () => {
+    render(<ChangePasswordForm />);
+    expect(screen.getByText(/signs out every admin session/i)).toBeInTheDocument();
+  });
+
   it('blocks submit when confirm does not match', async () => {
     render(<ChangePasswordForm />);
     fill('old-password-1', 'brand-new-pass-123', 'different-pass-123');
