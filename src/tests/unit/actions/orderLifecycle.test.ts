@@ -103,7 +103,13 @@ describe('Order Lifecycle State Machine Tests', () => {
   const mockRiderLocationQuery = {
     select: () => ({
       eq: () => ({
-        single: () => Promise.resolve({ data: { current_location: { lat: 24.79, lng: 85.01 } }, error: null })
+        single: () => Promise.resolve({
+          data: {
+            current_location: { lat: 24.79, lng: 85.01 },
+            location_updated_at: new Date().toISOString(),
+          },
+          error: null,
+        })
       })
     })
   };
