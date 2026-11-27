@@ -79,6 +79,7 @@ export type OrderInput = {
   lat: number;
   lng: number;
   idempotency_key?: string;
+  whatsapp_opt_in?: boolean;
 };
 
 function normalizeOrderItems(
@@ -548,6 +549,9 @@ export async function createOrder(input: OrderInput) {
       quantity: row.quantity,
     }));
 
+    // Strict boolean coercion for WhatsApp updates consent
+    const whatsappOptIn = input.whatsapp_opt_in === true;
+
     // 1. Prepare atomic insert data
     const orderData = {
       id: generatedOrderId,
@@ -573,6 +577,7 @@ export async function createOrder(input: OrderInput) {
       delivery_code_required: true,
       delivery_code_hash: deliveryCodeBundle.hash,
       delivery_code_encrypted: deliveryCodeBundle.encrypted,
+      whatsapp_opt_in: whatsappOptIn,
     };
 
     const orderItemsData = normalized.map(item => ({
