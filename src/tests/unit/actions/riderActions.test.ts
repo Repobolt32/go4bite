@@ -66,6 +66,7 @@ const cookiesMocks = vi.hoisted(() => ({
 
 vi.mock('next/headers', () => ({
   cookies: () => cookiesMocks,
+  headers: vi.fn(async () => ({ get: () => '127.0.0.1' })),
 }));
 
 const authMocks = vi.hoisted(() => ({
@@ -95,7 +96,7 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
-vi.mock('@/app/actions/distanceActions', () => ({
+vi.mock('@/lib/distanceRoutes', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
   getGoogleMapsTripRouteData: distanceMocks.getGoogleMapsTripRouteData,
   getGoogleMapsRouteMatrixData: distanceMocks.getGoogleMapsRouteMatrixData,
@@ -257,6 +258,12 @@ describe('riderActions', () => {
     // Default single: resolve with a valid rider for verifyRiderExists
     mocks.mockSingle.mockResolvedValue({ data: { id: VALID_RIDER_ID }, error: null });
     mocks.mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+    mocks.mockRpc.mockImplementation(async (fn: string) => {
+      if (fn === 'consume_auth_attempt') {
+        return { data: { allowed: true, remaining: 5, retry_after_seconds: 0 }, error: null };
+      }
+      return { error: null };
+    });
   });
 
   const mockRiderQuery = {

@@ -5,7 +5,16 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { rateLimit } from '@/lib/rateLimit';
 import { revalidatePath } from 'next/cache';
 import { resolveBatchGate, estimateOnlyMatrixFetch, type GatePair } from '@/lib/batchMatrix';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { getClientIp } from '@/lib/clientIp';
+import {
+  consumeAuthAttempt,
+  clearAuthAttempts,
+  getHashedPhoneThrottleKey,
+  RIDER_LOGIN_PHONE_POLICY,
+  RIDER_LOGIN_IP_POLICY,
+  RIDER_LOGIN_GLOBAL_POLICY,
+} from '@/lib/authThrottle';
 import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
 
 import { calculateRiderPayout, computeSettlementBreakdown, type RiderPayoutConfig } from '@/lib/riderPayout';
@@ -126,6 +135,27 @@ export async function loginRider(phone: string, password: string) {
       return { success: false, error: 'Too many login attempts. Please try again in 1 minute.' };
     }
 
+    const clientHeaders = await headers();
+    const ip = getClientIp(clientHeaders);
+    const phoneKey = getHashedPhoneThrottleKey('rider:login:phone', cleanPhone);
+    const ipKey = `rider:login:ip:${ip}`;
+    const globalKey = 'rider:login:global';
+
+    const phoneThrottle = await consumeAuthAttempt(phoneKey, RIDER_LOGIN_PHONE_POLICY);
+    if (!phoneThrottle.allowed) {
+      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    }
+
+    const ipThrottle = await consumeAuthAttempt(ipKey, RIDER_LOGIN_IP_POLICY);
+    if (!ipThrottle.allowed) {
+      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    }
+
+    const globalThrottle = await consumeAuthAttempt(globalKey, RIDER_LOGIN_GLOBAL_POLICY);
+    if (!globalThrottle.allowed) {
+      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    }
+
     const { data: rider, error } = await supabaseAdmin
       .from('riders')
       .select('*')
@@ -148,6 +178,8 @@ export async function loginRider(phone: string, password: string) {
     if (!valid) {
       return { success: false, error: 'Invalid phone or password' };
     }
+
+    await clearAuthAttempts([phoneKey, ipKey]);
 
     const token = await signRiderSession({
       id: rider.id,

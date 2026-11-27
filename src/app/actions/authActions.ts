@@ -9,6 +9,14 @@ import { rateLimit } from '@/lib/rateLimit';
 import { getClientIp } from '@/lib/clientIp';
 import { logger } from '@/lib/logger';
 import { checkLicense } from '@/lib/license';
+import {
+  consumeAuthAttempt,
+  clearAuthAttempts,
+  ADMIN_LOGIN_IP_POLICY,
+  ADMIN_LOGIN_GLOBAL_POLICY,
+} from '@/lib/authThrottle';
+import { validatePasswordPolicy } from '@/lib/passwordPolicy';
+import { checkBreachedPassword } from '@/lib/breachedPassword';
 
 /**
  * Auth secrets are read per request, never at module scope.
@@ -85,6 +93,17 @@ export async function login(password: string) {
       return { success: false, error: 'Too many login attempts. Please try again in 1 minute.' };
     }
 
+    const ipKey = `admin:login:ip:${ip}`;
+    const globalKey = 'admin:login:global';
+    const ipThrottle = await consumeAuthAttempt(ipKey, ADMIN_LOGIN_IP_POLICY);
+    if (!ipThrottle.allowed) {
+      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    }
+    const globalThrottle = await consumeAuthAttempt(globalKey, ADMIN_LOGIN_GLOBAL_POLICY);
+    if (!globalThrottle.allowed) {
+      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    }
+
     const passwordOk = await verifyOwnerPassword(password, config.adminPassword);
     if (passwordOk === null) {
       logger.error('[login] Refusing login: no password verifier configured');
@@ -93,6 +112,8 @@ export async function login(password: string) {
     if (!passwordOk) {
       return { success: false, error: 'Invalid password' };
     }
+
+    await clearAuthAttempts(ipKey);
 
     const license = await checkLicense();
     // Grace means expired-but-recoverable: the owner must still be able to
@@ -150,9 +171,6 @@ export async function changePassword(currentPassword: string, newPassword: strin
     if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
       return { success: false, error: 'Current password is required' };
     }
-    if (typeof newPassword !== 'string' || newPassword.length < 8) {
-      return { success: false, error: 'New password must be at least 8 characters' };
-    }
 
     const config = getAuthConfig();
     const currentOk = await verifyOwnerPassword(currentPassword, config?.adminPassword ?? null);
@@ -161,6 +179,25 @@ export async function changePassword(currentPassword: string, newPassword: strin
     }
     if (!currentOk) {
       return { success: false, error: 'Current password is incorrect' };
+    }
+
+    const policyResult = validatePasswordPolicy(newPassword, {
+      currentPassword,
+      identifiers: ['owner', 'admin'],
+    });
+    if (!policyResult.valid) {
+      return { success: false, error: policyResult.error };
+    }
+
+    const breachStatus = await checkBreachedPassword(newPassword);
+    if (breachStatus === 'breached') {
+      return {
+        success: false,
+        error: 'This password has appeared in a data breach. Choose a stronger password.',
+      };
+    }
+    if (breachStatus === 'unavailable') {
+      logger.warn('[changePassword] Breached password check unavailable, proceeding');
     }
 
     const hashed = await bcrypt.hash(newPassword, 10);
