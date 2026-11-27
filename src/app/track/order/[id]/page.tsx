@@ -25,6 +25,7 @@ export default function SingleOrderPage() {
   const [riderLocation, setRiderLocation] = useState<RiderLocationResult | null>(null);
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
   const [freeWindowSeconds, setFreeWindowSeconds] = useState<number>(30);
+  const [deliveryCode, setDeliveryCode] = useState<string | null>(null);
   const [cancelPreview, setCancelPreview] = useState<CancelRefundPreview | null>(null);
   const [bgPortalNode, setBgPortalNode] = useState<HTMLDivElement | null>(null);
 
@@ -69,6 +70,7 @@ export default function SingleOrderPage() {
         setRiderLocation(result.riderLocation);
         setEtaMinutes(result.order.eta_minutes ?? null);
         setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
+        setDeliveryCode(result.deliveryCode ?? null);
         setLoadError(false);
         setLoading(false);
         return 'ok';
@@ -139,6 +141,7 @@ export default function SingleOrderPage() {
           setRiderLocation(result.riderLocation);
           setEtaMinutes(result.order.eta_minutes ?? null);
           setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
+          setDeliveryCode(result.deliveryCode ?? null);
           if (
             result.order.order_status !== orderStatusRef.current ||
             result.order.payment_status !== paymentStatusRef.current
@@ -281,6 +284,7 @@ export default function SingleOrderPage() {
             cancelPreview={cancelPreview}
             onRefreshPreview={refreshPreview}
             freeWindowSeconds={freeWindowSeconds}
+            initialDeliveryCode={deliveryCode}
             createdAt={order.created_at}
             serverNow={serverNow}
             riderLocationProp={riderLocation && riderLocation.success ? riderLocation.location : null}

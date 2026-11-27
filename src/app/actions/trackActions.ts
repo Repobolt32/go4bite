@@ -12,6 +12,7 @@ import { CANCEL_FREE_WINDOW_SECONDS, computeCancellationRefund, resolveCancelSta
 import { loadCancellationFee } from '@/lib/orderSettings';
 import { headers } from 'next/headers';
 import { getClientIp } from '@/lib/clientIp';
+import { decryptDeliveryCode } from '@/lib/deliveryCode';
 
 // BUG-064 follow-up: rate limits are scoped per (client, order) so independent
 // viewers of one shared tracking link never starve each other. The legacy
@@ -386,6 +387,7 @@ export type OrderTrackingDataResult =
       riderLocation: RiderLocationResult | null;
       /** Env-derived free-cancel window (seconds) so the UI countdown matches the server. */
       freeWindowSeconds: number;
+      deliveryCode: string | null;
     }
   | {
       success: false;
@@ -420,7 +422,7 @@ export async function getOrderTrackingData(
 
   const { data: orderRow, error: orderErr } = await supabaseAdmin
     .from('orders')
-    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, cancellation_stage, cancellation_refund_amount, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at, route_polyline, restaurant_id, tax_amount, tax_rate')
+    .select('id, friendly_id, customer_name, customer_phone, delivery_address, items, total_amount, payment_method, payment_status, order_status, lat, lng, distance_km, duration_seconds, eta_minutes, created_at, accepted_at, prep_deadline, food_ready_at, rider_id, rider_phone, rider_accepted_at, rider_started_at, delivered_at, cancelled_by, cancel_reason, customer_help_message, refund_status, cancellation_stage, cancellation_refund_amount, tracking_url, latest_lat, latest_lng, delivery_fee, discount_amount, rapido_booked_at, route_polyline, restaurant_id, tax_amount, tax_rate, delivery_code_required, delivery_code_encrypted, delivery_code_verified_at')
     .eq('id', orderId)
     .single();
 
@@ -436,7 +438,22 @@ export async function getOrderTrackingData(
     return { success: false, reason: 'not_found' };
   }
 
-  const orderRecord = toOrderRecord(orderRow as OrderRow);
+  const canRevealDeliveryCode =
+    Boolean(orderRow.delivery_code_required) &&
+    orderRow.order_status === 'out_for_delivery' &&
+    !orderRow.delivery_code_verified_at;
+  const deliveryCode = canRevealDeliveryCode
+    ? decryptDeliveryCode(orderRow.delivery_code_encrypted)
+    : null;
+
+  const rawRow = { ...(orderRow as unknown as Record<string, unknown>) };
+  delete rawRow.delivery_code_hash;
+  delete rawRow.delivery_code_encrypted;
+  delete rawRow.delivery_code_attempts;
+  delete rawRow.delivery_code_locked_until;
+  delete rawRow.delivery_code_verified_at;
+
+  const orderRecord = toOrderRecord(rawRow as unknown as OrderRow);
   const serverNow = await dbServerNow();
 
   let riderLocation: RiderLocationResult | null = null;
@@ -468,5 +485,6 @@ export async function getOrderTrackingData(
     serverNow,
     riderLocation,
     freeWindowSeconds: CANCEL_FREE_WINDOW_SECONDS,
+    deliveryCode,
   };
 }
