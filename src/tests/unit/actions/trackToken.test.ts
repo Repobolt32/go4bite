@@ -135,7 +135,7 @@ describe('trackActions token authorization (VC-2.3)', () => {
     mocks.mockVerifyCustomerSession.mockResolvedValue({ success: false });
 
     const { buildDeliveryCode } = await import('@/lib/deliveryCode');
-    const { code, hash, encrypted } = buildDeliveryCode(ORDER_X);
+    const { code, encrypted } = buildDeliveryCode(ORDER_X);
 
     mocks.mockFrom.mockReturnValue({
       select: () => ({
@@ -161,7 +161,7 @@ describe('trackActions token authorization (VC-2.3)', () => {
     if (res.success) {
       expect(res.deliveryCode).toBe(code);
       // order object does not leak ciphertext
-      expect((res.order as any).delivery_code_encrypted).toBeUndefined();
+      expect((res.order as Record<string, unknown>).delivery_code_encrypted).toBeUndefined();
     }
   });
 

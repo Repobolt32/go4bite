@@ -157,7 +157,7 @@ describe('sendWhatsAppTemplate', () => {
   it('dispatches correct Meta Cloud API request structure', async () => {
     let capturedUrl = '';
     let capturedHeaders: HeadersInit | undefined;
-    let capturedBody: any;
+    let capturedBody: Record<string, unknown> | undefined;
 
     globalThis.fetch = vi.fn().mockImplementation(async (url, init) => {
       capturedUrl = String(url);

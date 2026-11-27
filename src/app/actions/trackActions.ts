@@ -524,8 +524,21 @@ export async function getTrackingLink(
   if (!auth.success || !auth.session || !(auth.session.orderIds ?? []).includes(orderId)) {
     return { success: false, error: 'Unauthorized' };
   }
-  const { buildTrackingUrl } = await import('@/lib/trackingToken');
-  const url = await buildTrackingUrl(orderId);
+  const { buildTrackingUrl, signTrackingToken } = await import('@/lib/trackingToken');
+  let url = await buildTrackingUrl(orderId);
+  if (!url) {
+    try {
+      const h = await headers();
+      const host = h.get('x-forwarded-host') || h.get('host');
+      if (host) {
+        const proto = h.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https');
+        const token = await signTrackingToken(orderId);
+        url = `${proto}://${host}/t/${token}`;
+      }
+    } catch {
+      // ignore
+    }
+  }
   if (!url) {
     return { success: false, error: 'Tracking URL is not configured' };
   }

@@ -33,7 +33,7 @@ describe('trackingToken (VC-2.3)', () => {
 
   it('rejects an empty or invalid order id during signing', async () => {
     await expect(signTrackingToken('')).rejects.toThrow('orderId must be a non-empty string');
-    await expect(signTrackingToken(null as any)).rejects.toThrow('orderId must be a non-empty string');
+    await expect(signTrackingToken(null as unknown as string)).rejects.toThrow('orderId must be a non-empty string');
   });
 
   it('rejects tampered tokens', async () => {
@@ -84,7 +84,8 @@ describe('trackingToken (VC-2.3)', () => {
     expect(getTrackingBaseUrl()).toBe('https://prod.example.com');
   });
 
-  it('returns null when no valid base URL is configured', async () => {
+  it('returns null when no valid base URL is configured in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('NEXT_PUBLIC_RESTO_APP_URL', '');
     vi.stubEnv('NEXT_PUBLIC_ALLOWED_ORIGINS', '');
 

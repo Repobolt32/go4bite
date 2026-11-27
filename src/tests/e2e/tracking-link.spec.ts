@@ -1,6 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { signTrackingToken } from '@/lib/trackingToken';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -23,7 +22,7 @@ const RESTO_LAT = Number(process.env.NEXT_PUBLIC_RESTO_LAT || 24.7975);
 const RESTO_LNG = Number(process.env.NEXT_PUBLIC_RESTO_LNG || 85.01);
 const GEO_NEAR = { latitude: RESTO_LAT + 0.01, longitude: RESTO_LNG } as const;
 
-async function mockGeolocation(page: any) {
+async function mockGeolocation(page: Page) {
   await page.evaluate(([latitude, longitude]: [number, number]) => {
     const mockPosition = {
       coords: {
@@ -136,8 +135,10 @@ test.describe('Cross-Device Tracking Link & WhatsApp Outbox (VC-2.3)', () => {
     // Confirm button states "Copied!"
     await expect(page.locator('button:has-text("Copied!")')).toBeVisible({ timeout: 5000 });
 
-    // Generate or read the signed tracking token for this order
-    const trackingToken = await signTrackingToken(createdOrderId as string);
+    // Read the copied tracking URL from clipboard
+    const copiedUrl = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedUrl).toContain('/t/');
+    const trackingToken = copiedUrl.split('/t/')[1].split('?')[0];
     expect(trackingToken).toBeTruthy();
 
     // ------------------------------------------------------------------------
@@ -146,15 +147,17 @@ test.describe('Cross-Device Tracking Link & WhatsApp Outbox (VC-2.3)', () => {
     const freshContext = await browser.newContext();
     const freshPage = await freshContext.newPage();
 
-    // Navigate to /t/[token] redirect route
-    const redirectResponse = await freshPage.goto(`/t/${trackingToken}`);
-    expect(redirectResponse?.status()).toBe(200); // Follows 307 to /track/order/[id]?t=[token]
+    // Navigate to copied URL (follows 307 redirect to /track/order/[id]?t=[token])
+    const redirectResponse = await freshPage.goto(copiedUrl);
+    expect(redirectResponse?.status()).toBe(200);
 
     // Verify URL landed on /track/order/[id]?t=[token]
     await freshPage.waitForURL(new RegExp(`/track/order/${createdOrderId}`), { timeout: 15000 });
     expect(freshPage.url()).toContain(`t=${trackingToken}`);
 
-    // Verify order tracker rendered
+    // Verify order tracker rendered and shows status
+    await expect(freshPage.locator('[data-testid="order-status-heading"]')).toBeVisible({ timeout: 15000 });
+    await expect(freshPage.locator('[data-testid="order-status-heading"]')).toContainText(/confirmed/i);
     await expect(freshPage.locator('text=Order Summary')).toBeVisible({ timeout: 15000 });
 
     // Verify NO customer mutation controls are rendered for link viewer
@@ -166,10 +169,15 @@ test.describe('Cross-Device Tracking Link & WhatsApp Outbox (VC-2.3)', () => {
     const helpButtons = freshPage.locator('button:has-text("Need help with this order?")');
     expect(await helpButtons.count()).toBe(0);
 
-    // Verify customer_session cookie was NOT set in fresh context
+    // 3. No dish rating prompt
+    const ratingPrompt = freshPage.locator('[data-testid="dish-rating-prompt"]');
+    expect(await ratingPrompt.count()).toBe(0);
+
+    // Verify neither customer_session nor tracking token appears in any cookie in fresh context
     const freshCookies = await freshContext.cookies();
     const customerCookie = freshCookies.find((c) => c.name === 'customer_session');
     expect(customerCookie).toBeUndefined();
+    expect(freshCookies.some((c) => c.value.includes(trackingToken))).toBe(false);
 
     // ------------------------------------------------------------------------
     // Step 5: Test invalid token response

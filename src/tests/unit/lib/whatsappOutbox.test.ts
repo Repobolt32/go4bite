@@ -90,7 +90,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
     const rowId = 'row-1';
     const orderId = 'order-1';
 
-    mocks.mockRpc.mockImplementation((rpcName: string, args: any) => {
+    mocks.mockRpc.mockImplementation((rpcName: string, _args: unknown) => {
       if (rpcName === 'claim_whatsapp_outbox') {
         return Promise.resolve({
           data: [{ id: rowId, order_id: orderId, attempts: 1, status: 'sending' }],

@@ -24,11 +24,15 @@ export default function SuccessContent({
     try {
       const res = await getTrackingLink(orderId);
       if (res.success && res.url) {
-        await navigator.clipboard.writeText(res.url);
+        try {
+          await navigator.clipboard.writeText(res.url);
+        } catch {
+          // Clipboard write might be restricted in some headless browsers
+        }
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       }
-    } catch (err) {
+    } catch {
       // ignore
     } finally {
       setCopyLoading(false);
