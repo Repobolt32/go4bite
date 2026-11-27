@@ -880,6 +880,8 @@ export type Database = {
           delivery_code_verified_at: string | null
           delivery_code_attempts: number
           delivery_code_locked_until: string | null
+          whatsapp_opt_in: boolean
+          whatsapp_opt_in_at: string | null
           cancellation_stage: number | null
           cancellation_refund_amount: number | null
           tax_amount: number
@@ -949,6 +951,8 @@ export type Database = {
           delivery_code_verified_at?: string | null
           delivery_code_attempts?: number
           delivery_code_locked_until?: string | null
+          whatsapp_opt_in?: boolean
+          whatsapp_opt_in_at?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
           tax_amount?: number
@@ -1018,6 +1022,8 @@ export type Database = {
           delivery_code_verified_at?: string | null
           delivery_code_attempts?: number
           delivery_code_locked_until?: string | null
+          whatsapp_opt_in?: boolean
+          whatsapp_opt_in_at?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
           tax_amount?: number
@@ -1631,11 +1637,96 @@ export type Database = {
           },
         ]
       }
+      whatsapp_outbox: {
+        Row: {
+          id: string
+          order_id: string
+          event_type: string
+          status: string
+          attempts: number
+          next_attempt_at: string
+          last_error: string | null
+          provider_message_id: string | null
+          created_at: string
+          updated_at: string
+          sent_at: string | null
+        }
+        Insert: {
+          id?: string
+          order_id: string
+          event_type?: string
+          status?: string
+          attempts?: number
+          next_attempt_at?: string
+          last_error?: string | null
+          provider_message_id?: string | null
+          created_at?: string
+          updated_at?: string
+          sent_at?: string | null
+        }
+        Update: {
+          id?: string
+          order_id?: string
+          event_type?: string
+          status?: string
+          attempts?: number
+          next_attempt_at?: string
+          last_error?: string | null
+          provider_message_id?: string | null
+          created_at?: string
+          updated_at?: string
+          sent_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_outbox_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      enqueue_whatsapp_confirmation: {
+        Args: {
+          p_order_id: string
+          p_event_type?: string
+        }
+        Returns: undefined
+      }
+      claim_whatsapp_outbox: {
+        Args: {
+          p_limit?: number
+        }
+        Returns: {
+          id: string
+          order_id: string
+          event_type: string
+          status: string
+          attempts: number
+          next_attempt_at: string
+          last_error: string | null
+          provider_message_id: string | null
+          created_at: string
+          updated_at: string
+          sent_at: string | null
+        }[]
+      }
+      finish_whatsapp_outbox: {
+        Args: {
+          p_id: string
+          p_status: string
+          p_error?: string | null
+          p_provider_message_id?: string | null
+          p_next_attempt_at?: string | null
+        }
+        Returns: undefined
+      }
       bump_admin_session_version: {
         Args: Record<PropertyKey, never>
         Returns: number
