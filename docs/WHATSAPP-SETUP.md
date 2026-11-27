@@ -47,8 +47,17 @@ In **WhatsApp Manager → Message Templates**, create a **Utility** template wit
   - `{{4}}`: Total formatted in INR (e.g. `₹450`)
   - `{{5}}`: Absolute signed tracking link (e.g. `https://your-domain.com/t/...`)
 
+### Sample Values for Meta Review
+When Meta prompts for sample variable values during template creation, provide:
+- `{{1}}`: `Rahul`
+- `{{2}}`: `F-101`
+- `{{3}}`: `Veg Burger x 2, French Fries x 1`
+- `{{4}}`: `₹340`
+- `{{5}}`: `https://example.com/t/sample-tracking-token`
+
 > [!IMPORTANT]
-> The template body ends with static text (`Thank you!`). This prevents common Meta template review rejections caused by ending variable parameters.
+> - **Webhooks are NOT required:** This integration performs outbound one-way notifications only (order confirmations via Cloud API). You do **not** need to configure webhook endpoints, verify tokens, or subscribe to message events in Meta App dashboard.
+> - **Ending with Static Text:** The template body ends with static text (`Thank you!`). This prevents common Meta template review rejections caused by ending variable parameters.
 
 ---
 
