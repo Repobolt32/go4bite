@@ -802,6 +802,12 @@ export type Database = {
           delivery_override_at: string | null
           delivery_override_reason: string | null
           delivery_override_by: string | null
+          delivery_code_required: boolean
+          delivery_code_hash: string | null
+          delivery_code_encrypted: string | null
+          delivery_code_verified_at: string | null
+          delivery_code_attempts: number
+          delivery_code_locked_until: string | null
           cancellation_stage: number | null
           cancellation_refund_amount: number | null
           tax_amount: number
@@ -865,6 +871,12 @@ export type Database = {
           delivery_override_at?: string | null
           delivery_override_reason?: string | null
           delivery_override_by?: string | null
+          delivery_code_required?: boolean
+          delivery_code_hash?: string | null
+          delivery_code_encrypted?: string | null
+          delivery_code_verified_at?: string | null
+          delivery_code_attempts?: number
+          delivery_code_locked_until?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
           tax_amount?: number
@@ -928,6 +940,12 @@ export type Database = {
           delivery_override_at?: string | null
           delivery_override_reason?: string | null
           delivery_override_by?: string | null
+          delivery_code_required?: boolean
+          delivery_code_hash?: string | null
+          delivery_code_encrypted?: string | null
+          delivery_code_verified_at?: string | null
+          delivery_code_attempts?: number
+          delivery_code_locked_until?: string | null
           cancellation_stage?: number | null
           cancellation_refund_amount?: number | null
           tax_amount?: number
@@ -1612,11 +1630,25 @@ export type Database = {
         }
         Returns: undefined
       }
+      verify_delivery_code: {
+        Args: {
+          p_order_id: string
+          p_rider_id: string
+          p_code_hash: string
+        }
+        Returns: {
+          status: string
+          attempts_remaining: number | null
+          locked_until: string | null
+        }[]
+      }
       deliver_order: {
         Args: {
           p_order_id: string
           p_rider_earning: number
           p_rider_id: string
+          p_override_reason?: string | null
+          p_override_by?: string | null
         }
         Returns: undefined
       }

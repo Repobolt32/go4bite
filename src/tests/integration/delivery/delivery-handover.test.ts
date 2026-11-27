@@ -1,7 +1,38 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createHmac, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+
+const authMocks = vi.hoisted(() => ({
+  verifyRiderToken: vi.fn(),
+  verifyRiderSession: vi.fn(),
+  verifyAdminSession: vi.fn(),
+}));
+
+vi.mock('@/lib/auth', () => ({
+  verifyRiderToken: authMocks.verifyRiderToken,
+  verifyRiderSession: authMocks.verifyRiderSession,
+  verifyAdminSession: authMocks.verifyAdminSession,
+  signRiderSession: vi.fn(),
+  refreshRiderToken: vi.fn(),
+}));
+
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
+  unstable_cache: (fn: unknown) => fn,
+}));
+
+vi.mock('next/headers', () => ({
+  headers: vi.fn().mockResolvedValue(new Headers()),
+  cookies: vi.fn().mockResolvedValue({
+    get: vi.fn(),
+    set: vi.fn(),
+    delete: vi.fn(),
+  }),
+}));
+
+import { markOrderAsDeliveredRider } from '@/app/actions/riderActions.server';
+import { ownerConfirmDelivery } from '@/app/actions/ownerActions';
 
 /**
  * VC-4.1 (DB half): code binding in create_order_with_items, verify_delivery_code
@@ -482,5 +513,60 @@ describe.skipIf(!isDBConfigured)('VC-4.1: delivery handover proof (DB)', () => {
     });
     expect(resDeliver.error).not.toBeNull();
     expect(`${resDeliver.error?.message} ${resDeliver.error?.details ?? ''}`).toMatch(denialPattern);
+  });
+
+  it('VC-4.2 (integration): markOrderAsDeliveredRider + real RPC delivers with delivery_code_verified_at set, and ownerConfirmDelivery overrides atomically', async () => {
+    const prevSecret = process.env.DELIVERY_CODE_SECRET;
+    process.env.DELIVERY_CODE_SECRET = TEST_SECRET;
+    try {
+      await admin
+        .from('riders')
+        .update({
+          current_location: { lat: 24.79, lng: 85.01 },
+          location_updated_at: new Date().toISOString(),
+        })
+        .eq('id', riderId);
+
+      authMocks.verifyAdminSession.mockResolvedValue({ success: false });
+      authMocks.verifyRiderToken.mockResolvedValue({
+        success: true,
+        session: { id: riderId, name: `${TAG}_1`, phone: '9993000001' },
+      });
+
+      const { id: riderOrderId, code } = await seedHandoverOrder();
+      const wrongRes = await markOrderAsDeliveredRider('tok', riderOrderId, riderId, '000000');
+      expect(wrongRes.success).toBe(false);
+      expect(wrongRes.error).toMatch(/4 attempts remaining/i);
+
+      const okRes = await markOrderAsDeliveredRider('tok', riderOrderId, riderId, code);
+      expect(okRes).toEqual({ success: true });
+
+      const { data: deliveredRow } = await admin
+        .from('orders')
+        .select('order_status, delivery_code_verified_at')
+        .eq('id', riderOrderId)
+        .single();
+      expect(deliveredRow?.order_status).toBe('delivered');
+      expect(deliveredRow?.delivery_code_verified_at).toBeTruthy();
+
+      // Owner override on an unverified code-required order settles atomically
+      const { id: overrideOrderId } = await seedHandoverOrder();
+      authMocks.verifyAdminSession.mockResolvedValueOnce({ success: true, session: {} });
+      const overrideRes = await ownerConfirmDelivery(overrideOrderId, 'Customer unreachable at handover');
+      expect(overrideRes).toEqual({ success: true });
+
+      const { data: overriddenRow } = await admin
+        .from('orders')
+        .select('order_status, delivery_override_at, delivery_override_reason, delivery_override_by')
+        .eq('id', overrideOrderId)
+        .single();
+      expect(overriddenRow?.order_status).toBe('delivered');
+      expect(overriddenRow?.delivery_override_at).toBeTruthy();
+      expect(overriddenRow?.delivery_override_reason).toBe('Customer unreachable at handover');
+      expect(overriddenRow?.delivery_override_by).toBe('owner');
+    } finally {
+      if (prevSecret === undefined) delete process.env.DELIVERY_CODE_SECRET;
+      else process.env.DELIVERY_CODE_SECRET = prevSecret;
+    }
   });
 });

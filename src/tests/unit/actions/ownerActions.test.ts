@@ -65,7 +65,7 @@ const tripMocks = vi.hoisted(() => ({
   getGoogleMapsRouteMatrixData: vi.fn(),
 }));
 
-vi.mock('@/app/actions/distanceActions', () => ({
+vi.mock('@/lib/distanceRoutes', () => ({
   getGoogleMapsRouteData: tripMocks.getGoogleMapsRouteData,
   getGoogleMapsTripRouteData: tripMocks.getGoogleMapsTripRouteData,
   getGoogleMapsRouteMatrixData: tripMocks.getGoogleMapsRouteMatrixData,
@@ -2228,18 +2228,16 @@ describe('ownerActions', () => {
       mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: {} });
       mocks.mockFrom.mockReturnValueOnce(overrideFetch(baseOrder));
       mocks.mockRpc.mockResolvedValueOnce({ error: null });
-      const stampChain = makeUpdateChain([{ id: ORDER_ID }], null);
-      mocks.mockFrom.mockReturnValueOnce(stampChain as unknown as ReturnType<typeof mocks.mockFrom>);
 
       const result = await ownerConfirmDelivery(ORDER_ID, 'rider stuck at door, GPS stale');
       expect(result.success).toBe(true);
       expect(mocks.mockRpc).toHaveBeenCalledWith('deliver_order', {
-        p_order_id: ORDER_ID, p_rider_id: RIDER_ID, p_rider_earning: calculateRiderPayout(4, DEFAULT_RIDER_PAYOUT),
+        p_order_id: ORDER_ID,
+        p_rider_id: RIDER_ID,
+        p_rider_earning: calculateRiderPayout(4, DEFAULT_RIDER_PAYOUT),
+        p_override_reason: 'rider stuck at door, GPS stale',
+        p_override_by: 'owner',
       });
-      const stamp = (stampChain.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
-      expect(stamp.delivery_override_reason).toBe('rider stuck at door, GPS stale');
-      expect(stamp.delivery_override_at).toBeDefined();
-      expect(stamp.delivery_override_by).toBe('owner');
     });
 
     it('is idempotent on retry: delivered + already stamped → success, ZERO writes', async () => {

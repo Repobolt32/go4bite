@@ -2,7 +2,7 @@
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession } from '@/lib/auth';
-import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from './distanceActions';
+import { getGoogleMapsRouteData, getGoogleMapsTripRouteData } from '@/lib/distanceRoutes';
 import { calculateETA } from '@/lib/distance';
 import { resolveBatchGate, estimateOnlyMatrixFetch, type GatePair } from '@/lib/batchMatrix';
 import {
@@ -424,15 +424,19 @@ export async function ownerConfirmDelivery(orderId: string, reason: string) {
     return { success: false, error: 'Delivery pay unavailable — ask the owner to re-dispatch this order' };
   }
 
-  // Same settlement RPC as the rider path — credits move exactly once.
+  // Same settlement RPC as the rider path — credits and audit stamp happen atomically.
   const { error: deliverError } = await supabaseAdmin.rpc('deliver_order', {
     p_order_id: orderId,
     p_rider_id: order.rider_id,
     p_rider_earning: deliveryEarning,
+    p_override_reason: trimmedReason,
+    p_override_by: 'owner',
   });
 
   if (deliverError) {
-    const isStateRefusal = deliverError.message === 'Order not found or delivery proof missing';
+    const isStateRefusal =
+      deliverError.message === 'Order not found or delivery proof missing' ||
+      deliverError.message === 'Delivery code required';
     return {
       success: false,
       error: isStateRefusal
@@ -441,23 +445,9 @@ export async function ownerConfirmDelivery(orderId: string, reason: string) {
     };
   }
 
-  const { error: stampErr } = await supabaseAdmin
-    .from('orders')
-    .update({
-      delivery_override_at: new Date().toISOString(),
-      delivery_override_reason: trimmedReason,
-      delivery_override_by: 'owner',
-    })
-    .eq('id', orderId)
-    .is('delivery_override_at', null)
-    .select();
-
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
   revalidatePath(`/track/order/${orderId}`);
-  if (stampErr) {
-    return { success: false, error: 'Delivery succeeded, but the override audit stamp failed — retry once to record it (no double credit).' };
-  }
   return { success: true };
 }
 
