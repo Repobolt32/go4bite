@@ -55,6 +55,9 @@ export async function createRider(
   if (!cleanPhone || cleanPhone.length === 0) {
     return { success: false, error: 'Phone number is required' };
   }
+  if (!cleanPassword) {
+    return { success: false, error: 'Password is required' };
+  }
 
   const policyResult = validatePasswordPolicy(cleanPassword, {
     identifiers: [cleanName, cleanUsername, cleanPhone],
@@ -186,6 +189,9 @@ export async function resetRiderPassword(riderId: string, newPassword?: string) 
   }
 
   const cleanPassword = newPassword?.trim();
+  if (!cleanPassword) {
+    return { success: false, error: 'Password is required' };
+  }
 
   try {
     const { data: rider } = await supabaseAdmin

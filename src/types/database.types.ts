@@ -39,6 +39,78 @@ export type Database = {
   }
   public: {
     Tables: {
+      auth_throttle: {
+        Row: {
+          failures: number
+          key: string
+          locked_until: string | null
+          updated_at: string
+          window_started_at: string
+        }
+        Insert: {
+          failures?: number
+          key: string
+          locked_until?: string | null
+          updated_at?: string
+          window_started_at?: string
+        }
+        Update: {
+          failures?: number
+          key?: string
+          locked_until?: string | null
+          updated_at?: string
+          window_started_at?: string
+        }
+        Relationships: []
+      }
+      owner_totp: {
+        Row: {
+          confirmed_at: string | null
+          created_at: string
+          id: number
+          last_used_step: number
+          secret_encrypted: string
+          updated_at: string
+        }
+        Insert: {
+          confirmed_at?: string | null
+          created_at?: string
+          id?: number
+          last_used_step?: number
+          secret_encrypted: string
+          updated_at?: string
+        }
+        Update: {
+          confirmed_at?: string | null
+          created_at?: string
+          id?: number
+          last_used_step?: number
+          secret_encrypted?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      owner_recovery_codes: {
+        Row: {
+          code_hash: string
+          created_at: string
+          id: string
+          used_at: string | null
+        }
+        Insert: {
+          code_hash: string
+          created_at?: string
+          id?: string
+          used_at?: string | null
+        }
+        Update: {
+          code_hash?: string
+          created_at?: string
+          id?: string
+          used_at?: string | null
+        }
+        Relationships: []
+      }
       admin_session_state: {
         Row: {
           id: string
@@ -1629,6 +1701,31 @@ export type Database = {
           p_rider_id: string
         }
         Returns: undefined
+      }
+      consume_auth_attempt: {
+        Args: {
+          p_key: string
+          p_limit: number
+          p_window_seconds: number
+          p_lock_seconds: number
+        }
+        Returns: {
+          allowed: boolean
+          remaining: number
+          retry_after_seconds: number
+        }[]
+      }
+      clear_auth_attempts: {
+        Args: {
+          p_key: string
+        }
+        Returns: undefined
+      }
+      consume_totp_step: {
+        Args: {
+          p_step: number
+        }
+        Returns: boolean
       }
       verify_delivery_code: {
         Args: {
