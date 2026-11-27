@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getMonthlyUsage, type MonthlyUsageData } from '@/app/actions/usageActions';
+import { trialDaysLabel } from '@/lib/plans';
 
 export default function PlanUsageBanner() {
   const [usage, setUsage] = useState<MonthlyUsageData | null>(null);
@@ -21,9 +22,11 @@ export default function PlanUsageBanner() {
     };
   }, []);
 
-  if (!usage) return null;
+  if (!usage || usage.daysUntilExpiry === null) return null;
 
-  const renewalSoon = usage.daysUntilExpiry !== null && usage.daysUntilExpiry <= 3;
+  const daysLeft = usage.daysUntilExpiry;
+  const trialLabel = trialDaysLabel(daysLeft);
+  const renewalSoon = daysLeft <= 3;
   const inGrace = usage.licenseState === 'grace';
   const upiId = process.env.NEXT_PUBLIC_RENEWAL_UPI || '';
   const platformWhatsApp = process.env.NEXT_PUBLIC_PLATFORM_WHATSAPP || '';
@@ -44,27 +47,7 @@ export default function PlanUsageBanner() {
       data-testid="plan-usage-banner"
       className="bg-white border border-slate-200 rounded-[2rem] px-6 py-4 flex flex-wrap items-center gap-x-6 gap-y-2"
     >
-      <div className="flex items-baseline gap-3">
-        <span className="text-2xl font-semibold text-slate-900">
-          {usage.unlimited
-            ? `${usage.ordersUsed}`
-            : `${usage.ordersUsed} / ${usage.includedOrders}`}
-        </span>
-        <span className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
-          {usage.unlimited
-            ? `orders this month — ${usage.planName}`
-            : 'orders this month'}
-        </span>
-      </div>
-
-      <div className="text-sm font-bold">
-        {usage.overageOrders > 0 && (
-          <span className="text-amber-600">
-            {`${usage.ordersUsed} orders — ${usage.overageOrders} over plan (₹${usage.overageChargeINR})`}
-          </span>
-        )}
-        <span className="text-slate-400 ml-4">{`Day ${usage.istDay} of ${usage.istDaysInMonth}`}</span>
-      </div>
+      <span className="text-2xl font-semibold text-slate-900">{trialLabel}</span>
 
       <Link
         href="/admin/plan"

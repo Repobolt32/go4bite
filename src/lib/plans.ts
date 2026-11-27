@@ -65,3 +65,11 @@ export function daysUntilPlanExpiry(
   if (Number.isNaN(expiry.getTime())) return null;
   return Math.ceil((expiry.getTime() - nowMs) / (24 * 60 * 60 * 1000));
 }
+
+/** Owner-facing trial copy, e.g. "24 days left in your trial". */
+export function trialDaysLabel(daysLeft: number | null): string {
+  if (daysLeft === null) return 'Trial period not set';
+  if (daysLeft > 1) return `${daysLeft} days left in your trial`;
+  if (daysLeft === 1) return '1 day left in your trial';
+  return 'Trial ended';
+}

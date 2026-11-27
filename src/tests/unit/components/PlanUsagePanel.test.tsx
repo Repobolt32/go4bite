@@ -29,26 +29,25 @@ describe('PlanUsagePanel', () => {
     vi.clearAllMocks();
   });
 
-  it('shows plan card with price and included orders', async () => {
+  it('shows plan card with price but no order allowance', async () => {
     mocks.getMonthlyUsage.mockResolvedValue({ success: true, data: baseData });
     render(<PlanUsagePanel />);
     expect(await screen.findByText('Starter')).toBeInTheDocument();
     expect(screen.getByText(/₹999 \/ month/)).toBeInTheDocument();
-    expect(screen.getByText(/250 orders included/)).toBeInTheDocument();
+    expect(screen.queryByText(/250 orders included/)).not.toBeInTheDocument();
   });
 
-  it('shows usage + over-plan line', async () => {
-    mocks.getMonthlyUsage.mockResolvedValue({ success: true, data: baseData });
+  it('shows days left in the trial and drops the order meter and statement', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, daysUntilExpiry: 24 },
+    });
     render(<PlanUsagePanel />);
-    expect(await screen.findByText('312 / 250')).toBeInTheDocument();
-    expect(screen.getByText(/62 over plan \(₹155\)/)).toBeInTheDocument();
-  });
-
-  it('shows UPI statement: 999 + 155 = 1154', async () => {
-    mocks.getMonthlyUsage.mockResolvedValue({ success: true, data: baseData });
-    render(<PlanUsagePanel />);
-    expect(await screen.findByText('Total due — ₹1154')).toBeInTheDocument();
-    expect(screen.getByText(/Extra orders — 62 × ₹2.50 = ₹155/)).toBeInTheDocument();
+    expect(await screen.findByText('24 days left in your trial')).toBeInTheDocument();
+    expect(screen.queryByText('312 / 250')).not.toBeInTheDocument();
+    expect(screen.queryByText(/62 over plan/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('statement-card')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Day 15 of 30/)).not.toBeInTheDocument();
   });
 
   it('shows founding-member price lock when priceLocked', async () => {
@@ -69,7 +68,7 @@ describe('PlanUsagePanel', () => {
     expect(await screen.findByText(/Renewal due in 2 days/)).toBeInTheDocument();
   });
 
-  it('hides statement for legacy (no price) but still shows usage', async () => {
+  it('shows the trial counter for a legacy plan with no price', async () => {
     mocks.getMonthlyUsage.mockResolvedValue({
       success: true,
       data: {
@@ -84,8 +83,18 @@ describe('PlanUsagePanel', () => {
       },
     });
     render(<PlanUsagePanel />);
-    expect(await screen.findByText(/orders this month/)).toBeInTheDocument();
-    expect(screen.queryByText(/Total due/)).not.toBeInTheDocument();
+    expect(await screen.findByText('200 days left in your trial')).toBeInTheDocument();
+    expect(screen.getByText(/Custom pricing/)).toBeInTheDocument();
+    expect(screen.queryByTestId('statement-card')).not.toBeInTheDocument();
+  });
+
+  it('says the trial period is not set when plan_expiry is missing', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, planExpiry: null, daysUntilExpiry: null },
+    });
+    render(<PlanUsagePanel />);
+    expect(await screen.findByText('Trial period not set')).toBeInTheDocument();
   });
 
   it('shows friendly failure state when usage is unavailable', async () => {

@@ -27,6 +27,11 @@ function fillMinimalForm() {
 describe('OnboardingForm', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('defaults the trial to 30 days', () => {
+    render(<OnboardingForm />);
+    expect(screen.getByLabelText(/trial days/i)).toHaveValue(30);
+  });
+
   it('shows field errors for invalid input without calling the action', async () => {
     render(<OnboardingForm />);
     fireEvent.click(screen.getByRole('button', { name: /create/i }));

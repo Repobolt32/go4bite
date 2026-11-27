@@ -7,6 +7,7 @@ import {
   getIstDayOfMonth,
   getIstBillingMonthLabel,
   daysUntilPlanExpiry,
+  trialDaysLabel,
 } from '@/lib/plans';
 
 describe('plan catalog (final pricing 2026-09-27)', () => {
@@ -22,6 +23,16 @@ describe('plan catalog (final pricing 2026-09-27)', () => {
     expect(resolvePlan(undefined)).toBeNull();
     expect(resolvePlan('nonsense')).toBeNull();
     expect(resolvePlan('starter')?.name).toBe('Starter');
+  });
+});
+
+describe('trialDaysLabel', () => {
+  it('renders plural, singular, ended and unset states', () => {
+    expect(trialDaysLabel(24)).toBe('24 days left in your trial');
+    expect(trialDaysLabel(1)).toBe('1 day left in your trial');
+    expect(trialDaysLabel(0)).toBe('Trial ended');
+    expect(trialDaysLabel(-2)).toBe('Trial ended');
+    expect(trialDaysLabel(null)).toBe('Trial period not set');
   });
 });
 

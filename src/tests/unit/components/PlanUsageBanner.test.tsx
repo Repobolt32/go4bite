@@ -33,19 +33,42 @@ describe('PlanUsageBanner', () => {
     vi.unstubAllEnvs();
   });
 
-  it('shows "42 / 250" when under plan', async () => {
-    mocks.getMonthlyUsage.mockResolvedValue({ success: true, data: baseData });
-    render(<PlanUsageBanner />);
-    expect(await screen.findByText('42 / 250')).toBeInTheDocument();
-  });
-
-  it('shows over-plan line: 62 over plan (₹155)', async () => {
+  it('shows days left in the trial instead of an order meter', async () => {
     mocks.getMonthlyUsage.mockResolvedValue({
       success: true,
-      data: { ...baseData, ordersUsed: 312, overageOrders: 62, overageChargeINR: 155 },
+      data: { ...baseData, daysUntilExpiry: 24 },
     });
     render(<PlanUsageBanner />);
-    expect(await screen.findByText(/62 over plan \(₹155\)/)).toBeInTheDocument();
+    expect(await screen.findByText('24 days left in your trial')).toBeInTheDocument();
+    expect(screen.queryByText('42 / 250')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Day 15 of 30/)).not.toBeInTheDocument();
+  });
+
+  it('uses the singular day label on the final day', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, daysUntilExpiry: 1 },
+    });
+    render(<PlanUsageBanner />);
+    expect(await screen.findByText('1 day left in your trial')).toBeInTheDocument();
+  });
+
+  it('shows "Trial ended" once the expiry date has passed', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, daysUntilExpiry: 0 },
+    });
+    render(<PlanUsageBanner />);
+    expect(await screen.findByText('Trial ended')).toBeInTheDocument();
+  });
+
+  it('renders nothing when the plan has no expiry date', async () => {
+    mocks.getMonthlyUsage.mockResolvedValue({
+      success: true,
+      data: { ...baseData, daysUntilExpiry: null },
+    });
+    const { container } = render(<PlanUsageBanner />);
+    await waitFor(() => expect(container.innerHTML).toBe(''));
   });
 
   it('renders nothing when usage fetch fails', async () => {
@@ -67,16 +90,6 @@ describe('PlanUsageBanner', () => {
     });
     render(<PlanUsageBanner />);
     expect(await screen.findByText(/Renewal due in 2 days/)).toBeInTheDocument();
-  });
-
-  it('shows unlimited count without a denominator', async () => {
-    mocks.getMonthlyUsage.mockResolvedValue({
-      success: true,
-      data: { ...baseData, unlimited: true, includedOrders: null, planName: 'Pro' },
-    });
-    render(<PlanUsageBanner />);
-    expect(await screen.findByText('42')).toBeInTheDocument();
-    expect(screen.getByText(/orders this month — Pro/)).toBeInTheDocument();
   });
 
   it('links to UPI and WhatsApp inside the renewal notice when env destinations are set', async () => {

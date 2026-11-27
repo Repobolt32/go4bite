@@ -23,7 +23,7 @@ export default function OnboardingForm({ apiKey }: Props) {
   const [lat, setLat] = useState(0);
   const [lng, setLng] = useState(0);
   const [radiusKm, setRadiusKm] = useState(7);
-  const [trialDays, setTrialDays] = useState(7);
+  const [trialDays, setTrialDays] = useState(30);
   const [supabaseUrl, setSupabaseUrl] = useState('https://abc.supabase.co');
   const [supabasePublishableKey, setSupabasePublishableKey] = useState('pub');
   const [supabaseSecretKey, setSupabaseSecretKey] = useState('sec');
