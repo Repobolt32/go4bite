@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies, headers } from 'next/headers';
+import { randomUUID } from 'node:crypto';
 import { verifyAdminSession } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { rateLimit } from '@/lib/rateLimit';
@@ -10,7 +11,7 @@ import { validatePaymentVerification } from 'razorpay/dist/utils/razorpay-utils'
 import { CartItem } from '@/types/menu';
 import { Database } from '@/types/database.types';
 import { RazorpayPaymentCallback, VerifyPaymentResult } from '@/types/payment';
-import { getGoogleMapsRouteData, getGoogleMapsRouteDataForAddress } from './distanceActions';
+import { getGoogleMapsRouteData, getGoogleMapsRouteDataForAddress } from '@/lib/distanceRoutes';
 import { fetchLegRouteCached, legRouteKey } from '@/lib/tripRouteCache';
 import { calculateDeliveryFee, deliveryFeeConfigFromRow } from '@/lib/deliveryFee';
 import { calculateRiderPayout } from '@/lib/riderPayout';
@@ -41,6 +42,7 @@ import {
 import { initiateRefund } from './ownerActions';
 import { ensureReturnOtp } from '@/lib/otpIssuer';
 import { executeRefund } from '@/lib/refundExecution';
+import { buildDeliveryCode } from '@/lib/deliveryCode';
 
 const CUSTOMER_CANCELLABLE_STATUSES = [
   'created',
@@ -451,6 +453,15 @@ export async function createOrder(input: OrderInput) {
       return { success: false, error: validation.error };
     }
 
+    const generatedOrderId = randomUUID();
+    let deliveryCodeBundle: { code: string; hash: string; encrypted: string };
+    try {
+      deliveryCodeBundle = buildDeliveryCode(generatedOrderId);
+    } catch (err) {
+      logger.error('[createOrder] delivery code configuration missing:', err);
+      return { success: false, error: 'Server configuration error' };
+    }
+
     // T-006: Server-side idempotency replay check
     if (input.idempotency_key && typeof input.idempotency_key === 'string' && input.idempotency_key.trim() !== '') {
       const { data: existingOrder } = await supabaseAdmin
@@ -539,6 +550,7 @@ export async function createOrder(input: OrderInput) {
 
     // 1. Prepare atomic insert data
     const orderData = {
+      id: generatedOrderId,
       customer_name: sanitizedName,
       customer_phone: input.customer_phone,
       delivery_address: sanitizedAddress,
@@ -558,6 +570,9 @@ export async function createOrder(input: OrderInput) {
       applied_offers: pricing.appliedOffers.length > 0 ? pricing.appliedOffers : null,
       idempotency_key: input.idempotency_key?.trim() || null,
       restaurant_id: restaurantId,
+      delivery_code_required: true,
+      delivery_code_hash: deliveryCodeBundle.hash,
+      delivery_code_encrypted: deliveryCodeBundle.encrypted,
     };
 
     const orderItemsData = normalized.map(item => ({
