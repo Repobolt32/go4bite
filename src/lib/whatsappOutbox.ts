@@ -189,13 +189,15 @@ export async function runWhatsAppOutbox(limit: number = 5): Promise<WhatsAppOutb
       }
     } catch (rowErr) {
       logger.error(`[whatsappOutbox] Error processing row ${row.id}:`, rowErr);
-      await supabaseAdmin
-        .rpc('finish_whatsapp_outbox', {
+      try {
+        await supabaseAdmin.rpc('finish_whatsapp_outbox', {
           p_id: row.id,
           p_status: 'failed',
           p_error: rowErr instanceof Error ? rowErr.message : 'Unknown processing error',
-        })
-        .catch(() => {});
+        });
+      } catch {
+        // ignore fallback RPC failure
+      }
       failed++;
     }
   }
