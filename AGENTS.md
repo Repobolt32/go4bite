@@ -10,6 +10,7 @@ Restaurant ordering template (clone-per-restaurant): customer menu/checkout, adm
 - `src/lib/` — Infra glue (supabase, razorpay, distance, pricing)
 - `src/types/` — Shared/generated types
 - `supabase/migrations/` — DB schema (**canonical data model**)
+- `.agents/skills/` — Canonical agent skills. Claude Code discovers only `.claude/skills/`; run `npm run skills:link` once per clone.
 - `.planning/` — Reference only (do not edit)
 
 ## Commands
@@ -25,6 +26,7 @@ Restaurant ordering template (clone-per-restaurant): customer menu/checkout, adm
 | `npx playwright test` | Full E2E (87 tests / 29 files; nightly/pre-deploy) |
 | `npm run verify:static` | Template/safety static gates |
 | `npm run verify:predeploy` | Lint + unit + build + full E2E |
+| `npm run skills:link` | Link `.agents/skills` into `.claude/skills` (once per clone) |
 
 ## How to Work
 
@@ -74,7 +76,7 @@ E2E: `npm run test:e2e:smoke` = 6 critical specs / 15 tests (~5 min) — cart, C
 
 ## Fact Discipline (hard rule)
 
-Any checkable claim — versions, CLIs, APIs, repos, prices, benchmarks, doc contents — verify with tool (Tavily, `gh`, `--version`, file read) BEFORE stating. Tag `[verified: <source/command>]`. Unverified → write `[unverified]`; never state as fact. Long sessions, compressed context, "I remember" = highest risk. GitHub/local → `gh`/file reads; open web → Tavily. Tool contradicts prior claim → correct explicitly next message.
+Any checkable claim — versions, CLIs, APIs, repos, prices, benchmarks, doc contents — verify with tool (WebSearch/WebFetch, `gh`, `--version`, file read) BEFORE stating. Tag `[verified: <source/command>]`. Unverified → write `[unverified]`; never state as fact. Long sessions, compressed context, "I remember" = highest risk. GitHub/local → `gh`/file reads; open web → WebSearch/WebFetch (or `agent-reach` for platform sources). Tool contradicts prior claim → correct explicitly next message.
 
 ## CI Gates
 
@@ -108,7 +110,7 @@ Green local ≠ gate unless CI enforces. Never merge with red `quality`/`smoke`.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 

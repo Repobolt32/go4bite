@@ -12,6 +12,8 @@ AG Kit is a modular system consisting of:
 - **45 Skills** - Domain-specific knowledge modules with conditional loading
 - **13 Workflows** - Slash command procedures
 
+> **This checkout:** the live set is `.agents/skills/` (canonical, linked into `.claude/skills/` via `npm run skills:link`) plus `.claude/agents/`. It has no `agent/` or `workflows/` directories; the inventory below describes the upstream kit.
+
 ---
 
 ## 🏗️ Directory Structure
