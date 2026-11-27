@@ -7,22 +7,22 @@ import {
 
 describe('normalizePhoneNumber', () => {
   it('returns valid E.164 phone numbers unchanged', () => {
-    expect(normalizePhoneNumber('+919876543210')).toBe('+919876543210');
+    expect(normalizePhoneNumber('+919123456789')).toBe('+919123456789');
     expect(normalizePhoneNumber('+14155552671')).toBe('+14155552671');
     expect(normalizePhoneNumber('+447911123456')).toBe('+447911123456');
   });
 
   it('prepends default country code to 10-digit numbers', () => {
-    expect(normalizePhoneNumber('9876543210')).toBe('+919876543210');
+    expect(normalizePhoneNumber('9123456789')).toBe('+919123456789');
   });
 
   it('strips leading zeros before prepending country code', () => {
-    expect(normalizePhoneNumber('09876543210')).toBe('+919876543210');
+    expect(normalizePhoneNumber('09123456789')).toBe('+919123456789');
   });
 
   it('strips spaces, hyphens, dots, and parentheses', () => {
-    expect(normalizePhoneNumber(' (987) 654-3210 ')).toBe('+919876543210');
-    expect(normalizePhoneNumber('+91 9876-543.210')).toBe('+919876543210');
+    expect(normalizePhoneNumber(' (912) 345-6789 ')).toBe('+919123456789');
+    expect(normalizePhoneNumber('+91 9123-456.789')).toBe('+919123456789');
   });
 
   it('honors explicitly provided country code', () => {
@@ -147,7 +147,7 @@ describe('sendWhatsAppTemplate', () => {
   it('returns terminal error when required config is missing', async () => {
     vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', '');
     const res = await sendWhatsAppTemplate({
-      to: '+919876543210',
+      to: '+919123456789',
       parameters: ['Rahul', 'REF1', 'Items', '₹100', 'https://track.link'],
     });
     expect(res.status).toBe('terminal');
@@ -179,7 +179,7 @@ describe('sendWhatsAppTemplate', () => {
     ];
 
     const res = await sendWhatsAppTemplate({
-      to: '+919876543210',
+      to: '+919123456789',
       parameters: params,
     });
 
@@ -196,7 +196,7 @@ describe('sendWhatsAppTemplate', () => {
     expect(capturedBody).toEqual({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: '+919876543210',
+      to: '+919123456789',
       type: 'template',
       template: {
         name: 'order_confirmation',
@@ -225,7 +225,7 @@ describe('sendWhatsAppTemplate', () => {
     });
 
     const res429 = await sendWhatsAppTemplate({
-      to: '+919876543210',
+      to: '+919123456789',
       parameters: ['Rahul', 'REF1', 'Items', '₹100', 'https://track.link'],
     });
     expect(res429.status).toBe('retryable');
@@ -237,7 +237,7 @@ describe('sendWhatsAppTemplate', () => {
     });
 
     const res500 = await sendWhatsAppTemplate({
-      to: '+919876543210',
+      to: '+919123456789',
       parameters: ['Rahul', 'REF1', 'Items', '₹100', 'https://track.link'],
     });
     expect(res500.status).toBe('retryable');
@@ -251,7 +251,7 @@ describe('sendWhatsAppTemplate', () => {
     });
 
     const res401 = await sendWhatsAppTemplate({
-      to: '+919876543210',
+      to: '+919123456789',
       parameters: ['Rahul', 'REF1', 'Items', '₹100', 'https://track.link'],
     });
     expect(res401.status).toBe('terminal');
@@ -268,7 +268,7 @@ describe('sendWhatsAppTemplate', () => {
     });
 
     const res400 = await sendWhatsAppTemplate({
-      to: '+919876543210',
+      to: '+919123456789',
       parameters: ['Rahul', 'REF1', 'Items', '₹100', 'https://track.link'],
     });
     expect(res400.status).toBe('terminal');
@@ -281,7 +281,7 @@ describe('sendWhatsAppTemplate', () => {
     globalThis.fetch = vi.fn().mockRejectedValue(new DOMException('Timeout', 'TimeoutError'));
 
     const res = await sendWhatsAppTemplate({
-      to: '+919876543210',
+      to: '+919123456789',
       parameters: ['Rahul', 'REF1', 'Items', '₹100', 'https://track.link'],
     });
     expect(res.status).toBe('retryable');

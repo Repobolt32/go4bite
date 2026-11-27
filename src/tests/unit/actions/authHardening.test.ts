@@ -246,12 +246,12 @@ describe('authHardening (VC-3.1 & VC-3.2)', () => {
   // VC-3.1: Durable Throttling — Rider Login
   // ══════════════════════════════════════════════════════════════════════════
   describe('VC-3.1: Rider login throttling', () => {
-    const RIDER_PHONE = '+91 98765 43210';
+    const RIDER_PHONE = '+91 91234 56789';
     const RIDER_PASS = 'RiderPassSecret123!';
     const MOCK_RIDER = {
       id: 'd3b07384-d113-491b-b4a1-77ffc26a6c4b',
       name: 'Rider Dave',
-      phone: '+919876543210',
+      phone: '+919123456789',
       password_hash: '$2a$10$mockedbcryptpasswordhash12345',
       is_active: true,
       token_version: 1,
@@ -271,8 +271,8 @@ describe('authHardening (VC-3.1 & VC-3.2)', () => {
 
       const key = phoneCall![0] as string;
       expect(key).toMatch(/^rider:login:phone:[a-f0-9]{64}$/);
-      expect(key.includes('9876543210')).toBe(false);
-      expect(key.includes('98765')).toBe(false);
+      expect(key.includes('9123456789')).toBe(false);
+      expect(key.includes('91234')).toBe(false);
     });
 
     it('when durable throttle denies (phone limit reached), rider login fails and sets no cookie', async () => {
@@ -428,7 +428,7 @@ describe('authHardening (VC-3.1 & VC-3.2)', () => {
 
     describe('createRider', () => {
       it('rejects password shorter than 12 characters', async () => {
-        const res = await createRider('John Rider', 'johnrider', '+919876543210', 'shortPass1');
+        const res = await createRider('John Rider', 'johnrider', '+919123456789', 'shortPass1');
 
         expect(res.success).toBe(false);
         expect(res.error).toBe('Password must be at least 12 characters long');
@@ -439,7 +439,7 @@ describe('authHardening (VC-3.1 & VC-3.2)', () => {
         const res = await createRider(
           'John Rider',
           'johnrider',
-          '+919876543210',
+          '+919123456789',
           'SuperSecretjohnriderPass!'
         );
 
@@ -454,7 +454,7 @@ describe('authHardening (VC-3.1 & VC-3.2)', () => {
         const res = await createRider(
           'John Rider',
           'johnrider',
-          '+919876543210',
+          '+919123456789',
           VALID_NEW_PASSWORD
         );
 
@@ -471,14 +471,14 @@ describe('authHardening (VC-3.1 & VC-3.2)', () => {
           id: 'new-rider-id',
           name: 'John Rider',
           username: 'johnrider',
-          phone: '+919876543210',
+          phone: '+919123456789',
         };
         supabaseMocks.single.mockResolvedValue({ data: createdRider, error: null });
 
         const res = await createRider(
           'John Rider',
           'johnrider',
-          '+919876543210',
+          '+919123456789',
           VALID_NEW_PASSWORD
         );
 
@@ -488,7 +488,7 @@ describe('authHardening (VC-3.1 & VC-3.2)', () => {
           expect.objectContaining({
             name: 'John Rider',
             username: 'johnrider',
-            phone: '+919876543210',
+            phone: '+919123456789',
             password_hash: expect.any(String),
           })
         );

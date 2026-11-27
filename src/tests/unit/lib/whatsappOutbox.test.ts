@@ -110,7 +110,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
             Promise.resolve({
               data: {
                 id: orderId,
-                customer_phone: '+919876543210',
+                customer_phone: '+919123456789',
                 whatsapp_opt_in: false, // Withdrawn
                 order_status: 'confirmed',
                 created_at: new Date().toISOString(),
@@ -152,7 +152,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
             Promise.resolve({
               data: {
                 id: orderId,
-                customer_phone: '+919876543210',
+                customer_phone: '+919123456789',
                 whatsapp_opt_in: true,
                 order_status: 'cancelled', // Cancelled
                 created_at: new Date().toISOString(),
@@ -195,7 +195,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
             Promise.resolve({
               data: {
                 id: orderId,
-                customer_phone: '+919876543210',
+                customer_phone: '+919123456789',
                 whatsapp_opt_in: true,
                 order_status: 'confirmed',
                 created_at: staleDate,
@@ -281,7 +281,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
                 id: orderId,
                 friendly_id: 'F-200',
                 customer_name: 'Aditi Rao',
-                customer_phone: '9876543210',
+                customer_phone: '9123456789',
                 whatsapp_opt_in: true,
                 order_status: 'confirmed',
                 total_amount: 500,
@@ -303,7 +303,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
     const result = await runWhatsAppOutbox();
     expect(result).toEqual({ claimed: 1, sent: 1, failed: 0, skipped: 0, retried: 0 });
     expect(mocks.mockSendTemplate).toHaveBeenCalledWith({
-      to: '+919876543210',
+      to: '+919123456789',
       parameters: ['Aditi', 'F-200', 'Thali x 1', '₹500', 'https://resto.example.com/t/signed-token'],
     });
     expect(mocks.mockRpc).toHaveBeenCalledWith('finish_whatsapp_outbox', {
@@ -334,7 +334,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
             Promise.resolve({
               data: {
                 id: orderId,
-                customer_phone: '+919876543210',
+                customer_phone: '+919123456789',
                 whatsapp_opt_in: true,
                 order_status: 'confirmed',
                 total_amount: 100,
@@ -382,7 +382,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
             Promise.resolve({
               data: {
                 id: orderId,
-                customer_phone: '+919876543210',
+                customer_phone: '+919123456789',
                 whatsapp_opt_in: true,
                 order_status: 'confirmed',
                 total_amount: 100,
@@ -434,7 +434,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
             Promise.resolve({
               data: {
                 id: orderId,
-                customer_phone: '+919876543210',
+                customer_phone: '+919123456789',
                 whatsapp_opt_in: true,
                 order_status: 'confirmed',
                 total_amount: 100,

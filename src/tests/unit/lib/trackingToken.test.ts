@@ -45,7 +45,7 @@ describe('trackingToken (VC-2.3)', () => {
   });
 
   it('rejects customer session tokens used as tracking tokens', async () => {
-    const customerToken = await signCustomerSession('+919876543210', [ORDER_ID]);
+    const customerToken = await signCustomerSession('+919123456789', [ORDER_ID]);
     const result = await verifyTrackingToken(customerToken);
     expect(result.valid).toBe(false);
   });

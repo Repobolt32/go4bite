@@ -40,7 +40,7 @@ describe('trackActions token authorization (VC-2.3)', () => {
     id: ORDER_X,
     friendly_id: 'F-101',
     customer_name: 'Amit Patel',
-    customer_phone: '+919876543210',
+    customer_phone: '+919123456789',
     delivery_address: '10 Marine Drive',
     items: [{ name: 'Pav Bhaji', quantity: 2, price: 150 }],
     total_amount: 300,
@@ -68,7 +68,7 @@ describe('trackActions token authorization (VC-2.3)', () => {
   it('authorizes session holder and returns viewer: "session"', async () => {
     mocks.mockVerifyCustomerSession.mockResolvedValue({
       success: true,
-      session: { orderIds: [ORDER_X], phone: '+919876543210', phoneVerified: true },
+      session: { orderIds: [ORDER_X], phone: '+919123456789', phoneVerified: true },
     });
 
     mocks.mockFrom.mockReturnValue({

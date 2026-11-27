@@ -42,17 +42,17 @@ describe('authThrottle', () => {
 
   describe('getHashedPhoneThrottleKey', () => {
     it('produces deterministic HMAC and normalizes phone number', () => {
-      const key1 = getHashedPhoneThrottleKey('rider:login:phone', '+91 (987) 654-3210');
-      const key2 = getHashedPhoneThrottleKey('rider:login:phone', '919876543210');
-      const key3 = getHashedPhoneThrottleKey('rider:login:phone', '919876543211');
+      const key1 = getHashedPhoneThrottleKey('rider:login:phone', '+91 (912) 345-6789');
+      const key2 = getHashedPhoneThrottleKey('rider:login:phone', '919123456789');
+      const key3 = getHashedPhoneThrottleKey('rider:login:phone', '919123456788');
 
       expect(key1).toBe(key2);
       expect(key1).not.toBe(key3);
       expect(key1.startsWith('rider:login:phone:')).toBe(true);
 
       // Verify phone number is not exposed in key
-      expect(key1.includes('9876543210')).toBe(false);
-      expect(key1.includes('919876543210')).toBe(false);
+      expect(key1.includes('9123456789')).toBe(false);
+      expect(key1.includes('919123456789')).toBe(false);
     });
 
     it('handles empty or non-digit phone gracefully', () => {
