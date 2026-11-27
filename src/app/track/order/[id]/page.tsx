@@ -254,13 +254,15 @@ export default function SingleOrderPage() {
 
       {/* Floating order identity over the map (same content/classes as before) */}
       <div className="pointer-events-none absolute inset-x-4 top-20 z-10 flex flex-col items-start gap-3 sm:inset-x-6 md:inset-x-12">
-        <Link
-          href={`/track/${order.customer_phone}`}
-          className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 shadow-md text-gray-400 font-bold hover:text-primary transition-colors"
-        >
-          <ChevronLeft size={18} />
-          Back to List
-        </Link>
+        {viewer !== 'link' && (
+          <Link
+            href={`/track/${order.customer_phone}`}
+            className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 shadow-md text-gray-400 font-bold hover:text-primary transition-colors"
+          >
+            <ChevronLeft size={18} />
+            Back to List
+          </Link>
+        )}
         <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-bento bg-white/95 px-5 py-4 shadow-lg">
           <h2 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight">{order.friendly_id}</h2>
         </div>

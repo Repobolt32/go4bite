@@ -15,6 +15,15 @@ async function cleanupOrder() {
     await supabase.from('whatsapp_outbox').delete().eq('order_id', createdOrderId);
     await supabase.from('order_items').delete().eq('order_id', createdOrderId);
     await supabase.from('orders').delete().eq('id', createdOrderId);
+  } else if (CUSTOMER_PHONE) {
+    const { data } = await supabase.from('orders').select('id').eq('customer_phone', CUSTOMER_PHONE);
+    if (data && data.length > 0) {
+      for (const row of data) {
+        await supabase.from('whatsapp_outbox').delete().eq('order_id', row.id);
+        await supabase.from('order_items').delete().eq('order_id', row.id);
+        await supabase.from('orders').delete().eq('id', row.id);
+      }
+    }
   }
 }
 
@@ -145,46 +154,48 @@ test.describe('Cross-Device Tracking Link & WhatsApp Outbox (VC-2.3)', () => {
     // Step 4: Open in brand new cookie-less browser context (simulate another device)
     // ------------------------------------------------------------------------
     const freshContext = await browser.newContext();
-    const freshPage = await freshContext.newPage();
+    try {
+      const freshPage = await freshContext.newPage();
 
-    // Navigate to copied URL (follows 307 redirect to /track/order/[id]?t=[token])
-    const redirectResponse = await freshPage.goto(copiedUrl);
-    expect(redirectResponse?.status()).toBe(200);
+      // Navigate to copied URL (follows 307 redirect to /track/order/[id]?t=[token])
+      const redirectResponse = await freshPage.goto(copiedUrl);
+      expect(redirectResponse?.status()).toBe(200);
 
-    // Verify URL landed on /track/order/[id]?t=[token]
-    await freshPage.waitForURL(new RegExp(`/track/order/${createdOrderId}`), { timeout: 15000 });
-    expect(freshPage.url()).toContain(`t=${trackingToken}`);
+      // Verify URL landed on /track/order/[id]?t=[token]
+      await freshPage.waitForURL(new RegExp(`/track/order/${createdOrderId}`), { timeout: 15000 });
+      expect(freshPage.url()).toContain(`t=${trackingToken}`);
 
-    // Verify order tracker rendered and shows status
-    await expect(freshPage.locator('[data-testid="order-status-heading"]')).toBeVisible({ timeout: 15000 });
-    await expect(freshPage.locator('[data-testid="order-status-heading"]')).toContainText(/confirmed/i);
-    await expect(freshPage.locator('text=Order Summary')).toBeVisible({ timeout: 15000 });
+      // Verify order tracker rendered and shows status
+      await expect(freshPage.locator('[data-testid="order-status-heading"]')).toBeVisible({ timeout: 15000 });
+      await expect(freshPage.locator('[data-testid="order-status-heading"]')).toContainText(/confirmed/i);
+      await expect(freshPage.locator('text=Order Summary')).toBeVisible({ timeout: 15000 });
 
-    // Verify NO customer mutation controls are rendered for link viewer
-    // 1. No Cancel Order button
-    const cancelButtons = freshPage.locator('button:has-text("Cancel Order")');
-    expect(await cancelButtons.count()).toBe(0);
+      // Verify NO customer mutation controls are rendered for link viewer
+      // 1. No Cancel Order button
+      const cancelButtons = freshPage.locator('button:has-text("Cancel Order")');
+      expect(await cancelButtons.count()).toBe(0);
 
-    // 2. No Need Help / Chat button
-    const helpButtons = freshPage.locator('button:has-text("Need help with this order?")');
-    expect(await helpButtons.count()).toBe(0);
+      // 2. No Need Help / Chat button
+      const helpButtons = freshPage.locator('button:has-text("Need help with this order?")');
+      expect(await helpButtons.count()).toBe(0);
 
-    // 3. No dish rating prompt
-    const ratingPrompt = freshPage.locator('[data-testid="dish-rating-prompt"]');
-    expect(await ratingPrompt.count()).toBe(0);
+      // 3. No dish rating prompt
+      const ratingPrompt = freshPage.locator('[data-testid="dish-rating-prompt"]');
+      expect(await ratingPrompt.count()).toBe(0);
 
-    // Verify neither customer_session nor tracking token appears in any cookie in fresh context
-    const freshCookies = await freshContext.cookies();
-    const customerCookie = freshCookies.find((c) => c.name === 'customer_session');
-    expect(customerCookie).toBeUndefined();
-    expect(freshCookies.some((c) => c.value.includes(trackingToken))).toBe(false);
+      // Verify neither customer_session nor tracking token appears in any cookie in fresh context
+      const freshCookies = await freshContext.cookies();
+      const customerCookie = freshCookies.find((c) => c.name === 'customer_session');
+      expect(customerCookie).toBeUndefined();
+      expect(freshCookies.some((c) => c.value.includes(trackingToken))).toBe(false);
 
-    // ------------------------------------------------------------------------
-    // Step 5: Test invalid token response
-    // ------------------------------------------------------------------------
-    const invalidResponse = await freshPage.goto('/t/invalid-garbage-token');
-    expect(invalidResponse?.status()).toBe(410);
-
-    await freshContext.close();
+      // ------------------------------------------------------------------------
+      // Step 5: Test invalid token response
+      // ------------------------------------------------------------------------
+      const invalidResponse = await freshPage.goto('/t/invalid-garbage-token');
+      expect(invalidResponse?.status()).toBe(410);
+    } finally {
+      await freshContext.close();
+    }
   });
 });
