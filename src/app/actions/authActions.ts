@@ -5,6 +5,7 @@ import { cookies, headers } from 'next/headers';
 import bcrypt from 'bcryptjs';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { signAdminSession, verifyAdminSession } from '@/lib/auth';
+import { signTotpChallenge } from '@/lib/totpChallenge';
 import { rateLimit } from '@/lib/rateLimit';
 import { getClientIp } from '@/lib/clientIp';
 import { logger } from '@/lib/logger';
@@ -49,13 +50,14 @@ function timingSafePasswordCompare(a: string, b: string): boolean {
  * ADMIN_PASSWORD so a rotated password actually retires the old one.
  * Returns null when no verifier exists (config error upstream).
  */
-async function verifyOwnerPassword(
+export async function verifyOwnerPassword(
   password: string,
-  envPassword: string | null
+  envPassword?: string | null
 ): Promise<boolean | null> {
+  const resolvedEnv = envPassword !== undefined ? envPassword : (process.env.ADMIN_PASSWORD ?? null);
   const hash = await getOwnerPasswordHash();
   if (hash) return bcrypt.compare(password, hash);
-  if (envPassword) return timingSafePasswordCompare(password, envPassword);
+  if (resolvedEnv) return timingSafePasswordCompare(password, resolvedEnv);
   return null;
 }
 
@@ -121,6 +123,18 @@ export async function login(password: string) {
     if (license.state === 'locked') {
       logger.error('[login] Refusing login: restaurant license is locked');
       return { success: false, error: license.message ?? 'Plan expired or deactivated. Contact support to renew.' };
+    }
+
+    // Check if 2FA is active
+    const { data: totpData } = await supabaseAdmin
+      .from('owner_totp')
+      .select('confirmed_at')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (totpData?.confirmed_at) {
+      const challengeToken = await signTotpChallenge();
+      return { success: true, data: { requiresTotp: true, challengeToken } };
     }
 
     // Create JWT session bound to the current revocation epoch.
