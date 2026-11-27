@@ -1,6 +1,6 @@
 # OPERATION: BREAK-GO4BITE — Level-wise Attack Plan (plan only)
 
-Read-only threat model produced from a full recon of the repo (all 23 server actions, RLS migrations, Razorpay webhook, OTP, settlements). Companion to the findings checklist in `todo.md` — the attack steps below explain *how* to exploit each finding; `todo.md` tracks the fixes.
+Read-only threat model produced from a full recon of the repo (all 23 server actions, RLS migrations, Razorpay webhook, OTP, settlements). The attack steps below explain *how* to exploit each finding.
 
 **Rules of engagement:** run on `localhost` + a throwaway Supabase project + Razorpay **test** keys. Never probe a live deployment.
 
@@ -13,7 +13,7 @@ Read-only threat model produced from a full recon of the repo (all 23 server act
 | # | Attack | How | Expected result | Fix |
 |---|--------|-----|-----------------|-----|
 | 1.1 | Git history dump | `git log -p -- .env` / `git rev-list --all \| xargs git grep SUPABASE_SECRET_KEY` | Old commits + `.env` in history leak `JWT_SECRET`, `SUPABASE_SECRET_KEY`, `CRON_SECRET`, `CENTRAL_SUPABASE_SERVICE_ROLE_KEY` → forge `admin_session` cookie, bypass all RLS | Rotate **all** keys now; `git filter-repo`; add `.env` history scan to CI |
-| 1.2 | Electron installer extraction | Install `release/*.nsis.exe` → read `resources/.env` | Historical builds bundled plaintext service keys (see `docs/security-audit-2026-10-09.md:22-24`) | Verify `outputFileTracingExcludes` actually excludes; rebuild installer; revoke old keys |
+| 1.2 | Electron installer extraction | Install `release/*.nsis.exe` → read `resources/.env` | Historical builds bundled plaintext service keys (2026-10-09 audit C1: the NSIS build copied the real `.env` — service-role keys, `JWT_SECRET`, `ADMIN_PASSWORD` — as plaintext `extraResources`) | Verify `outputFileTracingExcludes` actually excludes; rebuild installer; revoke old keys |
 | 1.3 | Client bundle audit | `npm run build` → grep `.next/static` for `secret\|key\|token` | Confirms no `NEXT_PUBLIC_` secret leak (env-audit test exists — verify it runs in CI) | Keep `env-audit.test.ts` as merge gate |
 | 1.4 | Onboarding JSON on disk | Compromise (or inspect) server disk: `onboarding/<slug>.json` | Contains plaintext `supabaseSecretKey` + `adminPassword` (`onboardingActions.ts:130-135`) | Stop writing secrets to disk; read from env/central DB |
 | 1.5 | Error oracle | `login` with missing env vs bad password (`authActions.ts:72-96`) | "Server configuration error" vs "Invalid password" fingerprints server config | Return one generic error |

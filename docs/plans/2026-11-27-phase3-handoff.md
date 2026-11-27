@@ -30,12 +30,12 @@
   - `0a128f7`: `chore: add otpauth dependency for TOTP 2FA`
 - **Verification Results:**
   - `npm run test:integration -- src/tests/integration/auth/auth-hardening.test.ts`: **7/7 passed** (concurrent throttle serialization, lockout expiry, clear, anti-replay step tracking, single-use recovery code consumption, anon RLS denial).
-  - `npx vitest run src/tests/unit/lib/authThrottle.test.ts src/tests/unit/lib/passwordPolicy.test.ts src/tests/unit/lib/breachedPassword.test.ts src/tests/unit/actions/authHardening.test.ts src/tests/unit/lib/totp.test.ts src/tests/unit/actions/totpActions.test.ts src/tests/unit/components/loginAutocomplete.test.tsx`: **109/109 passed**.
+  - `npx vitest run src/tests/unit/lib/authThrottle.test.ts src/tests/unit/lib/passwordPolicy.test.ts src/tests/unit/lib/breachedPassword.test.ts src/tests/unit/actions/authHardening.test.ts src/tests/unit/lib/totp.test.ts src/tests/unit/actions/totpActions.test.ts src/tests/unit/components/loginAutocomplete.test.tsx`: **103/103 passed**.
   - `npx playwright test --project=e2e-src --no-deps src/tests/e2e/admin-totp.spec.ts --workers=1`: **2 consecutive runs passed** (1.6m and 1.5m).
   - `npm run verify:static`: **All static gates passed**.
   - `npm run lint`: **0 errors**.
   - `npm run build`: **Next.js 16.4.6 compilation & static page generation passed with 0 errors**.
-- **Evidence Log:** `docs/plans/2026-11-27-backlog-2-4-EVIDENCE.md` fully updated with passing outputs and mutation proofs for VC-3.1, VC-3.2, and VC-3.3.
+- **Evidence Log:** `docs/plans/2026-11-27-backlog-2-4-EVIDENCE.md` fully updated with passing outputs and mutation proofs for VC-3.1, VC-3.2, VC-3.3, and VC-3.4.
 
 ---
 

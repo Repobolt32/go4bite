@@ -5,7 +5,7 @@ const SUPABASE_URL_RE = /^https:\/\/[a-z0-9_-]+\.supabase\.co\/?$/i;
 const SKIP = new Set([
   'node_modules', '.next', '.git', 'release', 'onboarding', 'coverage', '.chrome-profile',
   '.planning', 'redirect-app', '.vercel', '.next-drill', '.next-keyless', 'test-results',
-  'playwright-report', 'artifacts', 'out', 'ref', '.worktrees', '.superpowers', '.kiro',
+  'playwright-report', 'artifacts', 'out', 'ref', '.worktrees', '.superpowers',
   '.tavily', '.agents', '.claude', '.opencode',
 ]);
 
