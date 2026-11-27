@@ -99,6 +99,7 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 - Web push / email for owners is deferred to a separate spec (rider push exists, owner push does not).
 - Owner delivery override exists for the stale-GPS corner case: **Dispatched card → Override → reason ≥ 3 chars** — the rider is credited once and the audit triple (`delivery_override_at/reason/by`) lands on the order. Use only when the rider is genuinely at the door; normal path stays rider-tap Delivered (server enforces ≤ 0.2 km from the delivery pin).
 - Pickup handover: the **rider app shows the code**; the **owner types it into the order-card panel to verify**. Codes are hashed in DB (`otp_code`) + AES-GCM sealed copy (`otp_code_enc`); 3 wrong owner attempts lock the panel for a few minutes.
+- Delivery handover: the **customer tracking page reveals a 6-digit code during `out_for_delivery`**; the **rider enters it into the Confirm Delivery modal** (5 attempts before a 15-minute lock). Owner override with a ≥ 3-char reason remains atomic fallback in `deliver_order`. See [DELIVERY-CODE.md](DELIVERY-CODE.md).
 
 ### Payments
 - [ ] COD test order end-to-end on the live deployment (day-one requirement)
