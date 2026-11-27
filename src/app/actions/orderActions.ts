@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies, headers } from 'next/headers';
+import { after } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { verifyAdminSession } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
@@ -43,6 +44,23 @@ import { initiateRefund } from './ownerActions';
 import { ensureReturnOtp } from '@/lib/otpIssuer';
 import { executeRefund } from '@/lib/refundExecution';
 import { buildDeliveryCode } from '@/lib/deliveryCode';
+
+function kickWhatsAppOutboxSafe(): void {
+  try {
+    if (typeof after === 'function') {
+      after(async () => {
+        try {
+          const { runWhatsAppOutbox } = await import('@/lib/whatsappOutbox');
+          await runWhatsAppOutbox(1);
+        } catch (kickErr) {
+          logger.warn('[afterKick:whatsapp] Worker kick error (non-fatal):', kickErr);
+        }
+      });
+    }
+  } catch {
+    // outside request scope or after not supported in this runtime, safely ignore
+  }
+}
 
 const CUSTOMER_CANCELLABLE_STATUSES = [
   'created',
@@ -644,6 +662,7 @@ export async function createOrder(input: OrderInput) {
       path: '/',
     });
 
+    kickWhatsAppOutboxSafe();
     return { 
       success: true, 
       data: {
@@ -1086,6 +1105,7 @@ export async function verifyPaymentSignature(response: RazorpayPaymentCallback):
     }
 
     logger.log(`[verifyPaymentSignature] SUCCESS: Order ${order.id} marked as paid in DB.`);
+    kickWhatsAppOutboxSafe();
     return { success: true, data: { outcome: 'paid' } };
   } catch (err) {
     if (err instanceof PaymentTenantError) {

@@ -10,12 +10,7 @@ import dynamic from 'next/dynamic';
 const LiveRiderMap = dynamic(() => import('@/components/LiveRiderMap'), { ssr: false });
 import { restaurant } from '../../config/restaurant';
 import type { CancelRefundPreview } from '@/lib/cancellation';
-
-function formatINR(amount: number): string {
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${(Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '')}`;
-}
+import { formatINR } from '@/lib/money';
 
 
 const steps = [
