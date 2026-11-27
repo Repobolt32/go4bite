@@ -388,6 +388,7 @@ export type OrderTrackingDataResult =
       /** Env-derived free-cancel window (seconds) so the UI countdown matches the server. */
       freeWindowSeconds: number;
       deliveryCode: string | null;
+      viewer: 'session' | 'link';
     }
   | {
       success: false;
@@ -399,17 +400,34 @@ export type OrderTrackingDataResult =
  * Fetches order record, fresh DB-clock serverNow, and assigned rider location in
  * a single RPC chain, rate-limited to 40/min per (client, order) so independent
  * viewers of a shared link never starve each other.
+ *
+ * Supports authorized customer session OR valid signed tracking token bound to orderId.
  */
 export async function getOrderTrackingData(
-  orderId: string
+  orderId: string,
+  trackingToken?: string
 ): Promise<OrderTrackingDataResult> {
   if (!isValidUUID(orderId)) {
     return { success: false, reason: 'not_found' };
   }
 
+  let viewer: 'session' | 'link' = 'session';
   const auth = await verifyCustomerSession();
-  if (!auth.success || !auth.session || !(auth.session.orderIds ?? []).includes(orderId)) {
-    return { success: false, reason: 'not_found' };
+  const sessionAllowed =
+    auth.success &&
+    auth.session &&
+    (auth.session.orderIds ?? []).includes(orderId);
+
+  if (!sessionAllowed) {
+    if (!trackingToken) {
+      return { success: false, reason: 'not_found' };
+    }
+    const { verifyTrackingToken } = await import('@/lib/trackingToken');
+    const tokenRes = await verifyTrackingToken(trackingToken);
+    if (!tokenRes.valid || tokenRes.orderId !== orderId) {
+      return { success: false, reason: 'not_found' };
+    }
+    viewer = 'link';
   }
 
   const limitResult = rateLimit(
@@ -434,8 +452,10 @@ export async function getOrderTrackingData(
     return { success: false, reason: 'server_error' };
   }
 
-  if (!customerSessionAllowsOrder(auth.session, orderId, orderRow.customer_phone)) {
-    return { success: false, reason: 'not_found' };
+  if (viewer === 'session') {
+    if (!customerSessionAllowsOrder(auth.session!, orderId, orderRow.customer_phone)) {
+      return { success: false, reason: 'not_found' };
+    }
   }
 
   const canRevealDeliveryCode =
@@ -486,5 +506,28 @@ export async function getOrderTrackingData(
     riderLocation,
     freeWindowSeconds: CANCEL_FREE_WINDOW_SECONDS,
     deliveryCode,
+    viewer,
   };
+}
+
+/**
+ * Returns a signed 30-day tracking URL for an order.
+ * Session-only: only the paying customer with the order in session can mint the link.
+ */
+export async function getTrackingLink(
+  orderId: string
+): Promise<{ success: true; url: string } | { success: false; error: string }> {
+  if (!isValidUUID(orderId)) {
+    return { success: false, error: 'Invalid order ID' };
+  }
+  const auth = await verifyCustomerSession();
+  if (!auth.success || !auth.session || !(auth.session.orderIds ?? []).includes(orderId)) {
+    return { success: false, error: 'Unauthorized' };
+  }
+  const { buildTrackingUrl } = await import('@/lib/trackingToken');
+  const url = await buildTrackingUrl(orderId);
+  if (!url) {
+    return { success: false, error: 'Tracking URL is not configured' };
+  }
+  return { success: true, url };
 }

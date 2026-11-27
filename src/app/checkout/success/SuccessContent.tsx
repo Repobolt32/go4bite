@@ -1,8 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
-import { AlertCircle, CheckCircle2, RefreshCw, Utensils } from 'lucide-react';
+import { AlertCircle, CheckCircle2, RefreshCw, Utensils, Copy, Check } from 'lucide-react';
+import { getTrackingLink } from '@/app/actions/trackActions';
 
 export default function SuccessContent({
   orderId,
@@ -11,8 +13,27 @@ export default function SuccessContent({
   orderId: string | null;
   refundPending: boolean;
 }) {
+  const [copied, setCopied] = useState(false);
+  const [copyLoading, setCopyLoading] = useState(false);
   const trackHref = orderId ? `/track/order/${encodeURIComponent(orderId)}` : '/track';
   const noOrder = !orderId && !refundPending;
+
+  const handleCopyLink = async () => {
+    if (!orderId) return;
+    setCopyLoading(true);
+    try {
+      const res = await getTrackingLink(orderId);
+      if (res.success && res.url) {
+        await navigator.clipboard.writeText(res.url);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }
+    } catch (err) {
+      // ignore
+    } finally {
+      setCopyLoading(false);
+    }
+  };
 
   return (
     <div className="customer-type min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center">
@@ -74,6 +95,29 @@ export default function SuccessContent({
               Track Your Order
             </motion.button>
           </Link>
+
+          {orderId && (
+            <motion.button
+              type="button"
+              onClick={handleCopyLink}
+              disabled={copyLoading}
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              className="w-full sm:w-64 py-3 bg-white text-gray-700 border border-gray-200 rounded-2xl font-bold flex items-center justify-center gap-2 shadow-sm hover:bg-gray-50 transition-colors"
+            >
+              {copied ? (
+                <>
+                  <Check size={18} className="text-emerald-500" />
+                  <span className="text-emerald-600 font-bold">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy size={18} />
+                  <span>Copy tracking link</span>
+                </>
+              )}
+            </motion.button>
+          )}
 
           <Link href="/">
             <motion.button
