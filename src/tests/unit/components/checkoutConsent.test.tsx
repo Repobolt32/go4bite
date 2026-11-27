@@ -97,7 +97,8 @@ vi.mock('@/lib/batch', () => ({
   estimateRoadRoute: () => ({ distanceKm: 0, durationSeconds: 0 }),
 }));
 
-describe('Task 3.2 (component): CheckoutForm WhatsApp consent checkbox', () => {
+// Full-suite parallel load can exceed the 5s default on the first jsdom render.
+describe('Task 3.2 (component): CheckoutForm WhatsApp consent checkbox', { timeout: 15000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();

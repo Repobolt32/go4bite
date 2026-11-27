@@ -105,7 +105,7 @@ vi.mock('@/lib/license', () => ({
   getLicenseState: vi.fn().mockResolvedValue('active'),
 }));
 
-vi.mock('@/app/actions/distanceActions', () => ({
+vi.mock('@/lib/distanceRoutes', () => ({
   getGoogleMapsRouteData: distanceMocks.getGoogleMapsRouteData,
 }));
 
