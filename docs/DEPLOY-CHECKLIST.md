@@ -120,6 +120,14 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 - [ ] Breached password screening: `PASSWORD_BREACH_CHECK=on` (default) checks prospective owner passwords against HaveIBeenPwned API v3 with k-anonymity (5-char SHA-1 prefix); times out in 2.5s and fails open on network errors (`PASSWORD_BREACH_CHECK=off` only in offline/test environments).
 - [ ] See [ADMIN-2FA.md](ADMIN-2FA.md) for complete details on enrollment, recovery codes, rate limiting, and secret rotation.
 
+### WhatsApp Confirmations & Cross-Device Tracking (Phase 3)
+- [ ] Meta Cloud API: create Business App, register Phone Number ID, and generate Permanent System-User Token (`WHATSAPP_ACCESS_TOKEN`).
+- [ ] Utility Template: create approved template `order_confirmation` with 5 positional body parameters (`Hi {{1}}, your order {{2}} is confirmed. Items: {{3}}. Total: {{4}}. Track live here: {{5}}. Thank you!`).
+- [ ] Set envs: `WHATSAPP_ENABLED=true`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_TEMPLATE_NAME=order_confirmation`, `WHATSAPP_TEMPLATE_LANG=en`, `NEXT_PUBLIC_RESTO_APP_URL=https://<DEPLOY-DOMAIN>.vercel.app`.
+- [ ] Verify scheduler: `/api/cron/whatsapp-outbox` is listed in `vercel.json` (daily `0 4 * * *` on Hobby; `*/2 * * * *` on Pro). Run `node scripts/verify-scheduler.mjs`.
+- [ ] Place a consenting COD test order; confirm WhatsApp confirmation arrives with working `/t/{token}` link.
+- [ ] See [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md) for full configuration and template approval details.
+
 ### Payments
 - [ ] COD test order end-to-end on the live deployment (day-one requirement)
 - [ ] If online payments: complete ONE â‚¹1 Razorpay test transaction before enabling online pay for real orders
