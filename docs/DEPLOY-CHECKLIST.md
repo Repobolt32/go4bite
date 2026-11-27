@@ -57,6 +57,14 @@ Local app secrets (done in template 2026-10-09; re-do per clone if needed):
      A stale `last_run_at` means the scheduler is disabled or `CRON_SECRET` does not match Vercel's env.
    - Run `npm run verify:scheduler` after any `vercel.json`/cron-route change.
 3. Existing admin/rider/customer cookies die on `JWT_SECRET` change — re-login. Owner bcrypt hash in `owner_credentials` (if set via Settings) still wins over env `ADMIN_PASSWORD`.
+4. `AUTH_THROTTLE_SECRET`: optional HMAC key for hashing phone throttle keys in `public.auth_throttle` (falls back to `JWT_SECRET`). Rotating resets phone throttle counters with zero user disruption.
+5. `TOTP_ENCRYPTION_SECRET`: optional AES-GCM encryption key for sealing the owner TOTP secret in `public.owner_totp` (falls back to `PICKUP_OTP_SECRET`, then `JWT_SECRET`). Rotating invalidates in-flight 2FA (owner must re-enroll or use the emergency SQL reset query below). See [ADMIN-2FA.md](ADMIN-2FA.md).
+   - **Emergency 2FA SQL reset query (lost authenticator & recovery codes):**
+     ```sql
+     DELETE FROM public.owner_totp WHERE id = 1;
+     DELETE FROM public.owner_recovery_codes;
+     ```
+     Immediately disables 2FA; owner can log in with password directly in single-step mode.
 
 Supabase dashboard (per restaurant project — **you** do this in the UI):
 
@@ -100,6 +108,17 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 - Owner delivery override exists for the stale-GPS corner case: **Dispatched card → Override → reason ≥ 3 chars** — the rider is credited once and the audit triple (`delivery_override_at/reason/by`) lands on the order. Use only when the rider is genuinely at the door; normal path stays rider-tap Delivered (server enforces ≤ 0.2 km from the delivery pin).
 - Pickup handover: the **rider app shows the code**; the **owner types it into the order-card panel to verify**. Codes are hashed in DB (`otp_code`) + AES-GCM sealed copy (`otp_code_enc`); 3 wrong owner attempts lock the panel for a few minutes.
 - Delivery handover: the **customer tracking page reveals a 6-digit code during `out_for_delivery`**; the **rider enters it into the Confirm Delivery modal** (5 attempts before a 15-minute lock). Owner override with a ≥ 3-char reason remains atomic fallback in `deliver_order`. See [DELIVERY-CODE.md](DELIVERY-CODE.md).
+
+### Admin 2FA & Auth Hardening (Phase 2)
+- [ ] Admin 2FA is enrolled in **Admin → Settings → Security** via any standard TOTP app (Google Authenticator, Microsoft Authenticator, 1Password, etc.).
+- [ ] 8 single-use recovery codes are generated on enrollment (`XXXX-XXXX-XXXX-XXXX`); store safely in a password manager.
+- [ ] Emergency escape hatch: if the owner loses both phone and recovery codes, connect to Supabase SQL editor and run:
+  ```sql
+  DELETE FROM public.owner_totp WHERE id = 1;
+  DELETE FROM public.owner_recovery_codes;
+  ```
+- [ ] Breached password screening: `PASSWORD_BREACH_CHECK=on` (default) checks prospective owner passwords against HaveIBeenPwned API v3 with k-anonymity (5-char SHA-1 prefix); times out in 2.5s and fails open on network errors (`PASSWORD_BREACH_CHECK=off` only in offline/test environments).
+- [ ] See [ADMIN-2FA.md](ADMIN-2FA.md) for complete details on enrollment, recovery codes, rate limiting, and secret rotation.
 
 ### Payments
 - [ ] COD test order end-to-end on the live deployment (day-one requirement)
