@@ -138,13 +138,13 @@ export default function AdminLoginPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label htmlFor="totp-input" className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-500 ml-1">
+                  <label htmlFor="totp-code" className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-500 ml-1">
                     Authentication Code
                   </label>
                   <div className="relative group">
                     <ShieldCheck className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
                     <input
-                      id="totp-input"
+                      id="totp-code"
                       name="totp"
                       autoFocus
                       autoComplete="one-time-code"
@@ -223,13 +223,13 @@ export default function AdminLoginPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label htmlFor="recovery-code-input" className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-500 ml-1">
+                  <label htmlFor="recovery-code" className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-500 ml-1">
                     Single-Use Recovery Code
                   </label>
                   <div className="relative group">
                     <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
                     <input
-                      id="recovery-code-input"
+                      id="recovery-code"
                       name="recoveryCode"
                       autoFocus
                       autoComplete="off"
@@ -300,13 +300,26 @@ export default function AdminLoginPage() {
           /* Step 1: Password entry */
           <div className="bg-white/[0.03] backdrop-blur-2xl border border-white/10 p-8 rounded-[2.5rem] shadow-2xl">
             <form onSubmit={handleSubmit} className="space-y-6">
+              <input
+                type="text"
+                name="username"
+                autoComplete="username"
+                defaultValue="owner"
+                readOnly
+                tabIndex={-1}
+                aria-hidden="true"
+                className="sr-only"
+              />
               <div className="space-y-2">
-                <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-500 ml-1">
+                <label htmlFor="admin-password" className="block text-[10px] font-black uppercase tracking-[0.2em] text-gray-500 ml-1">
                   Security Password
                 </label>
                 <div className="relative group">
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
                   <input
+                    id="admin-password"
+                    name="password"
+                    autoComplete="current-password"
                     autoFocus
                     aria-label="Security Password"
                     type={inputType}

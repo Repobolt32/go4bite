@@ -30,11 +30,11 @@ describe('ChangePasswordForm', () => {
     expect(mockChangePassword).not.toHaveBeenCalled();
   });
 
-  it('blocks submit when new password is shorter than 8', async () => {
+  it('blocks submit when new password is shorter than 12', async () => {
     render(<ChangePasswordForm />);
     fill('old-password-1', 'short', 'short');
     fireEvent.click(screen.getByRole('button', { name: /update password/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/at least 8 characters/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/at least 12 characters/i);
     expect(mockChangePassword).not.toHaveBeenCalled();
   });
 
