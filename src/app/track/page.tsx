@@ -7,6 +7,10 @@ import { getRecentOrdersForSession } from '@/app/actions/trackActions';
 import RecentOrdersList from '@/components/track/RecentOrdersList';
 import TrackRecoveryForm from '@/components/track/TrackRecoveryForm';
 import { logger } from '@/lib/logger';
+import {
+  getRecoveryResendCooldownSeconds,
+  isRecoveryOtpEnabled,
+} from '@/lib/recoveryOtp';
 
 export default async function TrackPage() {
   const result = await verifyCustomerSession();
@@ -22,12 +26,14 @@ export default async function TrackPage() {
       logger.error('[TrackPage] getRecentOrdersForSession failed:', err);
       orders = [];
     }
-    return (
-      <div className="customer-type min-h-screen bg-gray-50 flex flex-col">
-        <Header variant="light" />
-        <RecentOrdersList orders={orders} />
-      </div>
-    );
+    if (orders.length > 0) {
+      return (
+        <div className="customer-type min-h-screen bg-gray-50 flex flex-col">
+          <Header variant="light" />
+          <RecentOrdersList orders={orders} />
+        </div>
+      );
+    }
   }
 
   return (
@@ -52,7 +58,10 @@ export default async function TrackPage() {
             Browse Menu
           </Link>
 
-          <TrackRecoveryForm />
+          <TrackRecoveryForm
+            enabled={isRecoveryOtpEnabled()}
+            resendCooldownSeconds={getRecoveryResendCooldownSeconds()}
+          />
 
           <p className="mt-8 text-center text-xs font-bold text-gray-300 uppercase tracking-widest leading-relaxed">
             Real-time Updates • Live Delivery Status
