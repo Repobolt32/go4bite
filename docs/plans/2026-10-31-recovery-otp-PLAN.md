@@ -1,5 +1,9 @@
 # SEC-1b — Verified Order Recovery (Phone OTP) — Implementation Plan
 
+> **Superseded 2026-12-02.** Delivery is now WhatsApp-only (no SMS/MSG91/DLT).
+> See `docs/plans/2026-12-02-whatsapp-order-recovery-PLAN.md` for the final
+> plan and decisions.
+
 Date: 2026-10-31. Scope: the CRITICAL issue only — a phone number must never
 mint a `customer_session` or return order data by itself. SEC-1a (session-only
 hotfix) is already shipped: `recoverOrdersByPhone` is disabled and `/track`
