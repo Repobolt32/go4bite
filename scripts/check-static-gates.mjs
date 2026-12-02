@@ -221,6 +221,44 @@ check('Capacitor Android config points to valid HTTPS non-localhost server.url',
   });
 });
 
+check('VC-S6: no recoverOrdersByPhone stub remains in src/', () => {
+  const offenders = [];
+  for (const file of walk(join(root, 'src'))) {
+    if (!/\.(tsx|ts)$/.test(file)) continue;
+    if (readFileSync(file, 'utf8').includes('recoverOrdersByPhone')) {
+      offenders.push(relative(root, file).replace(/\\/g, '/'));
+    }
+  }
+  assert.deepEqual(offenders, [], `recoverOrdersByPhone still referenced in: ${offenders.join(', ')}`);
+});
+
+check('VC-W15: no SMS/MSG91/DLT remains in WhatsApp recovery path', () => {
+  const targets = [
+    'src/lib/recoveryOtp.ts',
+    'src/lib/phone.ts',
+    'src/lib/whatsapp.ts',
+    'src/app/actions/recoveryActions.ts',
+    'src/components/track/TrackRecoveryForm.tsx',
+    'src/app/track/page.tsx',
+    '.env.example',
+    'docs/WHATSAPP-SETUP.md',
+  ];
+  const forbidden = /\b(sms|msg91|dlt)\b|sms_provider/i;
+  const offenders = [];
+  for (const relPath of targets) {
+    const fullPath = join(root, relPath);
+    if (relPath === 'docs/WHATSAPP-SETUP.md' && !existsSync(fullPath)) continue;
+    readFileSync(fullPath, 'utf8')
+      .split('\n')
+      .forEach((line, index) => {
+        if (forbidden.test(line)) {
+          offenders.push(`${relPath}:${index + 1}`);
+        }
+      });
+  }
+  assert.deepEqual(offenders, [], `Forbidden SMS/MSG91/DLT references found: ${offenders.join(', ')}`);
+});
+
 if (failures.length > 0) {
   console.error(`\n${failures.length} static gate(s) failed`);
   process.exit(1);

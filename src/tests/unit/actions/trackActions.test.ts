@@ -40,7 +40,7 @@ vi.mock('next/headers', () => ({
   headers: () => ({ get: mocks.mockHeadersGet }),
 }));
 
-import { getOrdersByPhone, getOrderById, getRecentOrdersForSession, recoverOrdersByPhone } from '@/app/actions/trackActions';
+import { getOrdersByPhone, getOrderById, getRecentOrdersForSession } from '@/app/actions/trackActions';
 
 const VALID_UUID = '11111111-1111-1111-1111-111111111111';
 
@@ -259,28 +259,6 @@ describe('trackActions', () => {
       });
       const result = await getRecentOrdersForSession();
       expect(result.map((r) => r.id)).toEqual(['2', '3', '1', '4']);
-    });
-  });
-
-  describe('recoverOrdersByPhone', () => {
-    it('Invalid phone → error, no query or session', async () => {
-      const result = await recoverOrdersByPhone('123');
-      expect(result).toEqual({ success: false, error: 'Invalid phone' });
-      expect(mocks.mockFrom).not.toHaveBeenCalled();
-      expect(mocks.mockRateLimit).not.toHaveBeenCalled();
-      expect(authMocks.signCustomerSession).not.toHaveBeenCalled();
-      expect(mocks.mockCookieSet).not.toHaveBeenCalled();
-    });
-
-    it('Valid phone → lookup disabled; no DB read, no session mint, no cookie', async () => {
-      const result = await recoverOrdersByPhone('9876543210');
-      expect(result.success).toBe(false);
-      expect(result.error).toMatch(/unavailable|device|restaurant/i);
-      expect(result.data).toBeUndefined();
-      expect(mocks.mockFrom).not.toHaveBeenCalled();
-      expect(mocks.mockRateLimit).not.toHaveBeenCalled();
-      expect(authMocks.signCustomerSession).not.toHaveBeenCalled();
-      expect(mocks.mockCookieSet).not.toHaveBeenCalled();
     });
   });
 });
