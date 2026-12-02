@@ -33,7 +33,6 @@ Restaurant ordering template (clone-per-restaurant): customer menu/checkout, adm
 - Smallest correct change. No new abstraction/file/dependency unless needed.
 - Read file first; follow its patterns.
 - Don't ask what an obvious fix answers. Ask only when wrong guess = real waste.
-- Load skill only if truly in-domain and unsure — never on keyword match.
 
 ## Code Style
 
@@ -68,7 +67,7 @@ Proof, not claims. Run smallest tier that proves the change.
 | 1 — Targeted | Any code change | `npm run lint` + `npx vitest run <touched test files>` | seconds |
 | 2 — Component | Logic/behavior change | Tier 1 + `npm run build` | ~3 min |
 | 3 — Milestone | Batch pre-commit, post-merge, session end | `npm run lint && npm run verify:static && npm run test && npm run build` | ~7 min |
-| 4 — Pre-deploy | Release / push main | `npm run verify:static && npm run verify:predeploy` (+ `npm run test:integration` if test DB configured) or `python .opencode/scripts/checklist.py` | ~30 min |
+| 4 — Pre-deploy | Release / push main | `npm run verify:static && npm run verify:predeploy` (+ `npm run test:integration` if test DB configured) | ~30 min |
 
 E2E: `npm run test:e2e:smoke` = 6 critical specs / 15 tests (~5 min) — cart, COD happy+cancel, blocked-order, owner-rider, Razorpay CSP — PR gate. Full `npx playwright test` = 87 tests / 29 files, nightly/pre-deploy; needs `e2e-serial-global` (shared DB state). Flake? Rerun single spec `--workers=1`.
 
