@@ -243,7 +243,7 @@ check('VC-W15: no SMS/MSG91/DLT remains in WhatsApp recovery path', () => {
     '.env.example',
     'docs/WHATSAPP-SETUP.md',
   ];
-  const forbidden = /\b(sms|msg91|dlt)\b|sms_provider/i;
+  const forbidden = /(?<![a-z0-9])(sms|msg91|dlt)(?![a-z0-9])/i;
   const offenders = [];
   for (const relPath of targets) {
     const fullPath = join(root, relPath);

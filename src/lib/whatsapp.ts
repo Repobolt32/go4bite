@@ -2,7 +2,7 @@ import { formatINR } from './money';
 
 export interface WhatsAppTemplateButtonComponent {
   type: 'button';
-  sub_type: string;
+  sub_type: 'url' | 'quick_reply' | 'copy_code';
   index: string;
   parameters: Array<{ type: 'text'; text: string }>;
 }

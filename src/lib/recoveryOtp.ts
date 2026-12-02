@@ -121,7 +121,7 @@ export function recoveryOtpMatches(
   inputCode: string,
   storedHash: string,
 ): boolean {
-  if (!id || !phoneLocal || !inputCode || !inputCode.trim() || !storedHash) {
+  if (!id.trim() || !phoneLocal.trim() || !inputCode.trim() || !storedHash) {
     return false;
   }
   if (!HEX_SHA256_RE.test(storedHash)) {

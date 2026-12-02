@@ -122,7 +122,9 @@ describe('recoveryOtp', () => {
     it('returns false for empty inputs or malformed/non-hex stored hashes', () => {
       const hash = hashRecoveryOtp('otp-row-1', '9000000001', '739104');
       expect(recoveryOtpMatches('', '9000000001', '739104', hash)).toBe(false);
+      expect(recoveryOtpMatches('   ', '9000000001', '739104', hash)).toBe(false);
       expect(recoveryOtpMatches('otp-row-1', '', '739104', hash)).toBe(false);
+      expect(recoveryOtpMatches('otp-row-1', '   ', '739104', hash)).toBe(false);
       expect(recoveryOtpMatches('otp-row-1', '9000000001', '', hash)).toBe(false);
       expect(recoveryOtpMatches('otp-row-1', '9000000001', '   ', hash)).toBe(false);
       expect(recoveryOtpMatches('otp-row-1', '9000000001', '739104', '')).toBe(false);

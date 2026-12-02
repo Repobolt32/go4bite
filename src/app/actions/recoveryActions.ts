@@ -207,7 +207,7 @@ export async function verifyRecoveryOtp(
 
     return { success: true, data: summaries };
   } catch {
-    logger.error('[recovery] Unexpected error loading recovered orders');
+    logger.error('[recovery] Unexpected error loading recovered orders or minting session');
     return { success: false, error: LOAD_ORDERS_ERROR };
   }
 }

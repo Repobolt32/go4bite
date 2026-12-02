@@ -46,17 +46,17 @@ describe('phone normalization and E.164 formatting', () => {
 
   describe('normalizePhone', () => {
     it('normalizes +<cc>, <cc>, 0-prefixed, and bare 10-digit formats to 10 digits', () => {
-      expect(normalizePhone('+919876543210')).toBe('9876543210');
-      expect(normalizePhone('919876543210')).toBe('9876543210');
-      expect(normalizePhone('09876543210')).toBe('9876543210');
-      expect(normalizePhone('9876543210')).toBe('9876543210');
+      expect(normalizePhone('+919123456789')).toBe('9123456789');
+      expect(normalizePhone('919123456789')).toBe('9123456789');
+      expect(normalizePhone('09123456789')).toBe('9123456789');
+      expect(normalizePhone('9123456789')).toBe('9123456789');
     });
 
     it('strips spaces, dashes, parentheses, and dots', () => {
-      expect(normalizePhone('+91 98765-43210')).toBe('9876543210');
-      expect(normalizePhone('+91 (987) 654.3210')).toBe('9876543210');
-      expect(normalizePhone('098-765-43210')).toBe('9876543210');
-      expect(normalizePhone('(987) 654-3210')).toBe('9876543210');
+      expect(normalizePhone('+91 91234-56789')).toBe('9123456789');
+      expect(normalizePhone('+91 (912) 345.6789')).toBe('9123456789');
+      expect(normalizePhone('091-234-56789')).toBe('9123456789');
+      expect(normalizePhone('(912) 345-6789')).toBe('9123456789');
     });
 
     it('respects custom RECOVERY_PHONE_COUNTRY_CODE', () => {
@@ -65,26 +65,26 @@ describe('phone normalization and E.164 formatting', () => {
       expect(normalizePhone('14155551234')).toBe('4155551234');
       expect(normalizePhone('04155551234')).toBe('4155551234');
       expect(normalizePhone('4155551234')).toBe('4155551234');
-      expect(normalizePhone('+919876543210')).toBeNull();
+      expect(normalizePhone('+919123456789')).toBeNull();
     });
 
     it('rejects non-strings, invalid lengths, letters, and mismatched country codes', () => {
       expect(normalizePhone(null)).toBeNull();
       expect(normalizePhone(undefined)).toBeNull();
-      expect(normalizePhone(9876543210)).toBeNull();
+      expect(normalizePhone(9123456789)).toBeNull();
       expect(normalizePhone('')).toBeNull();
       expect(normalizePhone('   ')).toBeNull();
-      expect(normalizePhone('987654321')).toBeNull();
-      expect(normalizePhone('98765432101')).toBeNull();
-      expect(normalizePhone('98765abcde')).toBeNull();
-      expect(normalizePhone('+449876543210')).toBeNull();
-      expect(normalizePhone('+9109876543210')).toBeNull();
+      expect(normalizePhone('912345678')).toBeNull();
+      expect(normalizePhone('91234567891')).toBeNull();
+      expect(normalizePhone('91234abcde')).toBeNull();
+      expect(normalizePhone('+449123456789')).toBeNull();
+      expect(normalizePhone('+9109123456789')).toBeNull();
     });
   });
 
   describe('toRecoveryE164', () => {
     it('formats with default 91 country code', () => {
-      expect(toRecoveryE164('9876543210')).toBe('+919876543210');
+      expect(toRecoveryE164('9123456789')).toBe('+919123456789');
     });
 
     it('formats with custom RECOVERY_PHONE_COUNTRY_CODE', () => {

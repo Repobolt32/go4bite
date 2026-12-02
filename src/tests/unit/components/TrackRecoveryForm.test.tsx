@@ -60,7 +60,7 @@ describe('TrackRecoveryForm', () => {
     });
 
     it('renders static guidance with zero inputs, buttons, or forms when enabled={false}', () => {
-      const { container } = render(<TrackRecoveryForm enabled={false} suggestedPhone="9876543210" />);
+      const { container } = render(<TrackRecoveryForm enabled={false} suggestedPhone="9123456789" />);
 
       expect(screen.getByText(/device you ordered from/i)).toBeInTheDocument();
       expect(container.querySelectorAll('input')).toHaveLength(0);
@@ -83,7 +83,7 @@ describe('TrackRecoveryForm', () => {
     });
 
     it('clicking "Find my orders" reveals tel input prefilled from localStorage cache, WhatsApp notice, and send button without auto-sending', () => {
-      seedCustomerCache('9876543210');
+      seedCustomerCache('9123456789');
 
       const { container } = render(<TrackRecoveryForm enabled />);
       fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
@@ -91,7 +91,7 @@ describe('TrackRecoveryForm', () => {
       const phoneInput = screen.getByLabelText(/phone number/i) as HTMLInputElement;
       expect(phoneInput).toHaveAttribute('type', 'tel');
       expect(phoneInput).toHaveAttribute('inputMode', 'tel');
-      expect(phoneInput.value).toBe('9876543210');
+      expect(phoneInput.value).toBe('9123456789');
 
       expect(screen.getByText("We'll send a 6-digit code on WhatsApp.")).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /send code on whatsapp/i })).toBeInTheDocument();
@@ -121,12 +121,12 @@ describe('TrackRecoveryForm', () => {
       fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
 
       const phoneInput = screen.getByLabelText(/phone number/i);
-      fireEvent.change(phoneInput, { target: { value: '9876543210' } });
+      fireEvent.change(phoneInput, { target: { value: '9123456789' } });
       fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
 
       await waitFor(() => {
         expect(mockRequestRecoveryOtp).toHaveBeenCalledTimes(1);
-        expect(mockRequestRecoveryOtp).toHaveBeenCalledWith('9876543210');
+        expect(mockRequestRecoveryOtp).toHaveBeenCalledWith('9123456789');
       });
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -144,7 +144,7 @@ describe('TrackRecoveryForm', () => {
       fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
 
       fireEvent.change(screen.getByLabelText(/phone number/i), {
-        target: { value: '9876543210' },
+        target: { value: '9123456789' },
       });
       fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
 
@@ -161,7 +161,7 @@ describe('TrackRecoveryForm', () => {
   });
 
   describe('Resend cooldown & change number', () => {
-    it('disables resend button for 60s, re-enables at 60s, and calls requestRecoveryOtp on click', async () => {
+    it('disables resend button for 60s, re-enables at 60s, and calls requestRecoveryOtp on click while clearing stale code', async () => {
       vi.useFakeTimers();
       mockRequestRecoveryOtp.mockResolvedValue({ success: true });
 
@@ -169,12 +169,16 @@ describe('TrackRecoveryForm', () => {
       fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
 
       fireEvent.change(screen.getByLabelText(/phone number/i), {
-        target: { value: '9876543210' },
+        target: { value: '9123456789' },
       });
 
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
       });
+
+      const codeInput = screen.getByLabelText(/6-digit/i) as HTMLInputElement;
+      fireEvent.change(codeInput, { target: { value: '999999' } });
+      expect(codeInput.value).toBe('999999');
 
       const resendBtn = screen.getByRole('button', { name: /resend code/i });
       expect(resendBtn).toBeDisabled();
@@ -198,12 +202,13 @@ describe('TrackRecoveryForm', () => {
       });
 
       expect(mockRequestRecoveryOtp).toHaveBeenCalledTimes(2);
-      expect(mockRequestRecoveryOtp).toHaveBeenLastCalledWith('9876543210');
+      expect(mockRequestRecoveryOtp).toHaveBeenLastCalledWith('9123456789');
+      expect((screen.getByLabelText(/6-digit/i) as HTMLInputElement).value).toBe('');
       expect(screen.getByRole('button', { name: /resend code/i })).toBeDisabled();
       expect(screen.getByRole('button', { name: /resend code/i })).toHaveTextContent(/60s/);
     });
 
-    it('returns to phone step when clicking "Change number" and clears code and error', async () => {
+    it('returns to phone step when clicking "Change number", clears code and error, and keeps code empty on re-submit', async () => {
       mockRequestRecoveryOtp.mockResolvedValue({ success: true });
       mockVerifyRecoveryOtp.mockResolvedValue({
         success: false,
@@ -213,7 +218,7 @@ describe('TrackRecoveryForm', () => {
       render(<TrackRecoveryForm enabled />);
       fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
       fireEvent.change(screen.getByLabelText(/phone number/i), {
-        target: { value: '9876543210' },
+        target: { value: '9123456789' },
       });
       fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
 
@@ -226,6 +231,44 @@ describe('TrackRecoveryForm', () => {
       fireEvent.click(screen.getByRole('button', { name: /change number/i }));
       expect(screen.getByLabelText(/phone number/i)).toBeInTheDocument();
       expect(screen.queryByRole('alert')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
+      const nextCodeInput = (await screen.findByLabelText(/6-digit/i)) as HTMLInputElement;
+      expect(nextCodeInput.value).toBe('');
+    });
+
+    it('disables "Change number" and ignores clicks while verifyRecoveryOtp is pending', async () => {
+      mockRequestRecoveryOtp.mockResolvedValue({ success: true });
+      let resolveVerify!: (value: { success: boolean; error?: string }) => void;
+      mockVerifyRecoveryOtp.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveVerify = resolve;
+          })
+      );
+
+      render(<TrackRecoveryForm enabled />);
+      fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
+      fireEvent.change(screen.getByLabelText(/phone number/i), {
+        target: { value: '9123456789' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
+
+      const codeInput = await screen.findByLabelText(/6-digit/i);
+      fireEvent.change(codeInput, { target: { value: '123456' } });
+      fireEvent.click(screen.getByRole('button', { name: /verify/i }));
+
+      const changeBtn = screen.getByRole('button', { name: /change number/i });
+      expect(changeBtn).toBeDisabled();
+      fireEvent.click(changeBtn);
+      expect(screen.getByLabelText(/6-digit/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/phone number/i)).toBeNull();
+
+      await act(async () => {
+        resolveVerify({ success: false, error: 'Invalid or expired code.' });
+      });
+
+      expect(screen.getByRole('button', { name: /change number/i })).toBeEnabled();
     });
   });
 
@@ -249,7 +292,7 @@ describe('TrackRecoveryForm', () => {
       render(<TrackRecoveryForm enabled />);
       fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
       fireEvent.change(screen.getByLabelText(/phone number/i), {
-        target: { value: '9876543210' },
+        target: { value: '9123456789' },
       });
       fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
 
@@ -258,7 +301,7 @@ describe('TrackRecoveryForm', () => {
       fireEvent.click(screen.getByRole('button', { name: /verify/i }));
 
       await waitFor(() => {
-        expect(mockVerifyRecoveryOtp).toHaveBeenCalledWith('9876543210', '123456');
+        expect(mockVerifyRecoveryOtp).toHaveBeenCalledWith('9123456789', '123456');
         expect(mockRefresh).toHaveBeenCalledTimes(1);
       });
     });
@@ -270,7 +313,7 @@ describe('TrackRecoveryForm', () => {
       const { container } = render(<TrackRecoveryForm enabled />);
       fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
       fireEvent.change(screen.getByLabelText(/phone number/i), {
-        target: { value: '9876543210' },
+        target: { value: '9123456789' },
       });
       fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
 
@@ -294,7 +337,7 @@ describe('TrackRecoveryForm', () => {
       const { container } = render(<TrackRecoveryForm enabled />);
       fireEvent.click(screen.getByRole('button', { name: /find my orders/i }));
       fireEvent.change(screen.getByLabelText(/phone number/i), {
-        target: { value: '9876543210' },
+        target: { value: '9123456789' },
       });
       fireEvent.click(screen.getByRole('button', { name: /send code on whatsapp/i }));
 

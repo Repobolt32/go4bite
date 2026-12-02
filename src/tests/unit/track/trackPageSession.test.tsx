@@ -54,10 +54,16 @@ vi.mock('next/link', () => ({
 import TrackPage from '@/app/track/page';
 
 describe('GAP-4 [C4.5, C4.6]: /track session-driven page', () => {
+  let savedRecoveryOtpEnabled: string | undefined;
+  let savedResendCooldownSeconds: string | undefined;
+
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    savedRecoveryOtpEnabled = process.env.RECOVERY_OTP_ENABLED;
+    savedResendCooldownSeconds = process.env.RECOVERY_OTP_RESEND_COOLDOWN_SECONDS;
     delete process.env.RECOVERY_OTP_ENABLED;
+    delete process.env.RECOVERY_OTP_RESEND_COOLDOWN_SECONDS;
     trackMocks.getRecentOrdersForSession.mockReset();
     navMocks.redirect.mockClear();
     navMocks.refresh.mockClear();
@@ -65,6 +71,16 @@ describe('GAP-4 [C4.5, C4.6]: /track session-driven page', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    if (savedRecoveryOtpEnabled !== undefined) {
+      process.env.RECOVERY_OTP_ENABLED = savedRecoveryOtpEnabled;
+    } else {
+      delete process.env.RECOVERY_OTP_ENABLED;
+    }
+    if (savedResendCooldownSeconds !== undefined) {
+      process.env.RECOVERY_OTP_RESEND_COOLDOWN_SECONDS = savedResendCooldownSeconds;
+    } else {
+      delete process.env.RECOVERY_OTP_RESEND_COOLDOWN_SECONDS;
+    }
   });
 
   it('redirects to /track/{phone} when valid customer session exists', async () => {

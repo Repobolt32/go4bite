@@ -66,6 +66,7 @@ function TrackRecoveryInteractive({
         return;
       }
       setStep('code');
+      setCode('');
       setCooldown(Math.max(0, Math.floor(resendCooldownSeconds)));
     } catch {
       setError(DEFAULT_SEND_ERROR);
@@ -104,6 +105,7 @@ function TrackRecoveryInteractive({
   };
 
   const handleChangeNumber = () => {
+    if (submitting) return;
     setStep('phone');
     setCode('');
     setError(null);
@@ -220,8 +222,9 @@ function TrackRecoveryInteractive({
 
             <button
               type="button"
+              disabled={submitting}
               onClick={handleChangeNumber}
-              className="text-xs font-semibold text-gray-500 hover:text-gray-700"
+              className="text-xs font-semibold text-gray-500 hover:text-gray-700 disabled:opacity-50"
             >
               Change number
             </button>

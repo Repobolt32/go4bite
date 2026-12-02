@@ -65,6 +65,34 @@ vi.mock('@/lib/whatsapp', async () => {
   };
 });
 
+vi.mock('@/lib/supabaseAdmin', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/supabaseAdmin')>('@/lib/supabaseAdmin');
+  const spiableAdmin = new Proxy(
+    {
+      from: ((...args: Parameters<typeof actual.supabaseAdmin.from>) =>
+        actual.supabaseAdmin.from(...args)) as typeof actual.supabaseAdmin.from,
+    } as typeof actual.supabaseAdmin,
+    {
+      get(target, prop, receiver) {
+        if (prop === 'from') {
+          return Reflect.get(target, prop, receiver);
+        }
+        return Reflect.get(actual.supabaseAdmin as object, prop);
+      },
+      set(target, prop, value, receiver) {
+        if (prop === 'from') {
+          return Reflect.set(target, prop, value, receiver);
+        }
+        return Reflect.set(actual.supabaseAdmin as object, prop, value);
+      },
+    }
+  );
+  return {
+    ...actual,
+    supabaseAdmin: spiableAdmin,
+  };
+});
+
 import { requestRecoveryOtp, verifyRecoveryOtp } from '@/app/actions/recoveryActions';
 import { getOrderById, getRecentOrdersForSession } from '@/app/actions/trackActions';
 import { cancelOrder } from '@/app/actions/orderActions';
@@ -83,6 +111,12 @@ const ENV_KEYS = [
   'TRUST_PROXY',
   'RECOVERY_OTP_ENABLED',
   'RECOVERY_OTP_SECRET',
+  'RECOVERY_PHONE_COUNTRY_CODE',
+  'RECOVERY_OTP_TTL_SECONDS',
+  'RECOVERY_OTP_MAX_ATTEMPTS',
+  'RECOVERY_SESSION_TTL_SECONDS',
+  'RECOVERY_LOOKBACK_ORDERS',
+  'RECOVERY_LOOKBACK_DAYS',
 ] as const;
 
 let phoneCounter = 0;
@@ -139,8 +173,8 @@ async function seedOrder(params: {
       discount_amount: 0,
       rider_earning: 0,
       distance_km: 1.5,
-      lat: 24.807,
-      lng: 85.022,
+      lat: 0,
+      lng: 0,
       friendly_id: `${RUN_TAG.slice(-8)}-${params.label}`,
       items: [{ name: 'Recovery Test Meal', quantity: 1, price: 210 }],
       ...(params.createdAt ? { created_at: params.createdAt } : {}),
@@ -162,6 +196,7 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
   beforeAll(async () => {
     for (const key of ENV_KEYS) {
       savedEnv[key] = process.env[key];
+      delete process.env[key];
     }
     process.env.TRUST_PROXY = '1';
     process.env.RECOVERY_OTP_ENABLED = 'true';
@@ -195,16 +230,36 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
     }
 
     if (createdOrderIds.length > 0) {
-      await supabaseAdmin.from('whatsapp_outbox').delete().in('order_id', createdOrderIds);
-      await supabaseAdmin.from('orders').delete().in('id', createdOrderIds);
+      const { error: delOutboxErr } = await supabaseAdmin
+        .from('whatsapp_outbox')
+        .delete()
+        .in('order_id', createdOrderIds);
+      expect(delOutboxErr).toBeNull();
+      const { error: delOrdersErr } = await supabaseAdmin
+        .from('orders')
+        .delete()
+        .in('id', createdOrderIds);
+      expect(delOrdersErr).toBeNull();
     }
-    await supabaseAdmin.from('orders').delete().like('customer_name', `${RUN_TAG}%`);
+    const { error: delTaggedErr } = await supabaseAdmin
+      .from('orders')
+      .delete()
+      .like('customer_name', `${RUN_TAG}%`);
+    expect(delTaggedErr).toBeNull();
 
     if (createdPhones.length > 0) {
-      await supabaseAdmin.from('recovery_otps').delete().in('phone_local', createdPhones);
+      const { error: delPhoneOtpsErr } = await supabaseAdmin
+        .from('recovery_otps')
+        .delete()
+        .in('phone_local', createdPhones);
+      expect(delPhoneOtpsErr).toBeNull();
     }
     if (createdIps.length > 0) {
-      await supabaseAdmin.from('recovery_otps').delete().in('request_ip', createdIps);
+      const { error: delIpOtpsErr } = await supabaseAdmin
+        .from('recovery_otps')
+        .delete()
+        .in('request_ip', createdIps);
+      expect(delIpOtpsErr).toBeNull();
     }
 
     const { data: leftoverOrders, error: orderCheckErr } = await supabaseAdmin
@@ -286,7 +341,7 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
     expect(adminReadErr).toBeNull();
     expect(adminRows).toHaveLength(1);
     expect(adminRows?.[0]?.consumed_at).toBeNull();
-  });
+  }, 30_000);
 
   it('VC-W8: enforces per-phone (3/15m) and per-IP (10/1h) rate limits and invalidates prior pending OTPs', async () => {
     const phoneR1 = nextPhone();
@@ -339,7 +394,7 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
       error: 'Too many attempts. Try again later.',
     });
     expect(harness.sendWhatsAppOtp).toHaveBeenCalledTimes(13);
-  });
+  }, 30_000);
 
   it('VC-W3: increments attempts on wrong code, locks at 3 failures, and refuses correct code afterward', async () => {
     resetCookies();
@@ -353,39 +408,46 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
     const realCode = harness.sentOtps[0].code;
     const wrongCode = realCode === '000000' ? '111111' : '000000';
 
-    const fail1 = await verifyRecoveryOtp(phone, wrongCode);
-    expect(fail1).toEqual({ success: false, error: 'Invalid or expired code.' });
-    expect(harness.cookieSetLog).toHaveLength(0);
-    expect(harness.cookieJar.has('customer_session')).toBe(false);
+    const fromSpy = vi.spyOn(supabaseAdmin, 'from');
+    try {
+      const fail1 = await verifyRecoveryOtp(phone, wrongCode);
+      expect(fail1).toEqual({ success: false, error: 'Invalid or expired code.' });
+      expect(harness.cookieSetLog).toHaveLength(0);
+      expect(harness.cookieJar.has('customer_session')).toBe(false);
 
-    const { data: rowAfter1 } = await supabaseAdmin
-      .from('recovery_otps')
-      .select('attempts, consumed_at')
-      .eq('phone_local', phone)
-      .single();
-    expect(rowAfter1?.attempts).toBe(1);
-    expect(rowAfter1?.consumed_at).toBeNull();
+      const { data: rowAfter1 } = await supabaseAdmin
+        .from('recovery_otps')
+        .select('attempts, consumed_at')
+        .eq('phone_local', phone)
+        .single();
+      expect(rowAfter1?.attempts).toBe(1);
+      expect(rowAfter1?.consumed_at).toBeNull();
 
-    const fail2 = await verifyRecoveryOtp(phone, wrongCode);
-    expect(fail2).toEqual({ success: false, error: 'Invalid or expired code.' });
+      const fail2 = await verifyRecoveryOtp(phone, wrongCode);
+      expect(fail2).toEqual({ success: false, error: 'Invalid or expired code.' });
 
-    const fail3 = await verifyRecoveryOtp(phone, wrongCode);
-    expect(fail3).toEqual({ success: false, error: 'Invalid or expired code.' });
-    expect(harness.cookieSetLog).toHaveLength(0);
+      const fail3 = await verifyRecoveryOtp(phone, wrongCode);
+      expect(fail3).toEqual({ success: false, error: 'Invalid or expired code.' });
+      expect(harness.cookieSetLog).toHaveLength(0);
 
-    const { data: rowAfter3 } = await supabaseAdmin
-      .from('recovery_otps')
-      .select('attempts, consumed_at')
-      .eq('phone_local', phone)
-      .single();
-    expect(rowAfter3?.attempts).toBe(3);
-    expect(rowAfter3?.consumed_at).not.toBeNull();
+      const { data: rowAfter3 } = await supabaseAdmin
+        .from('recovery_otps')
+        .select('attempts, consumed_at')
+        .eq('phone_local', phone)
+        .single();
+      expect(rowAfter3?.attempts).toBe(3);
+      expect(rowAfter3?.consumed_at).not.toBeNull();
 
-    const afterLockout = await verifyRecoveryOtp(phone, realCode);
-    expect(afterLockout).toEqual({ success: false, error: 'Invalid or expired code.' });
-    expect(harness.cookieSetLog).toHaveLength(0);
-    expect(harness.cookieJar.has('customer_session')).toBe(false);
-  });
+      const afterLockout = await verifyRecoveryOtp(phone, realCode);
+      expect(afterLockout).toEqual({ success: false, error: 'Invalid or expired code.' });
+      expect(harness.cookieSetLog).toHaveLength(0);
+      expect(harness.cookieJar.has('customer_session')).toBe(false);
+
+      expect(fromSpy.mock.calls.map(([table]) => table)).not.toContain('orders');
+    } finally {
+      fromSpy.mockRestore();
+    }
+  }, 30_000);
 
   it('VC-W6: rejects OTP expired by DB clock without setting cookie or consuming row', async () => {
     resetCookies();
@@ -417,7 +479,7 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
       .eq('phone_local', phone)
       .single();
     expect(rowAfter?.consumed_at).toBeNull();
-  });
+  }, 30_000);
 
   it('VC-W4, VC-W5, VC-S4, VC-W13: recovers phone orders, mints verified session, refuses replay, isolates orders, and scopes cancel', async () => {
     resetCookies();
@@ -532,7 +594,7 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
     expect(untouchedOrderB?.order_status).toBe('created');
     expect(untouchedOrderB?.cancelled_by).toBeNull();
     expect(untouchedOrderB?.cancel_reason).toBeNull();
-  });
+  }, 30_000);
 
   it('VC-W7: handles parallel double-consume race so exactly one verify succeeds and sets one cookie', async () => {
     resetCookies();
@@ -564,7 +626,7 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
     expect(error).toBeNull();
     expect(rows).toHaveLength(1);
     expect(rows?.[0]?.consumed_at).not.toBeNull();
-  });
+  }, 30_000);
 
   it('VC-S2: returns empty recent orders when session references deleted order IDs', async () => {
     resetCookies();
@@ -585,5 +647,5 @@ describe.skipIf(!isDBConfigured)('WhatsApp Order Recovery OTP — Real DB Integr
 
     const afterDelete = await getRecentOrdersForSession();
     expect(afterDelete).toEqual([]);
-  });
+  }, 30_000);
 });

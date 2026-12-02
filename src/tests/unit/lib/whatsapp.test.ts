@@ -354,7 +354,7 @@ describe('sendWhatsAppOtp', () => {
     });
     globalThis.fetch = fetchMock;
 
-    const res = await sendWhatsAppOtp('+919876543210', '739204');
+    const res = await sendWhatsAppOtp('+919123456789', '739204');
 
     expect(res).toEqual({ status: 'sent', messageId: 'wamid.OTP123' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -366,7 +366,7 @@ describe('sendWhatsAppOtp', () => {
     expect(capturedBody).toEqual({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: '+919876543210',
+      to: '+919123456789',
       type: 'template',
       template: {
         name: 'auth_otp_code',
@@ -401,7 +401,7 @@ describe('sendWhatsAppOtp', () => {
     });
     globalThis.fetch = fetchMock;
 
-    const res = await sendWhatsAppOtp('+919876543210', '123456');
+    const res = await sendWhatsAppOtp('+919123456789', '123456');
     expect(res.status).toBe('sent');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((capturedBody?.template as { language: { code: string } })?.language.code).toBe('en');
@@ -414,7 +414,7 @@ describe('sendWhatsAppOtp', () => {
       json: async () => ({ error: { message: 'Rate limit hit' } }),
     });
     globalThis.fetch = fetch429;
-    const res429 = await sendWhatsAppOtp('+919876543210', '111222');
+    const res429 = await sendWhatsAppOtp('+919123456789', '111222');
     expect(res429.status).toBe('retryable');
     expect(fetch429).toHaveBeenCalledTimes(1);
 
@@ -424,7 +424,7 @@ describe('sendWhatsAppOtp', () => {
       json: async () => ({ error: { message: 'Bad gateway' } }),
     });
     globalThis.fetch = fetch502;
-    const res502 = await sendWhatsAppOtp('+919876543210', '111222');
+    const res502 = await sendWhatsAppOtp('+919123456789', '111222');
     expect(res502.status).toBe('retryable');
     expect(fetch502).toHaveBeenCalledTimes(1);
 
@@ -432,14 +432,14 @@ describe('sendWhatsAppOtp', () => {
       .fn()
       .mockRejectedValue(new DOMException('Timeout', 'TimeoutError'));
     globalThis.fetch = fetchTimeout;
-    const resTimeout = await sendWhatsAppOtp('+919876543210', '111222');
+    const resTimeout = await sendWhatsAppOtp('+919123456789', '111222');
     expect(resTimeout.status).toBe('retryable');
     expect(resTimeout.error).toContain('timed out');
     expect(fetchTimeout).toHaveBeenCalledTimes(1);
 
     const fetchNetwork = vi.fn().mockRejectedValue(new Error('ECONNRESET'));
     globalThis.fetch = fetchNetwork;
-    const resNetwork = await sendWhatsAppOtp('+919876543210', '111222');
+    const resNetwork = await sendWhatsAppOtp('+919123456789', '111222');
     expect(resNetwork.status).toBe('retryable');
     expect(fetchNetwork).toHaveBeenCalledTimes(1);
   });
@@ -451,7 +451,7 @@ describe('sendWhatsAppOtp', () => {
       json: async () => ({ error: { message: 'Bad template parameter' } }),
     });
     globalThis.fetch = fetch400;
-    const res400 = await sendWhatsAppOtp('+919876543210', '333444');
+    const res400 = await sendWhatsAppOtp('+919123456789', '333444');
     expect(res400.status).toBe('terminal');
     if (res400.status === 'terminal') {
       expect(res400.authError).toBeUndefined();
@@ -464,7 +464,7 @@ describe('sendWhatsAppOtp', () => {
       json: async () => ({ error: { message: 'Unauthorized' } }),
     });
     globalThis.fetch = fetch401;
-    const res401 = await sendWhatsAppOtp('+919876543210', '333444');
+    const res401 = await sendWhatsAppOtp('+919123456789', '333444');
     expect(res401.status).toBe('terminal');
     if (res401.status === 'terminal') {
       expect(res401.authError).toBe(true);
@@ -477,7 +477,7 @@ describe('sendWhatsAppOtp', () => {
       json: async () => ({ error: { message: 'Forbidden' } }),
     });
     globalThis.fetch = fetch403;
-    const res403 = await sendWhatsAppOtp('+919876543210', '333444');
+    const res403 = await sendWhatsAppOtp('+919123456789', '333444');
     expect(res403.status).toBe('terminal');
     if (res403.status === 'terminal') {
       expect(res403.authError).toBe(true);

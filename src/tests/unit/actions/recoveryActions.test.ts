@@ -86,11 +86,11 @@ describe('requestRecoveryOtp', () => {
 
   it('returns unavailable when RECOVERY_OTP_ENABLED is unset or false without touching DB or WhatsApp', async () => {
     delete process.env.RECOVERY_OTP_ENABLED;
-    const resUnset = await requestRecoveryOtp('9876543210');
+    const resUnset = await requestRecoveryOtp('9123456789');
     expect(resUnset).toEqual({ success: false, error: 'Recovery is unavailable' });
 
     process.env.RECOVERY_OTP_ENABLED = 'false';
-    const resFalse = await requestRecoveryOtp('9876543210');
+    const resFalse = await requestRecoveryOtp('9123456789');
     expect(resFalse).toEqual({ success: false, error: 'Recovery is unavailable' });
 
     expect(mocks.rpc).not.toHaveBeenCalled();
@@ -99,7 +99,7 @@ describe('requestRecoveryOtp', () => {
   });
 
   it('returns Invalid phone for malformed phone numbers without touching DB or WhatsApp', async () => {
-    for (const bad of ['', '12345', 'not-a-phone', '+449876543210']) {
+    for (const bad of ['', '12345', 'not-a-phone', '+449123456789']) {
       const res = await requestRecoveryOtp(bad);
       expect(res).toEqual({ success: false, error: 'Invalid phone' });
     }
@@ -109,7 +109,7 @@ describe('requestRecoveryOtp', () => {
   });
 
   it('issues hashed OTP, sends WhatsApp OTP, never queries orders, and never mints session/cookie', async () => {
-    const res = await requestRecoveryOtp('+91 98765-43210');
+    const res = await requestRecoveryOtp('+91 91234-56789');
 
     expect(res).toEqual({ success: true });
     expect(Object.keys(res)).toEqual(['success']);
@@ -121,8 +121,8 @@ describe('requestRecoveryOtp', () => {
       p_id: expect.stringMatching(
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
       ),
-      p_phone_local: '9876543210',
-      p_phone_e164: '+919876543210',
+      p_phone_local: '9123456789',
+      p_phone_e164: '+919123456789',
       p_code_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
       p_request_ip: '203.0.113.10',
       p_ttl_seconds: 300,
@@ -131,11 +131,11 @@ describe('requestRecoveryOtp', () => {
 
     expect(mocks.sendWhatsAppOtp).toHaveBeenCalledTimes(1);
     const [sentE164, sentCode] = mocks.sendWhatsAppOtp.mock.calls[0] as [string, string];
-    expect(sentE164).toBe('+919876543210');
+    expect(sentE164).toBe('+919123456789');
     expect(sentCode).toMatch(/^\d{6}$/);
     expect(rpcArgs.p_code_hash).not.toBe(sentCode);
     expect(rpcArgs.p_code_hash).toBe(
-      hashRecoveryOtp(rpcArgs.p_id as string, '9876543210', sentCode)
+      hashRecoveryOtp(rpcArgs.p_id as string, '9123456789', sentCode)
     );
 
     expect(mocks.from).not.toHaveBeenCalled();
@@ -146,7 +146,7 @@ describe('requestRecoveryOtp', () => {
   it('returns generic rate-limit error for phone_rate_limited and ip_rate_limited without sending WhatsApp', async () => {
     for (const status of ['phone_rate_limited', 'ip_rate_limited']) {
       mocks.rpc.mockResolvedValueOnce({ data: status, error: null });
-      const res = await requestRecoveryOtp('9876543210');
+      const res = await requestRecoveryOtp('9123456789');
       expect(res).toEqual({ success: false, error: 'Too many attempts. Try again later.' });
     }
     expect(mocks.sendWhatsAppOtp).not.toHaveBeenCalled();
@@ -158,10 +158,10 @@ describe('requestRecoveryOtp', () => {
   it('returns generic error on DB RPC failure without sending WhatsApp', async () => {
     mocks.rpc.mockResolvedValueOnce({
       data: null,
-      error: { message: 'db error for 9876543210' },
+      error: { message: 'db error for 9123456789' },
     });
 
-    const res = await requestRecoveryOtp('9876543210');
+    const res = await requestRecoveryOtp('9123456789');
     expect(res).toEqual({
       success: false,
       error: "Couldn't send a WhatsApp code. Try again or call the restaurant.",
@@ -176,7 +176,7 @@ describe('requestRecoveryOtp', () => {
       error: 'Invalid template',
       statusCode: 400,
     });
-    const resTerminal = await requestRecoveryOtp('9876543210');
+    const resTerminal = await requestRecoveryOtp('9123456789');
     expect(resTerminal).toEqual({
       success: false,
       error: "Couldn't send a WhatsApp code. Try again or call the restaurant.",
@@ -187,7 +187,7 @@ describe('requestRecoveryOtp', () => {
       error: 'Rate limited',
       statusCode: 429,
     });
-    const resRetryable = await requestRecoveryOtp('9876543210');
+    const resRetryable = await requestRecoveryOtp('9123456789');
     expect(resRetryable).toEqual({
       success: false,
       error: "Couldn't send a WhatsApp code. Try again or call the restaurant.",
@@ -203,7 +203,7 @@ describe('requestRecoveryOtp', () => {
   it('falls back to unknown IP when headers() throws outside a request scope', async () => {
     mocks.headers.mockRejectedValueOnce(new Error('headers outside request'));
 
-    const res = await requestRecoveryOtp('9876543210');
+    const res = await requestRecoveryOtp('9123456789');
     expect(res).toEqual({ success: true });
     expect(mocks.rpc).toHaveBeenCalledWith(
       'issue_recovery_otp',
@@ -212,7 +212,7 @@ describe('requestRecoveryOtp', () => {
   });
 
   it('never logs phone, OTP code, or hash on success or failure', async () => {
-    const phoneInput = '+91 98765-43210';
+    const phoneInput = '+91 91234-56789';
     await requestRecoveryOtp(phoneInput);
 
     mocks.rpc.mockResolvedValueOnce({ data: 'phone_rate_limited', error: null });
@@ -220,16 +220,18 @@ describe('requestRecoveryOtp', () => {
 
     mocks.rpc.mockResolvedValueOnce({
       data: null,
-      error: { message: 'failed for +919876543210' },
+      error: { message: 'failed for +919123456789' },
     });
     await requestRecoveryOtp(phoneInput);
 
     mocks.sendWhatsAppOtp.mockResolvedValueOnce({
       status: 'terminal',
-      error: 'send failed for +919876543210',
+      error: 'send failed for +919123456789',
       statusCode: 400,
     });
     await requestRecoveryOtp(phoneInput);
+
+    expect(mocks.loggerError).toHaveBeenCalledTimes(2);
 
     const allLogged = JSON.stringify([
       ...mocks.loggerLog.mock.calls,
@@ -237,8 +239,8 @@ describe('requestRecoveryOtp', () => {
       ...mocks.loggerError.mock.calls,
     ]);
 
-    expect(allLogged).not.toContain('9876543210');
-    expect(allLogged).not.toContain('+919876543210');
+    expect(allLogged).not.toContain('9123456789');
+    expect(allLogged).not.toContain('+919123456789');
     expect(allLogged).not.toContain(phoneInput);
 
     for (const [, rpcArgs] of mocks.rpc.mock.calls as Array<[string, Record<string, unknown>]>) {
@@ -271,7 +273,7 @@ function setupOrdersQueryMock(result: { data: unknown; error: unknown }): MockOr
 describe('verifyRecoveryOtp', () => {
   const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
   const OTP_ID = '11111111-2222-4333-8444-555555555555';
-  const PHONE_LOCAL = '9876543210';
+  const PHONE_LOCAL = '9123456789';
   const VALID_CODE = '482910';
 
   beforeEach(() => {
@@ -338,7 +340,7 @@ describe('verifyRecoveryOtp', () => {
   });
 
   it('returns generic error for invalid phone or non-6-digit code without RPC or orders query', async () => {
-    for (const badPhone of ['', '12345', 'not-a-phone', '+449876543210']) {
+    for (const badPhone of ['', '12345', 'not-a-phone', '+449123456789']) {
       expect(await verifyRecoveryOtp(badPhone, VALID_CODE)).toEqual({
         success: false,
         error: 'Invalid or expired code.',
@@ -373,7 +375,7 @@ describe('verifyRecoveryOtp', () => {
 
     mocks.rpc.mockResolvedValueOnce({
       data: null,
-      error: { message: 'db failure for 9876543210' },
+      error: { message: 'db failure for 9123456789' },
     });
     expect(await verifyRecoveryOtp(PHONE_LOCAL, VALID_CODE)).toEqual({
       success: false,
@@ -466,7 +468,7 @@ describe('verifyRecoveryOtp', () => {
       .mockResolvedValueOnce({ data: true, error: null });
     setupOrdersQueryMock({
       data: null,
-      error: { message: 'orders timeout for 9876543210' },
+      error: { message: 'orders timeout for 9123456789' },
     });
 
     const res = await verifyRecoveryOtp(PHONE_LOCAL, VALID_CODE);
@@ -482,8 +484,16 @@ describe('verifyRecoveryOtp', () => {
       .mockResolvedValueOnce({ data: true, error: null });
     const chain = setupOrdersQueryMock({ data: [], error: null });
 
-    const res = await verifyRecoveryOtp('+91 98765-43210', ` ${VALID_CODE} `);
+    const res = await verifyRecoveryOtp('+91 91234-56789', ` ${VALID_CODE} `);
     expect(res).toEqual({ success: true, data: [] });
+
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.rpc).toHaveBeenNthCalledWith(1, 'get_pending_recovery_otp', {
+      p_phone_local: PHONE_LOCAL,
+    });
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, 'consume_recovery_otp', {
+      p_id: OTP_ID,
+    });
 
     expect(mocks.from).toHaveBeenCalledWith('orders');
     expect(chain.select).toHaveBeenCalledWith(
@@ -523,7 +533,7 @@ describe('verifyRecoveryOtp', () => {
     ];
     const chain = setupOrdersQueryMock({ data: dbRows, error: null });
 
-    const res = await verifyRecoveryOtp('+91 98765-43210', VALID_CODE);
+    const res = await verifyRecoveryOtp('+91 91234-56789', VALID_CODE);
     expect(res).toEqual({
       success: true,
       data: [
@@ -544,6 +554,14 @@ describe('verifyRecoveryOtp', () => {
           items: [{ name: 'Masala Chai', quantity: 2, price: 160 }],
         },
       ],
+    });
+
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.rpc).toHaveBeenNthCalledWith(1, 'get_pending_recovery_otp', {
+      p_phone_local: PHONE_LOCAL,
+    });
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, 'consume_recovery_otp', {
+      p_id: OTP_ID,
     });
 
     expect(chain.select).toHaveBeenCalledWith(
@@ -572,7 +590,7 @@ describe('verifyRecoveryOtp', () => {
   });
 
   it('never logs phone, OTP code, or hash in any verification branch', async () => {
-    const phoneInput = '+91 98765-43210';
+    const phoneInput = '+91 91234-56789';
     const pendingHash = hashRecoveryOtp(OTP_ID, PHONE_LOCAL, VALID_CODE);
 
     // 1. get_pending_recovery_otp RPC error
@@ -623,6 +641,8 @@ describe('verifyRecoveryOtp', () => {
     });
     await verifyRecoveryOtp(phoneInput, VALID_CODE);
 
+    expect(mocks.loggerError).toHaveBeenCalledTimes(3);
+
     const allLogged = JSON.stringify([
       ...mocks.loggerLog.mock.calls,
       ...mocks.loggerWarn.mock.calls,
@@ -630,7 +650,7 @@ describe('verifyRecoveryOtp', () => {
     ]);
 
     expect(allLogged).not.toContain(PHONE_LOCAL);
-    expect(allLogged).not.toContain('+919876543210');
+    expect(allLogged).not.toContain('+919123456789');
     expect(allLogged).not.toContain(phoneInput);
     expect(allLogged).not.toContain(VALID_CODE);
     expect(allLogged).not.toContain('999999');
