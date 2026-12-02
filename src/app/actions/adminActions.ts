@@ -13,6 +13,7 @@ import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { computeOrderCancellation, type CancelStage } from '@/lib/cancellation';
 import { loadCancellationFee } from '@/lib/orderSettings';
 import { closePickupCode } from '@/lib/pickupCode';
+import { dissolveBatchForOrder } from '@/lib/batchDissolution';
 import { toOrderRecord, OrderRecord, OrderRow } from '@/types/orders';
 import { detectImageType, extensionForImageType } from '@/lib/imageSignature';
 
@@ -55,50 +56,11 @@ const VALID_PAYMENT_TRANSITIONS: Record<string, string[]> = {
 
 // Phase 0 batch hygiene (batch_todo.md §9.5.2): when an admin cancel / soft-delete
 // hits a batched order pre-dispatch, the survivor keeps trip pricing for a trip
-// that no longer exists unless we restore it. Clears batch_id and batch_index
-// and restores the full solo earning (dead miles included). Voids the batches
-// audit row; a harmless no-op while Phase 0 never writes one.
+// that no longer exists unless we restore it. The shared dissolve helper clears
+// every member (including the cancelled order — the FK is ON DELETE RESTRICT),
+// restores solo pay/ETA, and deletes the batch row atomically.
 async function cleanupBatchSurvivors(batchId: string, excludedOrderId: string): Promise<{ success: boolean; error?: string }> {
-  try {
-    const payoutConfig = await getRiderPayoutConfig();
-    const { data: survivors, error: selectError } = await supabaseAdmin
-      .from('orders')
-      .select('id, distance_km, order_status')
-      .eq('batch_id', batchId)
-      .neq('id', excludedOrderId);
-
-    if (selectError) {
-      return { success: false, error: `survivor select failed: ${selectError.message}` };
-    }
-
-    for (const row of survivors ?? []) {
-      const survivor = row as { id: string; distance_km: number | null; order_status: string | null };
-      if (survivor.order_status === 'delivered' || survivor.order_status === 'cancelled') continue;
-      const updateData: { batch_id: null; batch_index: null; rider_earning?: number } = { batch_id: null, batch_index: null };
-      if (typeof survivor.distance_km === 'number') {
-        updateData.rider_earning = calculateRiderPayout(survivor.distance_km, payoutConfig);
-      }
-      const { error: updateError } = await supabaseAdmin
-        .from('orders')
-        .update(updateData, { count: 'exact' })
-        .eq('id', survivor.id);
-      if (updateError) {
-        return { success: false, error: `survivor ${survivor.id} cleanup failed: ${updateError.message}` };
-      }
-    }
-
-    const { error: deleteError } = await supabaseAdmin
-      .from('batches')
-      .delete()
-      .eq('id', batchId);
-    if (deleteError) {
-      return { success: false, error: `batch audit delete failed: ${deleteError.message}` };
-    }
-    return { success: true };
-  } catch (error) {
-    logger.error('Failed to cleanup batch survivors:', error);
-    return { success: false, error: 'cleanupBatchSurvivors threw' };
-  }
+  return dissolveBatchForOrder(excludedOrderId, batchId);
 }
 
 export async function updateOrderStatus(

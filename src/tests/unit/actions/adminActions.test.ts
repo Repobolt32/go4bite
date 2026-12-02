@@ -26,6 +26,14 @@ const pickupCodeMocks = vi.hoisted(() => ({
   mockClosePickupCode: vi.fn().mockResolvedValue(undefined),
 }));
 
+const dissolutionMocks = vi.hoisted(() => ({
+  mockDissolve: vi.fn(),
+}));
+
+vi.mock('@/lib/batchDissolution', () => ({
+  dissolveBatchForOrder: dissolutionMocks.mockDissolve,
+}));
+
 vi.mock('@/lib/pickupCode', () => ({
   mintPickupCode: pickupCodeMocks.mockMintPickupCode,
   closePickupCode: pickupCodeMocks.mockClosePickupCode,
@@ -89,6 +97,7 @@ describe('adminActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+    dissolutionMocks.mockDissolve.mockResolvedValue({ success: true });
     const chain: Record<string, unknown> = {
       select: mocks.mockSelect,
       insert: mocks.mockInsert,
@@ -437,27 +446,17 @@ describe('adminActions', () => {
       expect(result.error).toBe('Order not found');
     });
 
-    it('should restore batch survivor to solo earning when admin cancels a batched order', async () => {
-      let capturedSurvivorUpdate: Record<string, unknown> | null = null;
+    it('delegates a batched cancel to the shared dissolution helper', async () => {
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { order_status: 'ready', payment_status: 'pending', batch_id: 'batch-1' }, error: null }) }) }) })
         .mockReturnValueOnce(profileStub())
         .mockReturnValueOnce(settingsStub())
-        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'pending' }, error: null }) }) }) }) }) })
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ neq: () => Promise.resolve({ data: [{ id: 'survivor-id', distance_km: 2.5, order_status: 'ready' }], error: null }) }) }) })
-        .mockReturnValueOnce({
-          update: (payload: Record<string, unknown>) => {
-            capturedSurvivorUpdate = payload;
-            return { eq: () => Promise.resolve({ error: null }) };
-          },
-        })
-        .mockReturnValueOnce({ delete: () => ({ eq: () => Promise.resolve({ error: null }) }) });
+        .mockReturnValueOnce({ update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: VALID_ORDER, payment_status: 'pending' }, error: null }) }) }) }) }) });
 
       const result = await updateOrderStatus(VALID_ORDER, 'cancelled');
 
       expect(result.success).toBe(true);
-      expect(capturedSurvivorUpdate).toEqual({ batch_id: null, batch_index: null, rider_earning: 40 });
-      expect(mocks.mockFrom).toHaveBeenCalledWith('batches');
+      expect(dissolutionMocks.mockDissolve).toHaveBeenCalledWith(VALID_ORDER, 'batch-1');
     });
   });
 
@@ -596,8 +595,7 @@ describe('adminActions', () => {
       expect(result.error).toContain('Only delivered or cancelled');
     });
 
-    it('should restore batch survivor when soft-deleting a batched cancelled order', async () => {
-      let capturedSurvivorUpdate: Record<string, unknown> | null = null;
+    it('dissolves the batch when soft-deleting a batched cancelled order', async () => {
       const mockSingle = vi.fn().mockResolvedValue({ data: { order_status: 'cancelled', batch_id: 'batch-9' }, error: null });
       const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEqSelect });
@@ -608,24 +606,14 @@ describe('adminActions', () => {
 
       mocks.mockFrom
         .mockReturnValueOnce({ select: mockSelect })
-        .mockReturnValueOnce({ update: mockUpdate })
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ neq: () => Promise.resolve({ data: [{ id: 'survivor-id', distance_km: 2.5, order_status: 'ready' }], error: null }) }) }) })
-        .mockReturnValueOnce({
-          update: (payload: Record<string, unknown>) => {
-            capturedSurvivorUpdate = payload;
-            return { eq: () => Promise.resolve({ error: null }) };
-          },
-        })
-        .mockReturnValueOnce({ delete: () => ({ eq: () => Promise.resolve({ error: null }) }) });
+        .mockReturnValueOnce({ update: mockUpdate });
 
       const result = await deleteOrder(VALID_ORDER);
       expect(result.success).toBe(true);
-      expect(capturedSurvivorUpdate).toEqual({ batch_id: null, batch_index: null, rider_earning: 40 });
-      expect(mocks.mockFrom).toHaveBeenCalledWith('batches');
+      expect(dissolutionMocks.mockDissolve).toHaveBeenCalledWith(VALID_ORDER, 'batch-9');
     });
 
-    it('propagates a resolved survivor-update failure to the caller (F23)', async () => {
-      // survivor select OK with one active row; update chain resolves { error: { message: 'row locked' } }
+    it('propagates a dissolution failure to the caller (F23)', async () => {
       const mockSingle = vi.fn().mockResolvedValue({ data: { order_status: 'cancelled', batch_id: 'batch-9' }, error: null });
       const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEqSelect });
@@ -636,31 +624,18 @@ describe('adminActions', () => {
 
       mocks.mockFrom
         .mockReturnValueOnce({ select: mockSelect })
-        .mockReturnValueOnce({ update: mockUpdate })
-        .mockReturnValueOnce({
-          select: () => ({
-            eq: () => ({
-              neq: () =>
-                Promise.resolve({
-                  data: [{ id: 'survivor-id', distance_km: 2.5, order_status: 'ready' }],
-                  error: null,
-                }),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          update: () => ({
-            eq: () => Promise.resolve({ error: { message: 'row locked' } }),
-          }),
-        });
+        .mockReturnValueOnce({ update: mockUpdate });
+      dissolutionMocks.mockDissolve.mockResolvedValueOnce({
+        success: false,
+        error: 'Could not release the other stop from this batch.',
+      });
 
       const result = await deleteOrder(VALID_ORDER);
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/batch cleanup failed/i);
     });
 
-    it('still succeeds when the batch audit row was already absent', async () => {
-      // delete chain resolves { error: null, count: 0 } ??? cleanup success (idempotent)
+    it('still succeeds when the dissolution is an idempotent no-op', async () => {
       const mockSingle = vi.fn().mockResolvedValue({ data: { order_status: 'cancelled', batch_id: 'batch-9' }, error: null });
       const mockEqSelect = vi.fn().mockReturnValue({ single: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEqSelect });
@@ -671,28 +646,7 @@ describe('adminActions', () => {
 
       mocks.mockFrom
         .mockReturnValueOnce({ select: mockSelect })
-        .mockReturnValueOnce({ update: mockUpdate })
-        .mockReturnValueOnce({
-          select: () => ({
-            eq: () => ({
-              neq: () =>
-                Promise.resolve({
-                  data: [{ id: 'survivor-id', distance_km: 2.5, order_status: 'ready' }],
-                  error: null,
-                }),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          update: () => ({
-            eq: () => Promise.resolve({ error: null }),
-          }),
-        })
-        .mockReturnValueOnce({
-          delete: () => ({
-            eq: () => Promise.resolve({ error: null, count: 0 }),
-          }),
-        });
+        .mockReturnValueOnce({ update: mockUpdate });
 
       const result = await deleteOrder(VALID_ORDER);
       expect(result.success).toBe(true);

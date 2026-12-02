@@ -39,6 +39,7 @@ vi.mock('@/lib/riderPayoutConfig', () => ({
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
+  unstable_cache: (fn: unknown) => fn,
 }));
 
 vi.mock('@/lib/validation', () => ({
@@ -79,6 +80,14 @@ vi.mock('@/lib/orderRoute', () => ({
   ensureOrderRoutePolyline: orderRouteMocks.ensureOrderRoutePolyline,
 }));
 
+const batchDissolutionMocks = vi.hoisted(() => ({
+  dissolveBatchForOrder: vi.fn(),
+}));
+
+vi.mock('@/lib/batchDissolution', () => ({
+  dissolveBatchForOrder: batchDissolutionMocks.dissolveBatchForOrder,
+}));
+
 import { getWeeklyRiderPayouts, toggleOnlineStatus, updatePrepTime, updateAutoRejectMinutes, updateCancellationFee, updateMinOrderAmount, updateOperatingHours, recoverStuckRefunds, getBatchRecommendations, combineAndDispatch, getLostBatchAlerts, combineHeldPair, dispatchOrder, markDeliveredByOwner, ownerConfirmDelivery, bookForRapido, unbookRapido, getAutoCompletedOrders, initiateRefund } from '@/app/actions/ownerActions';
 import { revalidatePath } from 'next/cache';
 import { calculateRiderPayout, DEFAULT_RIDER_PAYOUT } from '@/lib/riderPayout';
@@ -94,6 +103,7 @@ describe('ownerActions', () => {
     tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValue(null);
     mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
     rzpFactory.getRazorpayClient.mockResolvedValue(razorpayMocks);
+    batchDissolutionMocks.dissolveBatchForOrder.mockResolvedValue({ success: true });
 
     const chain = {
       select: mocks.mockSelect,
@@ -1136,6 +1146,16 @@ describe('ownerActions', () => {
         in: () => Promise.resolve({ data, error: null }),
       }),
     });
+    // active-order count: select → in → not(promise)
+    const activeCountChain = (data: unknown) => ({
+      select: () => ({
+        in: () => ({
+          not: () => Promise.resolve({ data, error: null }),
+        }),
+      }),
+    });
+    const activeRows = (count: number) =>
+      Array.from({ length: count }, () => ({ rider_id: RIDER_ID }));
 
     it('should reject without admin session', async () => {
       mocks.mockVerifyAdminSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
@@ -1157,6 +1177,7 @@ describe('ownerActions', () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([orderBRow]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
+        .mockReturnValueOnce(activeCountChain(activeRows(1)))
         .mockReturnValueOnce(ridersChain([riderRow]));
 
       const result = await getBatchRecommendations();
@@ -1176,7 +1197,20 @@ describe('ownerActions', () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([orderBRow]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
+        .mockReturnValueOnce(activeCountChain(activeRows(1)))
         .mockReturnValueOnce(ridersChain([{ ...riderRow, is_online: false }]));
+
+      const result = await getBatchRecommendations();
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual([]);
+    });
+
+    it('BF-03: hides the chip when the anchor rider already has a second active order', async () => {
+      mocks.mockFrom
+        .mockReturnValueOnce(candidatesChain([orderBRow]))
+        .mockReturnValueOnce(anchorsChain([anchorRow]))
+        .mockReturnValueOnce(activeCountChain(activeRows(2)))
+        .mockReturnValueOnce(ridersChain([riderRow]));
 
       const result = await getBatchRecommendations();
       expect(result.success).toBe(true);
@@ -1188,6 +1222,7 @@ describe('ownerActions', () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([farOrder]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
+        .mockReturnValueOnce(activeCountChain(activeRows(1)))
         .mockReturnValueOnce(ridersChain([riderRow]));
 
       const result = await getBatchRecommendations();
@@ -1201,6 +1236,7 @@ describe('ownerActions', () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([farOrder]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
+        .mockReturnValueOnce(activeCountChain(activeRows(1)))
         .mockReturnValueOnce(ridersChain([riderRow]));
 
       const result = await getBatchRecommendations();
@@ -1213,6 +1249,7 @@ describe('ownerActions', () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([{ ...orderBRow, distance_km: null }]))
         .mockReturnValueOnce(anchorsChain([anchorRow]))
+        .mockReturnValueOnce(activeCountChain(activeRows(1)))
         .mockReturnValueOnce(ridersChain([riderRow]));
 
       const result = await getBatchRecommendations();
@@ -1230,6 +1267,7 @@ describe('ownerActions', () => {
       mocks.mockFrom
         .mockReturnValueOnce(candidatesChain([farOrder]))
         .mockReturnValueOnce(anchorsChain([farAnchor]))
+        .mockReturnValueOnce(activeCountChain(activeRows(1)))
         .mockReturnValueOnce(ridersChain([riderRow]));
       // matrix returns null, fallback estimate: resto->far ~25km, trip ~27km => ~4400s >> promise => suppressed
       tripMocks.getGoogleMapsRouteMatrixData.mockResolvedValueOnce(null);
@@ -1477,17 +1515,34 @@ describe('ownerActions', () => {
       expect(typeof result.data!.batchId).toBe('string');
     });
 
-    it('should surface join_batch RPC errors', async () => {
+    it('maps a raw join_batch cap error to a human message', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({ data: orderARow, error: null })
         .mockResolvedValueOnce({ data: orderBRow, error: null })
         .mockResolvedValueOnce({ data: riderRow, error: null });
       tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 3.0 });
-      mocks.mockRpc.mockResolvedValueOnce({ error: { message: 'batch cap exceeded' } });
+      mocks.mockRpc.mockResolvedValueOnce({ error: { message: 'join_batch: rider already at batch cap' } });
 
       const result = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toBe('batch cap exceeded');
+      expect(result.error).toBe('That rider already has 2 active orders — finish one first.');
+      expect(result.error).not.toMatch(/join_batch/);
+    });
+
+    it('maps a raw join_batch eligibility error to a human message', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({ data: orderARow, error: null })
+        .mockResolvedValueOnce({ data: orderBRow, error: null })
+        .mockResolvedValueOnce({ data: riderRow, error: null });
+      tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce({ ...tripRoute, distanceKm: 3.0 });
+      mocks.mockRpc.mockResolvedValueOnce({
+        error: { message: `join_batch: order B (${ORDER_B_ID}) not eligible (must be ready, unassigned, unbatched)` },
+      });
+
+      const result = await combineAndDispatch(ORDER_A_ID, ORDER_B_ID);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('This order can no longer be batched — refresh and pick another.');
+      expect(result.error).not.toMatch(/join_batch|[0-9a-f]{8}-/);
     });
 
     it('passes the stop order as the canonical A/B — B-first trip sends order B as p_order_a_id', async () => {
@@ -1944,7 +1999,7 @@ describe('ownerActions', () => {
       );
     });
 
-    it('should surface RPC raise errors', async () => {
+    it('maps a raw merge RPC error to a human message', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({ data: orderAHeld, error: null })
         .mockResolvedValueOnce({ data: orderBHeld, error: null })
@@ -1954,7 +2009,8 @@ describe('ownerActions', () => {
 
       const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toBe('join_batch_held_pair: order A not eligible');
+      expect(result.error).toBe('This order can no longer be batched — refresh and pick another.');
+      expect(result.error).not.toMatch(/join_batch_held_pair/);
     });
 
     it('blocks the combine when the first stop is still far from ready (F8)', async () => {
@@ -2059,6 +2115,129 @@ describe('ownerActions', () => {
       const result = await dispatchOrder(ORDER_ID);
       expect(result.success).toBe(false);
       expect(result.error).toBe('Order is not ready to dispatch');
+    });
+  });
+
+  describe('dispatchOrder cancelled-sibling self-heal (BF-01)', () => {
+    const ORDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const RIDER_ID = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+    const SIBLING_ID = 'cccccccc-dddd-eeee-ffff-000000000000';
+
+    function singleChain(data: unknown) {
+      return { select: () => ({ eq: () => ({ single: vi.fn().mockResolvedValue({ data, error: null }) }) }) };
+    }
+
+    function arrangeCancelledSibling() {
+      let ordersCall = 0;
+      mocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'riders') {
+          return singleChain({ name: 'Rider', is_online: true, is_active: true });
+        }
+        if (table === 'orders') {
+          ordersCall++;
+          if (ordersCall === 1) {
+            return singleChain({
+              id: ORDER_ID,
+              order_status: 'ready',
+              rider_id: RIDER_ID,
+              batch_id: 'batch-1',
+              restaurant_id: 'rest-1',
+            });
+          }
+          return {
+            select: () => ({
+              eq: () => ({
+                neq: () => ({
+                  single: vi.fn().mockResolvedValue({
+                    data: { id: SIBLING_ID, order_status: 'cancelled', restaurant_id: 'rest-1' },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'order_pickup_codes') {
+          return {
+            select: () => ({
+              eq: () => ({ maybeSingle: vi.fn().mockResolvedValue({ data: { order_id: ORDER_ID }, error: null }) }),
+            }),
+          };
+        }
+        throw new Error(`unexpected table ${table}`);
+      });
+    }
+
+    it('dissolves the cancelled batch and dispatches the survivor solo', async () => {
+      arrangeCancelledSibling();
+      mocks.mockRpc.mockResolvedValueOnce({
+        data: [{ order_id: ORDER_ID, dispatched: true }],
+        error: null,
+      });
+
+      const result = await dispatchOrder(ORDER_ID);
+
+      expect(result.success).toBe(true);
+      expect(result.dispatchedVia).toBe('rider');
+      expect(batchDissolutionMocks.dissolveBatchForOrder).toHaveBeenCalledWith(ORDER_ID, 'batch-1');
+      expect(mocks.mockRpc).toHaveBeenCalledWith('dispatch_pickup_order', {
+        p_order_ids: [ORDER_ID],
+        p_dispatched_by: 'owner',
+      });
+    });
+
+    it('refuses to dispatch when the cancelled batch cannot be released', async () => {
+      arrangeCancelledSibling();
+      batchDissolutionMocks.dissolveBatchForOrder.mockResolvedValueOnce({
+        success: false,
+        error: 'dissolve_batch: batch already dispatched',
+      });
+
+      const result = await dispatchOrder(ORDER_ID);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Could not release the cancelled batch — refresh and retry');
+      expect(mocks.mockRpc).not.toHaveBeenCalledWith('dispatch_pickup_order', expect.anything());
+    });
+
+    it('does not dissolve when the sibling is merely not ready', async () => {
+      let ordersCall = 0;
+      mocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'riders') {
+          return singleChain({ name: 'Rider', is_online: true, is_active: true });
+        }
+        if (table === 'orders') {
+          ordersCall++;
+          if (ordersCall === 1) {
+            return singleChain({
+              id: ORDER_ID,
+              order_status: 'ready',
+              rider_id: RIDER_ID,
+              batch_id: 'batch-1',
+              restaurant_id: 'rest-1',
+            });
+          }
+          return {
+            select: () => ({
+              eq: () => ({
+                neq: () => ({
+                  single: vi.fn().mockResolvedValue({
+                    data: { id: SIBLING_ID, order_status: 'preparing', restaurant_id: 'rest-1' },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        throw new Error(`unexpected table ${table}`);
+      });
+
+      const result = await dispatchOrder(ORDER_ID);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Batch sibling is not ready — trip not dispatched');
+      expect(batchDissolutionMocks.dissolveBatchForOrder).not.toHaveBeenCalled();
     });
   });
 

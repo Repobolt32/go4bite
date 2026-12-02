@@ -36,6 +36,7 @@ vi.mock('@/lib/riderPayoutConfig', () => ({
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
+  unstable_cache: (fn: unknown) => fn,
 }));
 
 vi.mock('@/lib/validation', () => ({
@@ -194,7 +195,7 @@ describe('getLostBatchAlerts', () => {
     expect(result.data).toEqual([]);
   });
 
-  it('should alert even when the holding rider is offline (online ignored per G1)', async () => {
+  it('BF-02: does not alert for a holding rider who is offline', async () => {
     mocks.mockFrom
       .mockReturnValueOnce(heldChain([heldRowA, heldRowB]))
       .mockReturnValueOnce(ridersChain([{ ...activeRiderRow, is_online: false }]));
@@ -209,7 +210,7 @@ describe('getLostBatchAlerts', () => {
 
     const result = await getLostBatchAlerts();
     expect(result.success).toBe(true);
-    expect(result.data).toHaveLength(1);
+    expect(result.data).toEqual([]);
   });
 
   it('should exclude pairs whose rider is inactive', async () => {
@@ -330,7 +331,7 @@ describe('combineHeldPair', () => {
     expect(mocks.mockRpc).not.toHaveBeenCalled();
   });
 
-  it('should merge when the holding rider is offline but active', async () => {
+  it('BF-02: refuses to merge when the holding rider is offline', async () => {
     mocks.mockSingle
       .mockResolvedValueOnce({ data: heldRowA, error: null })
       .mockResolvedValueOnce({ data: heldRowB, error: null })
@@ -338,15 +339,11 @@ describe('combineHeldPair', () => {
         data: { ...activeRiderRow, is_online: false, is_active: true },
         error: null,
       });
-    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(tripRoute);
-    mocks.mockRpc.mockResolvedValueOnce({ error: null });
 
     const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
-    expect(result.success).toBe(true);
-    expect(mocks.mockRpc).toHaveBeenCalledWith(
-      'join_batch_held_pair',
-      expect.objectContaining({ p_order_a_id: ORDER_A_ID, p_order_b_id: ORDER_B_ID }),
-    );
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Rider is offline — merge when they are back online');
+    expect(mocks.mockRpc).not.toHaveBeenCalled();
   });
 
   it('rounds the batched trip duration before writing stop-2 duration_seconds (T-006 class)', async () => {
@@ -464,18 +461,33 @@ describe('combineHeldPair', () => {
     expect(typeof result.data!.batchId).toBe('string');
   });
 
-  it('should surface join_batch_held_pair RPC errors (owner-owner + startRiding races)', async () => {
+  it('maps a raw join_batch_held_pair RPC error (owner-owner + startRiding races) to a human message', async () => {
+    mocks.mockSingle
+      .mockResolvedValueOnce({ data: heldRowA, error: null })
+      .mockResolvedValueOnce({ data: heldRowB, error: null })
+      .mockResolvedValueOnce({ data: activeRiderRow, error: null });
+    tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(tripRoute);
+    mocks.mockRpc.mockResolvedValueOnce({ error: { message: 'join_batch_held_pair: order B not eligible' } });
+
+    const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('This order can no longer be batched — refresh and pick another.');
+    expect(result.error).not.toMatch(/join_batch_held_pair/);
+  });
+
+  it('BF-02: maps a raw offline-trigger race to a human message without the UUID', async () => {
     mocks.mockSingle
       .mockResolvedValueOnce({ data: heldRowA, error: null })
       .mockResolvedValueOnce({ data: heldRowB, error: null })
       .mockResolvedValueOnce({ data: activeRiderRow, error: null });
     tripMocks.getGoogleMapsTripRouteData.mockResolvedValueOnce(tripRoute);
     mocks.mockRpc.mockResolvedValueOnce({
-      error: { message: 'join_batch_held_pair: order B not eligible' },
+      error: { message: `batch assignment rejected: rider ${RIDER_ID} is offline` },
     });
 
     const result = await combineHeldPair(ORDER_A_ID, ORDER_B_ID);
     expect(result.success).toBe(false);
-    expect(result.error).toBe('join_batch_held_pair: order B not eligible');
+    expect(result.error).toBe('The rider is offline. Merge when they are back online.');
+    expect(result.error).not.toMatch(/batch assignment rejected|aaaaaaaa/);
   });
 });

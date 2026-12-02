@@ -1872,6 +1872,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      dissolve_batch: {
+        Args: {
+          p_order_id: string
+          p_survivor_earning?: number | null
+          p_solo_duration_seconds?: number | null
+          p_solo_eta_minutes?: number | null
+        }
+        Returns: undefined
+      }
       force_close_stale_returns: {
         Args: {
           p_timeout_minutes?: number

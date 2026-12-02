@@ -19,6 +19,7 @@ import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
 import { verifyCustomerSession, signCustomerSession } from '@/lib/auth';
 import { closePickupCode } from '@/lib/pickupCode';
+import { dissolveBatchForOrder } from '@/lib/batchDissolution';
 import { customerSessionAllowsOrder } from '@/lib/customerSession';
 import {
   isValidUUID,
@@ -1288,6 +1289,19 @@ export async function cancelOrder(orderId: string, reason?: string) {
       void closePickupCode(orderId, 'cancelled', 'customer');
     }
 
+    // BF-01: cancelling one stop must never strand the survivor on a batch
+    // that can no longer be dispatched. Races and post-dispatch trips are
+    // no-ops inside the helper; a real cleanup failure only warns — the
+    // cancel itself is already committed.
+    let batchCleanupWarning: string | undefined;
+    if (order.batch_id) {
+      const dissolve = await dissolveBatchForOrder(orderId, order.batch_id);
+      if (!dissolve.success) {
+        batchCleanupWarning =
+          'Order cancelled, but the other stop in its batch could not be released — contact support if it stays stuck.';
+      }
+    }
+
     // A payment can be captured between the SELECT above and the guarded UPDATE
     // (webhook race). The guarded update's returned row is authoritative; flag
     // it only when a refund is actually owed (BUG-4).
@@ -1350,6 +1364,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
       (updatedOrder.payment_status === 'pending' && !!updatedOrder.razorpay_payment_id);
 
     const warnings: string[] = [];
+    if (batchCleanupWarning) warnings.push(batchCleanupWarning);
     if (returnLegFailed) {
       if (order.payment_method !== 'cod' && moneyCaptured && refundAmount > 0) {
         warnings.push(

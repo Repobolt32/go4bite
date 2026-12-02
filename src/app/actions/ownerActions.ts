@@ -29,6 +29,7 @@ import { notifyRidersOfOrder } from '@/lib/riderPush';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { fetchTripRouteCached, tripRouteKey } from '@/lib/tripRouteCache';
 import { mintPickupCode } from '@/lib/pickupCode';
+import { dissolveBatchForOrder } from '@/lib/batchDissolution';
 import { decryptPickupOtp } from '@/lib/pickupOtp';
 import { calculateRiderPayout } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
@@ -250,11 +251,23 @@ export async function dispatchOrder(orderId: string) {
       .neq('id', orderId)
       .single();
 
-    if (!sibling || sibling.order_status !== 'ready') {
+    if (!sibling) {
       return { success: false, error: 'Batch sibling is not ready — trip not dispatched' };
     }
-    stopIds = [orderId, sibling.id];
-    siblingOrder = sibling;
+
+    if (sibling.order_status === 'cancelled') {
+      // BF-01 self-heal: a customer cancel dissolves the batch, but a stale
+      // membership must not strand the survivor. Release it, then dispatch solo.
+      const dissolve = await dissolveBatchForOrder(orderId, order.batch_id);
+      if (!dissolve.success) {
+        return { success: false, error: 'Could not release the cancelled batch — refresh and retry' };
+      }
+    } else if (sibling.order_status !== 'ready') {
+      return { success: false, error: 'Batch sibling is not ready — trip not dispatched' };
+    } else {
+      stopIds = [orderId, sibling.id];
+      siblingOrder = sibling;
+    }
   }
 
   // Ensure code row exists for all stops (pre-deploy orders)
@@ -566,6 +579,19 @@ function toBatchableOrder(row: BatchOrderRow): BatchableOrder {
 }
 
 /**
+ * join_batch / join_batch_held_pair raise raw Postgres text (cap, offline
+ * trigger, eligibility) that can carry UUIDs. Log the raw text server-side and
+ * return a stable human string to the owner UI.
+ */
+function batchRpcError(context: string, raw: string): string {
+  logger.error(`[${context}] batch RPC failed:`, raw);
+  if (/batch cap/i.test(raw)) return 'That rider already has 2 active orders — finish one first.';
+  if (/is offline/i.test(raw)) return 'The rider is offline. Merge when they are back online.';
+  if (/not eligible/i.test(raw)) return 'This order can no longer be batched — refresh and pick another.';
+  return 'Could not combine these orders — refresh and try again.';
+}
+
+/**
  * Phase 2 (batch delivery): suggest owner-confirmed combines.
  * For every `ready` + unassigned order (B-candidate), finds the best rider-held
  * anchor (A ∈ {preparing, ready}) via the batch engine. Advisory only —
@@ -618,6 +644,23 @@ export async function getBatchRecommendations(): Promise<{
       )
     );
 
+    // BF-03: join_batch refuses a rider already holding 2 active orders. Count
+    // ALL non-terminal orders (not just unbatched anchors) so a rider whose
+    // second order is out_for_delivery never gets an unclickable chip.
+    const { data: activeRows, error: activeError } = await supabaseAdmin
+      .from('orders')
+      .select('rider_id')
+      .in('rider_id', riderIds)
+      .not('order_status', 'in', '("delivered","cancelled")');
+
+    if (activeError) return { success: false, error: activeError.message };
+
+    const activeCountByRider = new Map<string, number>();
+    for (const row of (activeRows ?? []) as Array<{ rider_id: string | null }>) {
+      if (row.rider_id === null) continue;
+      activeCountByRider.set(row.rider_id, (activeCountByRider.get(row.rider_id) ?? 0) + 1);
+    }
+
     const { data: riderRows, error: riderError } = await supabaseAdmin
       .from('riders')
       .select('id, name, current_location, is_online, is_active')
@@ -647,6 +690,7 @@ export async function getBatchRecommendations(): Promise<{
     for (const [riderId, orders] of byRider) {
       if (orders.length !== 1) continue;
       if (!riderLookup.has(riderId)) continue;
+      if ((activeCountByRider.get(riderId) ?? 0) >= 2) continue;
       singleAnchors.push({ riderId, orderA: orders[0], orderARow: anchorRowById.get(orders[0].id)! });
     }
 
@@ -882,7 +926,7 @@ export async function combineAndDispatch(orderAId: string, orderBId: string) {
       p_created_by: 'admin',
     });
 
-    if (rpcError) return { success: false, error: rpcError.message };
+    if (rpcError) return { success: false, error: batchRpcError('combineAndDispatch', rpcError.message) };
 
     // F9: stop-2 customers must not keep the solo ETA (solo + 5) after the trip
     // was batched — align the display with the gate allowance (solo+10 basis,
@@ -980,15 +1024,16 @@ export async function getLostBatchAlerts(): Promise<{
 
     const { data: riderRows, error: riderError } = await supabaseAdmin
       .from('riders')
-      .select('id, name, is_active')
+      .select('id, name, is_active, is_online')
       .in('id', riderIds);
 
     if (riderError) return { success: false, error: riderError.message };
 
-    // Inactive riders excluded; online ignored per G1 (stops already held).
+    // BF-02: the DB trigger rejects batch assignment to an offline rider, so an
+    // offline rider can never execute this merge — don't offer it.
     const riderLookup = new Map(
       (riderRows || [])
-        .filter((r) => r.is_active !== false)
+        .filter((r) => r.is_active !== false && r.is_online === true)
         .map((r) => [r.id, r.name || ''])
     );
 
@@ -1142,6 +1187,12 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
       return { success: false, error: 'Rider is inactive' };
     }
 
+    // BF-02: mirrors trg_reject_offline_batch_assign — an offline rider can
+    // never take the batch, so refuse up front with a human message.
+    if (rider.is_online !== true) {
+      return { success: false, error: 'Rider is offline — merge when they are back online' };
+    }
+
     const batchableA = toBatchableOrder(orderA);
     const batchableB = toBatchableOrder(orderB);
     if (batchableA.batch_id !== null || batchableB.batch_id !== null) {
@@ -1255,7 +1306,7 @@ export async function combineHeldPair(orderAId: string, orderBId: string) {
       p_created_by: 'admin',
     });
 
-    if (rpcError) return { success: false, error: rpcError.message };
+    if (rpcError) return { success: false, error: batchRpcError('combineHeldPair', rpcError.message) };
 
     // F9: stop-2 customers must not keep the solo ETA (solo + 5) after the trip
     // was batched — align the display with the gate allowance (solo+10 basis,

@@ -36,6 +36,9 @@ import { getCurrentWeekRange } from '@/lib/weekRange';
 const RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 const ORDER_ID = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
 const { weekStart } = getCurrentWeekRange();
+// Instants must land inside the rider bucket window
+// (min(weekStart, monthStart)..monthEnd), not merely inside the week: when the
+// week crosses into the next month, its days in that month are not bucketed.
 const weekIso = (offsetDays: number) =>
   new Date(
     new Date(`${weekStart}T00:00:00.000Z`).getTime() + offsetDays * 86_400_000,
@@ -54,7 +57,7 @@ const delivered: DbRow[] = [
     order_status: 'delivered',
     rider_earning: 167,
     distance_km: 2.0,
-    delivered_at: weekIso(1),
+    delivered_at: weekIso(0),
     batch_id: null,
     deleted_at: null,
   },
@@ -66,7 +69,7 @@ const delivered: DbRow[] = [
     order_status: 'delivered',
     rider_earning: 99,
     distance_km: 2.0,
-    delivered_at: weekIso(1),
+    delivered_at: weekIso(0),
     batch_id: null,
     deleted_at: nowIso,
   },
@@ -78,7 +81,7 @@ const delivered: DbRow[] = [
     order_status: 'delivered',
     rider_earning: null,
     distance_km: 4,
-    delivered_at: weekIso(1),
+    delivered_at: weekIso(0),
     batch_id: null,
     deleted_at: null,
   },
@@ -123,7 +126,7 @@ const returns = [
     return_leg_earning: 49,
     penalty_amount: 410,
     penalty_reason: '410',
-    confirmed_at: weekIso(2),
+    confirmed_at: weekIso(0),
     orders: { friendly_id: 'A12' },
   },
 ];
