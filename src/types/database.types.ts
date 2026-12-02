@@ -1687,6 +1687,45 @@ export type Database = {
           },
         ]
       }
+      recovery_otps: {
+        Row: {
+          id: string
+          phone_local: string
+          phone_e164: string
+          code_hash: string
+          attempts: number
+          max_attempts: number
+          expires_at: string
+          consumed_at: string | null
+          request_ip: string | null
+          created_at: string
+        }
+        Insert: {
+          id: string
+          phone_local: string
+          phone_e164: string
+          code_hash: string
+          attempts?: number
+          max_attempts?: number
+          expires_at: string
+          consumed_at?: string | null
+          request_ip?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          phone_local?: string
+          phone_e164?: string
+          code_hash?: string
+          attempts?: number
+          max_attempts?: number
+          expires_at?: string
+          consumed_at?: string | null
+          request_ip?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -1886,6 +1925,42 @@ export type Database = {
           p_timeout_minutes?: number
         }
         Returns: number
+      }
+      issue_recovery_otp: {
+        Args: {
+          p_id: string
+          p_phone_local: string
+          p_phone_e164: string
+          p_code_hash: string
+          p_request_ip: string | null
+          p_ttl_seconds?: number
+          p_max_attempts?: number
+        }
+        Returns: string
+      }
+      get_pending_recovery_otp: {
+        Args: {
+          p_phone_local: string
+        }
+        Returns: {
+          id: string
+          code_hash: string
+          attempts: number
+          max_attempts: number
+          expires_at: string
+        }[]
+      }
+      record_recovery_otp_failure: {
+        Args: {
+          p_id: string
+        }
+        Returns: undefined
+      }
+      consume_recovery_otp: {
+        Args: {
+          p_id: string
+        }
+        Returns: boolean
       }
     }
     Enums: {
