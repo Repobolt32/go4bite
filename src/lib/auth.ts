@@ -237,13 +237,16 @@ export async function verifyCustomerSession(): Promise<{ success: boolean; error
 export async function signCustomerSession(
   phone: string,
   orderIds: string[],
-  phoneVerified = false
+  phoneVerified = false,
+  ttlSeconds = 60 * 60 * 24 * 7
 ): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
   const token = await new SignJWT({ phone, orderIds, role: 'customer', phone_verified: phoneVerified })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer(JWT_ISSUER)
     .setAudience(ROLE_AUDIENCE.customer)
-    .setExpirationTime('7d')
+    .setIssuedAt(now)
+    .setExpirationTime(now + ttlSeconds)
     .sign(getRoleSecret('customer'));
   return token;
 }
