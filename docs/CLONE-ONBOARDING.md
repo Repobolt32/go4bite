@@ -8,8 +8,7 @@ stays restaurant-neutral; per-clone values live in env or
 ## Prerequisites
 
 - Node.js + npm, git, and template repository access.
-- Supabase CLI (`npx supabase`), a **new** Supabase project per clone, and
-  Docker Desktop only for local Supabase.
+- Supabase CLI (`npx supabase`) and a **new** Supabase project per clone.
 - Central license project access: write for `/setup`, read for runtime.
 - Deploy host account; an Android SDK/JDK toolchain only for the rider APK.
 - Two Google Maps keys (server + browser); Razorpay keys only for online pay.

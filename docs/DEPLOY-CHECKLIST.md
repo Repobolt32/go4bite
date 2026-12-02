@@ -41,8 +41,8 @@ notifications are the only APK advantage. To enable them:
 
 ## Local development
 
-- `supabase init && supabase start` (Docker Desktop required) â†’ put local URL/keys in `.env.local`.
-- License table can live in the same local Supabase during dev.
+- Use a hosted Supabase project for development; put its URL/keys in `.env.local`.
+- The license table can live in that same project during dev.
 - Never commit real credentials; placeholders only.
 
 ## Secret rotation (first ship + any suspected leak)

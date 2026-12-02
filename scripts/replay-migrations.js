@@ -4,7 +4,7 @@
 //   - `CREATE EXTENSION [IF NOT EXISTS] pg_cron` -> no-op (stock PG has no pg_cron)
 //   - `SELECT cron.schedule(...)`               -> no-op SELECT 1
 //   - preamble stubs the Supabase `auth` schema: auth.role() / auth.uid()
-// Recorded route: in-memory stub (Docker/Supabase-local unavailable here).
+// Recorded route: in-memory stub (Supabase-local unavailable here).
 //
 // Usage: node scripts/replay-migrations.js [--dir supabase/migrations]
 // Exit 0 with "REPLAY-OK" when all files apply with 0 failures; otherwise
