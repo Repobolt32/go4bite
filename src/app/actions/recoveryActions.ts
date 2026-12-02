@@ -1,22 +1,34 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { signCustomerSession } from '@/lib/auth';
 import { getClientIp } from '@/lib/clientIp';
 import { logger } from '@/lib/logger';
 import { normalizePhone, toRecoveryE164 } from '@/lib/phone';
 import {
   generateRecoveryOtp,
+  getRecoveryLookbackDays,
+  getRecoveryLookbackOrders,
   getRecoveryOtpMaxAttempts,
   getRecoveryOtpTtlSeconds,
+  getRecoverySessionTtlSeconds,
   hashRecoveryOtp,
   isRecoveryOtpEnabled,
+  isRecoveryOtpExpired,
+  recoveryOtpMatches,
 } from '@/lib/recoveryOtp';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { sendWhatsAppOtp } from '@/lib/whatsapp';
+import { toOrderSummary, type OrderSummary, type OrderSummaryRow } from '@/types/orders';
 
 const GENERIC_SEND_ERROR =
   "Couldn't send a WhatsApp code. Try again or call the restaurant.";
+const INVALID_CODE_ERROR = 'Invalid or expired code.';
+const LOAD_ORDERS_ERROR = 'Unable to load orders right now.';
+const OTP_CODE_RE = /^\d{6}$/;
+const ORDER_SUMMARY_COLUMNS =
+  'id, friendly_id, order_status, total_amount, created_at, items';
 
 async function getRequestClientIp(): Promise<string> {
   try {
@@ -81,5 +93,121 @@ export async function requestRecoveryOtp(
   } catch {
     logger.error('[recovery] Unexpected error requesting recovery OTP');
     return { success: false, error: GENERIC_SEND_ERROR };
+  }
+}
+
+/** Verify a WhatsApp recovery OTP, consume it atomically, and mint a phone-verified session when orders exist. */
+export async function verifyRecoveryOtp(
+  phoneInput: string,
+  code: string
+): Promise<{ success: boolean; data?: OrderSummary[]; error?: string }> {
+  if (!isRecoveryOtpEnabled()) {
+    return { success: false, error: 'Recovery is unavailable' };
+  }
+
+  const phoneLocal = normalizePhone(phoneInput);
+  const trimmedCode = typeof code === 'string' ? code.trim() : '';
+  if (!phoneLocal || !OTP_CODE_RE.test(trimmedCode)) {
+    return { success: false, error: INVALID_CODE_ERROR };
+  }
+
+  try {
+    const { data: pendingData, error: pendingError } = await supabaseAdmin.rpc(
+      'get_pending_recovery_otp',
+      { p_phone_local: phoneLocal }
+    );
+
+    if (pendingError) {
+      logger.error('[recovery] Failed to fetch pending recovery OTP', {
+        code: pendingError.code ?? 'rpc_error',
+      });
+      return { success: false, error: INVALID_CODE_ERROR };
+    }
+
+    const pending = Array.isArray(pendingData) ? pendingData[0] : pendingData;
+    if (
+      !pending ||
+      isRecoveryOtpExpired(pending.expires_at) ||
+      pending.attempts >= pending.max_attempts
+    ) {
+      return { success: false, error: INVALID_CODE_ERROR };
+    }
+
+    if (!recoveryOtpMatches(pending.id, phoneLocal, trimmedCode, pending.code_hash)) {
+      const { error: failError } = await supabaseAdmin.rpc('record_recovery_otp_failure', {
+        p_id: pending.id,
+      });
+      if (failError) {
+        logger.error('[recovery] Failed to record recovery OTP failure', {
+          code: failError.code ?? 'rpc_error',
+        });
+      }
+      return { success: false, error: INVALID_CODE_ERROR };
+    }
+
+    const { data: consumed, error: consumeErr } = await supabaseAdmin.rpc(
+      'consume_recovery_otp',
+      { p_id: pending.id }
+    );
+
+    if (consumeErr) {
+      logger.error('[recovery] Failed to consume recovery OTP', {
+        code: consumeErr.code ?? 'rpc_error',
+      });
+      return { success: false, error: INVALID_CODE_ERROR };
+    }
+
+    if (consumed !== true) {
+      return { success: false, error: INVALID_CODE_ERROR };
+    }
+  } catch {
+    logger.error('[recovery] Unexpected error verifying recovery OTP');
+    return { success: false, error: INVALID_CODE_ERROR };
+  }
+
+  try {
+    const cutoffIso = new Date(
+      Date.now() - getRecoveryLookbackDays() * 86_400_000
+    ).toISOString();
+
+    const { data: orderRows, error: ordersErr } = await supabaseAdmin
+      .from('orders')
+      .select(ORDER_SUMMARY_COLUMNS)
+      .eq('customer_phone', phoneLocal)
+      .gte('created_at', cutoffIso)
+      .order('created_at', { ascending: false })
+      .limit(getRecoveryLookbackOrders());
+
+    if (ordersErr) {
+      logger.error('[recovery] Failed to query recovery orders', {
+        code: ordersErr.code ?? 'db_error',
+      });
+      return { success: false, error: LOAD_ORDERS_ERROR };
+    }
+
+    const summaries = ((orderRows ?? []) as OrderSummaryRow[]).map(toOrderSummary);
+    if (summaries.length === 0) {
+      return { success: true, data: [] };
+    }
+
+    const sessionTtl = getRecoverySessionTtlSeconds();
+    const token = await signCustomerSession(
+      phoneLocal,
+      summaries.map((o) => o.id),
+      true,
+      sessionTtl
+    );
+    (await cookies()).set('customer_session', token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      maxAge: sessionTtl,
+      path: '/',
+    });
+
+    return { success: true, data: summaries };
+  } catch {
+    logger.error('[recovery] Unexpected error loading recovered orders');
+    return { success: false, error: LOAD_ORDERS_ERROR };
   }
 }
