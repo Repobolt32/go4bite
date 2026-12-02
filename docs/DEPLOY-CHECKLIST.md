@@ -128,6 +128,12 @@ Supabase dashboard (per restaurant project — **you** do this in the UI):
 - [ ] Place a consenting COD test order; confirm WhatsApp confirmation arrives with working `/t/{token}` link.
 - [ ] See [WHATSAPP-SETUP.md](WHATSAPP-SETUP.md) for full configuration and template approval details.
 
+#### WhatsApp Order Recovery (OTP Rollout)
+- [ ] Generate a unique `RECOVERY_OTP_SECRET` (`openssl rand -hex 32`, ≥ 32 chars, unique per deployment; never reuse `JWT_SECRET` or `PICKUP_OTP_SECRET`).
+- [ ] Create and verify approval of the Meta **Authentication** template (`WHATSAPP_OTP_TEMPLATE_NAME`, `WHATSAPP_OTP_TEMPLATE_LANG=en`, Copy-Code button, 5-minute expiry warning matching `RECOVERY_OTP_TTL_SECONDS=300`).
+- [ ] Keep `RECOVERY_OTP_ENABLED=false` until staging real-phone verification (Gate G6) passes: receive OTP on a real handset, verify wrong/expired/replay/resend refusal, verify new-device order recovery and cancel flow, and confirm logs contain no phone numbers, codes, or PII.
+- [ ] **Rollback:** set `RECOVERY_OTP_ENABLED=false` to immediately restore the static `/track` recovery card and disable OTP/recovery actions with no destructive DB changes.
+
 ### Payments
 - [ ] COD test order end-to-end on the live deployment (day-one requirement)
 - [ ] If online payments: complete ONE â‚¹1 Razorpay test transaction before enabling online pay for real orders

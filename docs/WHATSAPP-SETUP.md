@@ -112,3 +112,42 @@ Confirmation messages are processed through two complimentary layers:
 2. Place a test order using your own phone number.
 3. Observe WhatsApp delivery within seconds via the post-response kick.
 4. Tap the tracking link on another device or private window to verify cross-device tracking.
+
+---
+
+## 6. Verified Order Recovery (Authentication OTP Template)
+
+When a customer visits `/track` on a new device or without an active order cookie, they can recover their recent orders by verifying a one-time code delivered via a Meta WhatsApp **Authentication** template.
+
+### Step 6.1: Register the Authentication Template in WhatsApp Manager
+In **WhatsApp Manager → Message Templates**, create a new template with the following settings:
+- **Category:** **Authentication**
+- **Language:** English (`en`, or matching `WHATSAPP_OTP_TEMPLATE_LANG`)
+- **Code Parameter:** `{{1}}` (Meta-fixed body `<CODE> is your verification code.`; custom body text or tracking links are not permitted in Authentication templates)
+- **Expiry Warning:** `5 minutes` (matches `RECOVERY_OTP_TTL_SECONDS=300`)
+- **Security Disclaimer:** Optional Meta security disclaimer enabled
+- **Button:** **Copy code** (works across Android and iOS; the send payload passes the code in both the body parameter and the `url` button component at index `0`)
+
+### Step 6.2: Environment Variables
+Order recovery reuses the existing Meta Cloud API transport configuration:
+- `WHATSAPP_PHONE_NUMBER_ID`
+- `WHATSAPP_ACCESS_TOKEN`
+- `WHATSAPP_GRAPH_VERSION` (default `v23.0`)
+- `WHATSAPP_API_BASE_URL` (default `https://graph.facebook.com`)
+
+Add these server-only variables to your deployment environment:
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `RECOVERY_OTP_ENABLED` | Yes | `false` | Keep `false` until the Meta Authentication template is approved and staging verification passes. |
+| `RECOVERY_OTP_SECRET` | When enabled | — | 32+ random bytes (`openssl rand -hex 32`), unique per deployment. Never reuse `JWT_SECRET` or `PICKUP_OTP_SECRET`. |
+| `WHATSAPP_OTP_TEMPLATE_NAME` | When enabled | — | Name of the approved Meta Authentication template. Fails closed if unset. |
+| `WHATSAPP_OTP_TEMPLATE_LANG` | No | `en` | Language code of the approved Authentication template. |
+| `RECOVERY_OTP_TTL_SECONDS` | No | `300` | OTP validity window in seconds (5 minutes). |
+| `RECOVERY_OTP_MAX_ATTEMPTS` | No | `3` | Maximum incorrect verification attempts per issued code. |
+| `RECOVERY_OTP_RESEND_COOLDOWN_SECONDS` | No | `60` | Minimum cooldown in seconds between OTP send requests per phone. |
+| `RECOVERY_SESSION_TTL_SECONDS` | No | `1800` | Verified recovery session lifetime in seconds (30 minutes). |
+| `RECOVERY_PHONE_COUNTRY_CODE` | No | `91` | Default numeric country dialing code used to normalize 10-digit phone numbers to E.164. |
+
+> [!NOTE]
+> **Per-Message Billing & Delivery Coverage:** Meta bills Authentication templates **per delivered message** (India is a separately priced market). Recipient numbers must have an active WhatsApp account — delivery to numbers without WhatsApp fails closed with no alternate channel fallback.
