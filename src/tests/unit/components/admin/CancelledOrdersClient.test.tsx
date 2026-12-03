@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import type { OrderRecord } from '@/types/orders';
 
@@ -107,5 +107,56 @@ describe('CancelledOrdersClient — return controls (plan Step 4)', () => {
     expect(screen.queryByText('Awaiting rider handback')).not.toBeInTheDocument();
     expect(screen.queryByText('Handed back — pending inspection')).not.toBeInTheDocument();
     expect(screen.queryByText('Rider returning order')).not.toBeInTheDocument();
+  });
+});
+
+describe('CancelledOrdersClient — refund queue classification', () => {
+  const orderWithoutRefundDue = (id: string) =>
+    makeCancelledOrder({
+      id,
+      refund_status: 'none',
+      payment_method: 'online',
+      payment_status: 'failed',
+      cancellation_refund_amount: null,
+    });
+
+  it('keeps an order with no captured payment out of Pending and lists it as "No refund required"', () => {
+    render(<CancelledOrdersClient initialOrders={[orderWithoutRefundDue('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee')]} />);
+
+    // Default tab is Pending: nothing actionable belongs there.
+    expect(screen.queryByTestId('cancelled-order-card')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Completed Refunds'));
+
+    expect(screen.getByTestId('cancelled-order-card')).toBeInTheDocument();
+    expect(screen.getByTestId('refund-status-label')).toHaveTextContent('No refund required');
+    expect(screen.queryByTestId('toggle-refund-btn')).not.toBeInTheDocument();
+  });
+
+  it('keeps an order with a refund obligation in Pending with Mark Refunded', () => {
+    render(
+      <CancelledOrdersClient
+        initialOrders={[makeCancelledOrder({ id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', payment_status: 'requires_refund', refund_status: 'none' })]}
+      />
+    );
+
+    expect(screen.getByTestId('cancelled-order-card')).toBeInTheDocument();
+    expect(screen.getByTestId('refund-status-label')).toHaveTextContent('Pending');
+    expect(screen.getByTestId('toggle-refund-btn')).toHaveTextContent('Mark Refunded');
+  });
+
+  it('lists a completed refund in Completed with Undo', () => {
+    render(
+      <CancelledOrdersClient
+        initialOrders={[makeCancelledOrder({ id: 'abababab-abab-4bab-8bab-abababababab', refund_status: 'refunded' })]}
+      />
+    );
+
+    expect(screen.queryByTestId('cancelled-order-card')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Completed Refunds'));
+
+    expect(screen.getByTestId('refund-status-label')).toHaveTextContent('Refunded');
+    expect(screen.getByTestId('toggle-refund-btn')).toHaveTextContent('Undo');
   });
 });

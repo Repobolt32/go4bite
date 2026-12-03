@@ -1524,6 +1524,16 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
       const allowedPaidStates = ['paid', 'requires_refund', 'refund_processing'];
       const hasOnlinePayment = order.payment_method === 'online' || !!order.razorpay_payment_id;
 
+      // Nothing was ever captured (failed payment, or COD cash never
+      // collected) — marking these refunded would fake a money movement.
+      const noMoneyCaptured =
+        order.payment_status === 'failed' ||
+        (order.payment_status === 'pending' && !order.razorpay_payment_id);
+      if (noMoneyCaptured) {
+        logger.warn(`[updateRefundStatus] FAILURE: no refund is due for order ${orderId} (payment ${order.payment_status})`);
+        return { success: false, error: 'No refund is due for this order — payment was never captured.' };
+      }
+
       if (hasOnlinePayment && allowedPaidStates.includes(order.payment_status ?? '')) {
         // Must delegate to initiateRefund to ensure Razorpay provider refund is executed and verified
         const refundRes = await initiateRefund(orderId);
@@ -1538,7 +1548,11 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
 
     let paymentStatusPatch: { payment_status?: string } = {};
     const allowedPaidStates = ['paid', 'requires_refund', 'refund_processing'];
-    if (status === 'refunded' && allowedPaidStates.includes(order.payment_status ?? '')) {
+    // `payment_status` tracks whether the provider captured money; COD/cash
+    // refunds never move money through the provider, so leave it alone.
+    const paidThroughProvider =
+      order.payment_method === 'online' || !!order.razorpay_payment_id;
+    if (status === 'refunded' && paidThroughProvider && allowedPaidStates.includes(order.payment_status ?? '')) {
       paymentStatusPatch = { payment_status: 'refunded' };
     }
     if (status === 'pending' && (order.payment_status === 'paid' || order.payment_status === 'refunded')) {

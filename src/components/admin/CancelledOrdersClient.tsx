@@ -39,17 +39,24 @@ export default function CancelledOrdersClient({ initialOrders, returnMap = {} }:
     setOrders(initialOrders);
   }, [initialOrders]);
 
-  // Filter orders based on refund_status column (defaulting null, undefined, or 'none' to 'pending' if order is cancelled)
-  const pendingOrders = orders.filter(
-    (o) =>
-      !o.refund_status || o.refund_status === 'pending' || o.refund_status === 'none' ||
-      o.payment_status === 'requires_refund' || o.payment_status === 'refund_processing'
-  );
-  const refundedOrders = orders.filter(
-    (o) => o.refund_status === 'refunded' || o.payment_status === 'refunded'
-  );
+  // A refund queue entry exists only when money is actually owed: the payment
+  // was captured and the cancellation flagged it (or an admin reopened it).
+  // `refund_status` defaults to 'none', so it cannot mean "pending".
+  const refundDue = (o: OrderRecord) =>
+    o.refund_status === 'pending' ||
+    o.payment_status === 'requires_refund' ||
+    o.payment_status === 'refund_processing' ||
+    (o.payment_method === 'online' &&
+      o.payment_status === 'paid' &&
+      Number(o.cancellation_refund_amount ?? 0) > 0);
+  const isRefunded = (o: OrderRecord) =>
+    o.refund_status === 'refunded' || o.payment_status === 'refunded';
 
-  const activeOrdersList = activeTab === 'pending' ? pendingOrders : refundedOrders;
+  const pendingOrders = orders.filter((o) => !isRefunded(o) && refundDue(o));
+  // No-refund cancellations are settled history, never a pending action.
+  const completedOrders = orders.filter((o) => isRefunded(o) || !refundDue(o));
+
+  const activeOrdersList = activeTab === 'pending' ? pendingOrders : completedOrders;
 
   const handleToggleRefund = async (orderId: string, currentStatus: string | null) => {
     setUpdatingId(orderId);
@@ -134,7 +141,7 @@ export default function CancelledOrdersClient({ initialOrders, returnMap = {} }:
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${
             activeTab === 'refunded' ? 'bg-primary/10 text-primary' : 'bg-slate-100 text-slate-500'
           }`}>
-            {refundedOrders.length}
+            {completedOrders.length}
           </span>
           {activeTab === 'refunded' && (
             <motion.div 
@@ -176,6 +183,8 @@ export default function CancelledOrdersClient({ initialOrders, returnMap = {} }:
 
               const isOnlinePay = order.payment_method === 'online';
               const isPaid = order.payment_status === 'paid';
+              const refunded = isRefunded(order);
+              const due = refundDue(order);
 
               return (
                 <motion.div
@@ -370,18 +379,18 @@ export default function CancelledOrdersClient({ initialOrders, returnMap = {} }:
                       <span className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-0.5">
                         Refund Status
                       </span>
-                      <span 
+                      <span
                         data-testid="refund-status-label"
                         className={`text-[10px] font-black uppercase tracking-wider ${
-                          order.refund_status === 'refunded' ? 'text-green-600' : 'text-amber-500'
+                          refunded ? 'text-green-600' : due ? 'text-amber-500' : 'text-slate-400'
                         }`}
                       >
-                        {order.refund_status === 'refunded' ? '✓ Refunded' : '⏳ Pending'}
+                        {refunded ? '✓ Refunded' : due ? '⏳ Pending' : 'No refund required'}
                       </span>
                     </div>
 
                     <div>
-                      {order.refund_status === 'refunded' ? (
+                      {refunded ? (
                         <button
                           data-testid="toggle-refund-btn"
                           onClick={() => handleToggleRefund(order.id, order.refund_status)}
@@ -389,7 +398,7 @@ export default function CancelledOrdersClient({ initialOrders, returnMap = {} }:
                         >
                           <Undo size={12} /> Undo
                         </button>
-                      ) : (
+                      ) : due ? (
                         <button
                           data-testid="toggle-refund-btn"
                           onClick={() => handleToggleRefund(order.id, order.refund_status)}
@@ -397,7 +406,7 @@ export default function CancelledOrdersClient({ initialOrders, returnMap = {} }:
                         >
                           <CheckCircle2 size={12} /> Mark Refunded
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 </motion.div>

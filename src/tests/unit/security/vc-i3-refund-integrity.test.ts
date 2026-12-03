@@ -120,7 +120,8 @@ describe('VC-I3: Manual refund status integrity', () => {
     const orderRow = {
       id: 'order-uuid-3',
       order_status: 'cancelled',
-      payment_status: 'pending',
+      // Cash was collected at the door; the owner hands it back manually.
+      payment_status: 'paid',
       payment_method: 'cod',
     };
 

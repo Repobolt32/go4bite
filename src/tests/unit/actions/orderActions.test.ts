@@ -1442,11 +1442,39 @@ authMocks.verifyCustomerSession.mockReset();
     it('marks refunded on a COD order: payment_status untouched (F4)', async () => {
       authMocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
       mocks.mockSingle
-        .mockResolvedValueOnce({ data: { id: 'order-1', order_status: 'cancelled', payment_status: 'pending' }, error: null })
+        .mockResolvedValueOnce({ data: { id: 'order-1', order_status: 'cancelled', payment_status: 'paid', payment_method: 'cod' }, error: null })
         .mockResolvedValueOnce({ data: { id: 'order-1', refund_status: 'refunded' }, error: null, count: 1 });
 
       await updateRefundStatus('order-1', 'refunded');
       expect(mocks.mockUpdate).toHaveBeenCalledWith({ refund_status: 'refunded' }, { count: 'exact' });
+    });
+
+    it('refuses to mark refunded when the payment was never captured (failed)', async () => {
+      authMocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: { id: 'order-1', order_status: 'cancelled', payment_status: 'failed', payment_method: 'online', razorpay_payment_id: null },
+        error: null,
+      });
+
+      const result = await updateRefundStatus('order-1', 'refunded');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/No refund is due/i);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('refuses to mark refunded when COD cash was never collected', async () => {
+      authMocks.verifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+      mocks.mockSingle.mockResolvedValueOnce({
+        data: { id: 'order-1', order_status: 'cancelled', payment_status: 'pending', payment_method: 'cod', razorpay_payment_id: null },
+        error: null,
+      });
+
+      const result = await updateRefundStatus('order-1', 'refunded');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/No refund is due/i);
+      expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
 
     it('marking pending on a paid order moves payment_status to requires_refund (F4)', async () => {
