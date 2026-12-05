@@ -43,7 +43,7 @@ jobs:
       # OpenCode gateway (same endpoint this repo's Claude Code uses locally).
       # Requires repo secrets: ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY.
       ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
-      ANTHROPIC_CUSTOM_HEADERS: x-opencode-plugin: opencode-console/0.1.16
+      ANTHROPIC_CUSTOM_HEADERS: "x-opencode-plugin: opencode-console/0.1.16"
       API_TIMEOUT_MS: '600000'
     steps:
       - name: Frontier guard — skip spec issues and tickets with open blockers
