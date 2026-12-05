@@ -259,6 +259,26 @@ check('VC-W15: no SMS/MSG91/DLT remains in WhatsApp recovery path', () => {
   assert.deepEqual(offenders, [], `Forbidden SMS/MSG91/DLT references found: ${offenders.join(', ')}`);
 });
 
+check('ADR-0001 records the velocity-guard freeze decision (issue #10)', () => {
+  const adrDir = join(root, 'docs', 'adr');
+  const numbered = existsSync(adrDir)
+    ? readdirSync(adrDir).filter((f) => /^0001-.*\.md$/.test(f))
+    : [];
+  assert.equal(numbered.length, 1, `expected exactly one docs/adr/0001-*.md, found: ${numbered.join(', ') || 'none'}`);
+  const adr = readFileSync(join(adrDir, numbered[0]), 'utf8');
+  // Standard template per the brief — context, decision, consequences sections
+  // plus Status/Date metadata lines (the convention ADR-0001 establishes).
+  for (const section of ['Context', 'Decision', 'Consequences']) {
+    assert.match(adr, new RegExp(`^## ${section}\\b`, 'm'), `missing "## ${section}" section`);
+  }
+  assert.match(adr, /\*\*Status:\*\*/, 'missing "**Status:**" metadata line');
+  assert.match(adr, /\*\*Date:\*\*/, 'missing "**Date:**" metadata line');
+  // The three decisions the ticket requires on record.
+  assert.match(adr, /120 km\/h/, 'must record the 120 km/h guard retention');
+  assert.match(adr, /recalibrat/i, 'must decide the customer-facing freeze state');
+  assert.match(adr, /clamp/i, 'must record the corridor-clamping decision');
+});
+
 if (failures.length > 0) {
   console.error(`\n${failures.length} static gate(s) failed`);
   process.exit(1);
