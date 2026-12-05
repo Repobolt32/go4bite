@@ -30,6 +30,13 @@ export default function SingleOrderPage() {
   const [deliveryCode, setDeliveryCode] = useState<string | null>(null);
   const [cancelPreview, setCancelPreview] = useState<CancelRefundPreview | null>(null);
   const [bgPortalNode, setBgPortalNode] = useState<HTMLDivElement | null>(null);
+  // S6 (#6): a failed poll must be visible, not silent.
+  const [reconnecting, setReconnecting] = useState(false);
+
+  // S6 (#6): monotonic ordering guard — only the freshest completed response may
+  // render, so a slow stale response never overwrites a newer rendered position.
+  const pollSeqRef = useRef(0);
+  const lastAppliedSeqRef = useRef(0);
 
   // BUG-03 fix: Use ref to avoid stale closure in polling callback.
   // This lets the interval always compare against the latest status without
@@ -63,27 +70,33 @@ export default function SingleOrderPage() {
 
   const fetchOrder = useCallback(async (tokenOverride?: string | null): Promise<'ok' | 'not_found' | 'server_error' | 'rate_limited'> => {
     if (!params.id) return 'not_found';
+    const seq = ++pollSeqRef.current;
     try {
       const activeToken = tokenOverride !== undefined ? tokenOverride : trackingToken;
       const result = await getOrderTrackingData(params.id as string, activeToken || undefined);
       if (result.success) {
-        setOrder(result.order);
-        setViewer(result.viewer);
-        orderStatusRef.current = result.order.order_status;
-        setServerNow(result.serverNow);
-        setRiderLocation(result.riderLocation);
-        setEtaMinutes(result.order.eta_minutes ?? null);
-        setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
-        setDeliveryCode(result.deliveryCode ?? null);
-        setLoadError(false);
+        // Stale response (a newer poll already rendered): keep the newer data.
+        if (seq > lastAppliedSeqRef.current) {
+          lastAppliedSeqRef.current = seq;
+          setOrder(result.order);
+          setViewer(result.viewer);
+          orderStatusRef.current = result.order.order_status;
+          setServerNow(result.serverNow);
+          setRiderLocation(result.riderLocation);
+          setEtaMinutes(result.order.eta_minutes ?? null);
+          setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
+          setDeliveryCode(result.deliveryCode ?? null);
+          setReconnecting(false);
+          setLoadError(false);
+        }
         setLoading(false);
         return 'ok';
       }
-      if (result.reason === 'server_error') setLoadError(true);
+      if (seq > lastAppliedSeqRef.current && result.reason === 'server_error') setLoadError(true);
       return result.reason;
     } catch (err) {
       logger.error('[Track] Fetch error:', err);
-      setLoadError(true);
+      if (seq > lastAppliedSeqRef.current) setLoadError(true);
       return 'server_error';
     }
   }, [params.id, trackingToken]);
@@ -99,10 +112,18 @@ export default function SingleOrderPage() {
     let pollForLoad: ReturnType<typeof setInterval> | null = null;
     let pollInterval: ReturnType<typeof setInterval> | null = null;
     let stopped = false;
+    // S6 (#6): deterministic backoff for failed polls; reset on the first success.
+    const RETRY_BACKOFF_MS = [2000, 4000, 8000];
+    let consecutiveFailures = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const isTerminalStatus = (status?: string | null) =>
       status === 'delivered' || status === 'cancelled';
     const stopPolling = () => {
       stopped = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       if (pollInterval) {
         clearInterval(pollInterval);
         pollInterval = null;
@@ -140,28 +161,65 @@ export default function SingleOrderPage() {
     init();
 
     // IB5: Single unified poll chain fetching order + serverNow + rider location together.
-    if (!stopped) {
-      pollInterval = setInterval(async () => {
+    // S6 (#6): a failed poll is no longer dropped silently — it renders the
+    // reconnecting indicator and schedules a backoff retry. The 10s cadence and
+    // terminal-status stop are unchanged, and a slow stale response is discarded
+    // by the seq guard so it can never overwrite a newer rendered position.
+    const runPoll = async () => {
+      if (stopped) return;
+      const seq = ++pollSeqRef.current;
+      try {
         const result = await getOrderTrackingData(params.id as string, urlToken || undefined);
         if (result.success) {
-          setViewer(result.viewer);
-          setServerNow(result.serverNow);
-          setRiderLocation(result.riderLocation);
-          setEtaMinutes(result.order.eta_minutes ?? null);
-          setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
-          setDeliveryCode(result.deliveryCode ?? null);
-          if (
-            result.order.order_status !== orderStatusRef.current ||
-            result.order.payment_status !== paymentStatusRef.current
-          ) {
-            setOrder(result.order);
-            orderStatusRef.current = result.order.order_status;
+          if (seq > lastAppliedSeqRef.current) {
+            lastAppliedSeqRef.current = seq;
+            consecutiveFailures = 0;
+            setReconnecting(false);
+            setViewer(result.viewer);
+            setServerNow(result.serverNow);
+            setRiderLocation(result.riderLocation);
+            setEtaMinutes(result.order.eta_minutes ?? null);
+            setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
+            setDeliveryCode(result.deliveryCode ?? null);
+            if (
+              result.order.order_status !== orderStatusRef.current ||
+              result.order.payment_status !== paymentStatusRef.current
+            ) {
+              setOrder(result.order);
+              orderStatusRef.current = result.order.order_status;
+            }
+            setLoading(false);
+            if (isTerminalStatus(result.order.order_status)) {
+              stopPolling();
+            }
           }
-          setLoading(false);
-          if (isTerminalStatus(result.order.order_status)) {
-            stopPolling();
-          }
+        } else if (result.reason === 'rate_limited' || result.reason === 'server_error') {
+          markPollFailure(seq);
         }
+      } catch (err) {
+        logger.error('[Track] Poll error:', err);
+        markPollFailure(seq);
+      }
+    };
+
+    const markPollFailure = (seq: number) => {
+      // A stale failure is moot when a newer response already rendered.
+      if (seq <= lastAppliedSeqRef.current) return;
+      consecutiveFailures += 1;
+      setReconnecting(true);
+      if (retryTimer || stopped) return;
+      const delay = RETRY_BACKOFF_MS[
+        Math.min(consecutiveFailures - 1, RETRY_BACKOFF_MS.length - 1)
+      ];
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void runPoll();
+      }, delay);
+    };
+
+    if (!stopped) {
+      pollInterval = setInterval(() => {
+        void runPoll();
       }, 10000);
     }
 
@@ -243,11 +301,22 @@ export default function SingleOrderPage() {
       <Header
         variant="light"
         rightSlot={
-          <span
-            data-testid="order-status-heading"
-            className="whitespace-nowrap rounded-full border border-primary/10 bg-white/95 px-3 py-1 text-xs font-black text-primary uppercase tracking-widest shadow-md sm:text-sm"
-          >
-            {(order.order_status || 'created').replace(/_/g, ' ')}
+          <span className="flex items-center gap-2">
+            {reconnecting && (
+              <span
+                data-testid="tracker-reconnecting"
+                aria-live="polite"
+                className="animate-pulse whitespace-nowrap rounded-full border border-amber-400/30 bg-amber-100/95 px-3 py-1 text-xs font-black text-amber-700 uppercase tracking-widest shadow-md sm:text-sm"
+              >
+                Reconnecting…
+              </span>
+            )}
+            <span
+              data-testid="order-status-heading"
+              className="whitespace-nowrap rounded-full border border-primary/10 bg-white/95 px-3 py-1 text-xs font-black text-primary uppercase tracking-widest shadow-md sm:text-sm"
+            >
+              {(order.order_status || 'created').replace(/_/g, ' ')}
+            </span>
           </span>
         }
       />
