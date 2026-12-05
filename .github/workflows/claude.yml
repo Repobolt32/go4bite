@@ -21,7 +21,10 @@ on:
     types: [submitted]
 
 concurrency:
-  group: claude-agent
+  # Per-issue lock: duplicate runs for the SAME ticket serialize, while
+  # independent tickets run in parallel (a single global group would cancel
+  # queued runs and stall the wave).
+  group: claude-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
