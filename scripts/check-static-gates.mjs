@@ -232,6 +232,25 @@ check('VC-S6: no recoverOrdersByPhone stub remains in src/', () => {
   assert.deepEqual(offenders, [], `recoverOrdersByPhone still referenced in: ${offenders.join(', ')}`);
 });
 
+check('S5 ADR-0001 records the tracker freeze decision with the standard template', () => {
+  const adrDir = join(root, 'docs', 'adr');
+  const adrFiles = readdirSync(adrDir).filter((f) => /^0001-.*\.md$/.test(f));
+  assert.equal(adrFiles.length, 1, 'expected exactly one docs/adr/0001-*.md record');
+  const adr = readFileSync(join(adrDir, adrFiles[0]), 'utf8');
+  // Standard template sections (docs/adr/README.md convention).
+  for (const heading of ['## Status', '## Context', '## Decision', '## Consequences']) {
+    assert.ok(adr.includes(heading), `ADR-0001 missing '${heading}' section`);
+  }
+  // D1: retention of the 120 km/h guard is recorded.
+  assert.match(adr, /120\s*km\/h/);
+  // D2/D3: decided customer freeze state with its trigger constant.
+  assert.match(adr, /recalibrating/i);
+  assert.match(adr, /RECALIBRATING_FIX_AGE_MS\s*=\s*90_000/);
+  // D4: corridor clamping explicitly rejected.
+  assert.match(adr, /clamping/i);
+  assert.match(adr, /clamping.*REJECTED|REJECTED.*clamping/i);
+});
+
 check('VC-W15: no SMS/MSG91/DLT remains in WhatsApp recovery path', () => {
   const targets = [
     'src/lib/recoveryOtp.ts',
