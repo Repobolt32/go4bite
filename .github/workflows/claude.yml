@@ -1,0 +1,93 @@
+name: Claude Agent
+
+# Autonomous ticket implementation. Fires when a ticket gets the
+# ready-for-agent label (automation) or when someone comments @claude
+# on an issue/PR (interactive follow-up, e.g. from the phone).
+#
+# Guards:
+#   1. Spec issues (label `spec`) are reference docs, never implemented.
+#   2. Tickets with open native blockers are skipped (frontier discipline).
+#   3. One agent run at a time (concurrency group) so two tickets that
+#      touch the same files never run in parallel.
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+
+concurrency:
+  group: claude-agent
+  cancel-in-progress: false
+
+jobs:
+  claude:
+    if: |
+      (github.event_name == 'issues' && github.event.label.name == 'ready-for-agent') ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
+      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    env:
+      # OpenCode gateway (same endpoint this repo's Claude Code uses locally).
+      # Requires repo secrets: ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY.
+      ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+      ANTHROPIC_CUSTOM_HEADERS: x-opencode-plugin: opencode-console/0.1.16
+      API_TIMEOUT_MS: '600000'
+    steps:
+      - name: Frontier guard — skip spec issues and tickets with open blockers
+        id: frontier
+        if: github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ contains(github.event.issue.labels.*.name, 'spec') }}" = "true" ]; then
+            echo "Spec/reference issue — automation targets tickets only, skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BLOCKED=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.issue.number }}" --jq '.issue_dependencies_summary.blocked_by // 0')
+          echo "Open blockers: $BLOCKED"
+          if [ "$BLOCKED" -gt 0 ]; then
+            echo "Ticket still has open blockers — not on the frontier, skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Run Claude Code
+        id: claude
+        if: steps.frontier.outputs.skip != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          trigger_phrase: "@claude"
+          # Model: strongest alias in the OpenCode table (opus -> glm-5.3).
+          # Change the model here if you want a different one per run.
+          claude_args: |
+            --model opencode-go/glm-5.3
+            --max-turns 150
+            --allowedTools "Read,Glob,Grep,Edit,Write,Bash(git branch:*),Bash(git checkout:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin *),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(npm ci),Bash(npm run *),Bash(npx vitest*),Bash(gh issue *),Bash(gh pr *),Bash(gh api *)"
+          prompt: |
+            You are implementing the GitHub issue this run was triggered for, autonomously, in CI.
+            Work from the "Agent Brief" comment on that issue — it is the contract. The issue body and other comments are context.
+            The repo's CLAUDE.md rules apply in full: smallest correct change; TS strict, no any; server actions return { success, data?, error? }; no restaurant-specific values in code (env-driven); test behavior, not source text.
+            Verification is mandatory before any "done" claim: npm run lint plus npx vitest run on the touched test files. If node_modules is missing, run npm ci first.
+            Then: create a branch (never main), commit, and open ONE pull request whose body starts with "Closes #<issue number>".
+            Hard limits: NEVER merge anything, NEVER push to main, NEVER edit CLAUDE.md, .github/**, supabase/migrations/**, or .planning/**, and never install new dependencies — flag anything that looks needed in the PR instead.
+            If the ticket touches authentication code, write "REQUIRES AUTH APPROVAL" prominently at the top of the PR body.
+            If anything is ambiguous or blocked, stop and post a comment on the issue explaining the blocker — do not guess.
