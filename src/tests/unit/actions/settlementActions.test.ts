@@ -33,7 +33,11 @@ vi.mock('@/lib/riderPayoutConfig', () => ({
 }));
 
 import { computeSettlementBreakdown } from '@/lib/riderPayout';
-import { getRiderSettlementHistory, settleWeeklyPayout } from '@/app/actions/settlementActions';
+import {
+  getRiderSettlementHistory,
+  getSettlementHistory,
+  settleWeeklyPayout,
+} from '@/app/actions/settlementActions';
 
 const VALID_RIDER_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
@@ -986,4 +990,96 @@ describe('getRiderSettlementHistory', () => {
     expect(result.success).toBe(false);
     expect(supabaseMocks.mockFrom).not.toHaveBeenCalled();
   });
+});
+
+describe('getSettlementHistory', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
+  });
+
+  it('returns cash paid, penalties applied and carried debt per settlement', async () => {
+    // Week 1 could not absorb a ₹410 penalty: ₹0 cash paid, ₹145 carried debt.
+    // Week 2 earned ₹200 and absorbed the carried debt, leaving ₹55 cash paid.
+    const settlements = [
+      {
+        id: 'settlement-2', rider_id: VALID_RIDER_ID, week_start: '2026-01-12',
+        week_end: '2026-01-18', total_deliveries: 2, total_earnings: 200,
+        total_bonus: 0, total_amount: 55, settled_at: '2026-01-18T10:00:00.000Z',
+        notes: null, riders: { name: 'Rider One', phone: '1' },
+      },
+      {
+        id: 'settlement-1', rider_id: VALID_RIDER_ID, week_start: '2026-01-05',
+        week_end: '2026-01-11', total_deliveries: 1, total_earnings: 265,
+        total_bonus: 0, total_amount: 0, settled_at: '2026-01-11T10:00:00.000Z',
+        notes: null, riders: { name: 'Rider One', phone: '1' },
+      },
+    ];
+
+    const settlementsChain = {
+      select: () => settlementsChain,
+      order: () => Promise.resolve({ data: settlements, error: null }),
+    };
+    const penaltiesChain = {
+      select: () => penaltiesChain,
+      in: () => Promise.resolve({
+        data: [
+          { penalty_applied_settlement_id: 'settlement-1', penalty_amount: 410 },
+        ],
+        error: null,
+      }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) =>
+      table === 'rider_settlements' ? settlementsChain : penaltiesChain,
+    );
+
+    const result = await getSettlementHistory();
+    expect(result.success).toBe(true);
+
+    const entries = result.data as Array<Record<string, unknown>>;
+    const week1 = entries.find((row) => row.id === 'settlement-1')!;
+    const week2 = entries.find((row) => row.id === 'settlement-2')!;
+
+    expect(week1).toMatchObject({
+      cash_paid: 0,
+      penalties_applied: 410,
+      debt_carried: 145,
+    });
+    expect(week2).toMatchObject({
+      cash_paid: 55,
+      penalties_applied: 0,
+      debt_carried: 0,
+    });
+  });
+
+  it('fails closed when the applied-penalty read fails', async () => {
+    const settlementsChain = {
+      select: () => settlementsChain,
+      order: () => Promise.resolve({
+        data: [{ id: 'settlement-1', rider_id: VALID_RIDER_ID, week_start: '2026-01-05', total_earnings: 0, total_amount: 0 }],
+        error: null,
+      }),
+    };
+    const penaltiesChain = {
+      select: () => penaltiesChain,
+      in: () => Promise.resolve({ data: null, error: { message: 'boom' } }),
+    };
+
+    supabaseSettlementsMock(settlementsChain, penaltiesChain);
+
+    const result = await getSettlementHistory();
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('boom');
+  });
+
+  function supabaseSettlementsMock(
+    settlementsChain: Record<string, unknown>,
+    penaltiesChain: Record<string, unknown>,
+  ) {
+    supabaseMocks.mockFrom.mockImplementation((table: string) =>
+      table === 'rider_settlements' ? settlementsChain : penaltiesChain,
+    );
+  }
 });

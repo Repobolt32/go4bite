@@ -16,9 +16,17 @@ interface RiderPayout {
   weekPickupPay: number;
   weekBonus: number;
   weekTotalDue: number;
+  grossEarnings?: number;
   penaltyTotal: number;
+  /** Rider-wide penalties the next settlement will deduct. */
+  unappliedPenaltyTotal?: number;
+  /** riders.outstanding_penalty_debt — positive means the rider owes the owner. */
+  outstandingPenaltyDebt?: number;
   isSettled?: boolean;
   settledAmount?: number;
+  /** Cash actually handed over for this week (never negative). */
+  cashPaid?: number;
+  hasSettlement?: boolean;
   settledAt?: string | null;
   balance: number;
   hasPayableActivity: boolean;
@@ -76,11 +84,19 @@ export default function RiderPayoutsPanel() {
       weekRange ?? getCurrentWeekRange();
     const balance = payout.balance ?? (payout.weekTotalDue - (payout.settledAmount ?? 0));
     const remaining = Math.max(0, balance);
-    if (remaining <= 0) {
+    const penaltyDue = payout.unappliedPenaltyTotal ?? 0;
+    // A penalty-only or owed week pays ₹0 cash but must still be settleable so
+    // the penalties are applied and the shortfall is recorded as carried debt.
+    if (!payout.hasPayableActivity || payout.isSettled) {
       setError('Already settled for this window');
       return;
     }
-    if (!confirm(`Settle ${payout.riderName} — remaining ${formatCurrency(remaining)} due this week?`)) {
+    const message = remaining > 0
+      ? `Settle ${payout.riderName} — remaining ${formatCurrency(remaining)} due this week?`
+      : penaltyDue > 0
+        ? `Settle ${payout.riderName} — ${formatCurrency(penaltyDue)} in penalties will be deducted and no cash will be paid?`
+        : `Settle ${payout.riderName} — this week's net is ${formatCurrency(balance)}; settle will apply earnings against carried debt?`;
+    if (!confirm(message)) {
       return;
     }
 
@@ -139,10 +155,12 @@ export default function RiderPayoutsPanel() {
       pickupPay: acc.pickupPay + p.weekPickupPay,
       bonus: acc.bonus + p.weekBonus,
       penalties: acc.penalties + (p.penaltyTotal ?? 0),
+      debt: acc.debt + (p.outstandingPenaltyDebt ?? 0),
+      paid: acc.paid + (p.cashPaid ?? p.settledAmount ?? 0),
       balance: acc.balance + (p.balance ?? 0),
       total: acc.total + p.weekTotalDue,
     }),
-    { deliveries: 0, deliveryFees: 0, pickupPay: 0, bonus: 0, penalties: 0, balance: 0, total: 0 }
+    { deliveries: 0, deliveryFees: 0, pickupPay: 0, bonus: 0, penalties: 0, debt: 0, paid: 0, balance: 0, total: 0 }
   );
 
   return (
@@ -172,7 +190,9 @@ export default function RiderPayoutsPanel() {
               <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Pickup</th>
               <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Bonus</th>
               <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Penalty</th>
-              <th className="text-right px-6 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Balance</th>
+              <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Debt</th>
+              <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Balance</th>
+              <th className="text-right px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Cash Paid</th>
               <th className="text-center px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Action</th>
             </tr>
           </thead>
@@ -199,13 +219,27 @@ export default function RiderPayoutsPanel() {
                   <td className="text-right px-4 py-3 text-sm font-bold text-slate-600">
                     {formatCurrency(p.penaltyTotal ?? 0)}
                   </td>
-                  <td className="text-right px-6 py-3 text-sm font-semibold text-slate-900">
-                    {formatCurrency(p.balance ?? (p.weekTotalDue - (p.settledAmount ?? 0)))}
-                    {p.settledAmount ? (
-                      <span className="block text-xs font-medium text-slate-400">
-                        {formatCurrency(p.settledAmount)} paid
-                      </span>
-                    ) : null}
+                  <td
+                    data-testid={`debt-${p.riderId}`}
+                    className={`text-right px-4 py-3 text-sm font-bold ${
+                      (p.outstandingPenaltyDebt ?? 0) > 0 ? 'text-amber-600' : 'text-slate-600'
+                    }`}
+                  >
+                    {formatCurrency(p.outstandingPenaltyDebt ?? 0)}
+                  </td>
+                  <td
+                    data-testid={`balance-${p.riderId}`}
+                    className="text-right px-4 py-3 text-sm font-semibold text-slate-900"
+                  >
+                    {formatCurrency(
+                      isSettled ? 0 : (p.balance ?? (p.weekTotalDue - (p.settledAmount ?? 0))),
+                    )}
+                  </td>
+                  <td
+                    data-testid={`paid-${p.riderId}`}
+                    className="text-right px-4 py-3 text-sm font-bold text-slate-600"
+                  >
+                    {p.hasSettlement ? formatCurrency(p.cashPaid ?? p.settledAmount ?? 0) : '—'}
                   </td>
                   <td className="text-center px-4 py-3">
                     {isSettled ? (
@@ -223,11 +257,7 @@ export default function RiderPayoutsPanel() {
                         />
                         <button
                           onClick={() => handleSettle(p)}
-                          disabled={
-                            settlingId === p.riderId ||
-                            !p.hasPayableActivity ||
-                            (p.balance != null ? p.balance <= 0.01 : (p.weekTotalDue - (p.settledAmount ?? 0)) <= 0.01)
-                          }
+                          disabled={settlingId === p.riderId || !p.hasPayableActivity}
                           className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-white bg-primary hover:bg-primary/90 px-3 py-1.5 rounded-full disabled:opacity-50 transition-colors"
                         >
                           {settlingId === p.riderId ? (
@@ -252,7 +282,9 @@ export default function RiderPayoutsPanel() {
               <td className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.pickupPay)}</td>
               <td className="text-right px-4 py-3 text-xs font-semibold text-emerald-600">{formatCurrency(totals.bonus)}</td>
               <td className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.penalties)}</td>
-              <td className="text-right px-6 py-3 text-sm font-semibold text-slate-900">{formatCurrency(totals.balance)}</td>
+              <td data-testid="total-debt" className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.debt)}</td>
+              <td className="text-right px-4 py-3 text-sm font-semibold text-slate-900">{formatCurrency(totals.balance)}</td>
+              <td data-testid="total-paid" className="text-right px-4 py-3 text-xs font-semibold text-slate-600">{formatCurrency(totals.paid)}</td>
               <td className="px-4 py-3" />
             </tr>
           </tfoot>
