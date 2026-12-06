@@ -116,6 +116,13 @@ describe('getOrderForPrint', () => {
     expect(res.data?.paymentStatus).toBe('pending');
   });
 
+  it('falls back to a short order id for a legacy row without friendly_id', async () => {
+    mockTables({ ...orderRow, friendly_id: null }, profileRow);
+    const res = await getOrderForPrint(ORDER_ID);
+    expect(res.success).toBe(true);
+    expect(res.data?.orderNo).toBe('#00000000');
+  });
+
   it('parses items when stored as JSON string', async () => {
     mockTables(
       { ...orderRow, items: JSON.stringify(orderRow.items) as never },

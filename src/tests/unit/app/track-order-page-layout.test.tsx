@@ -122,10 +122,25 @@ describe('Track order page — map background + sheet layout', () => {
     expect(statusHeading.closest('header')).not.toBeNull();
     expect(screen.queryByLabelText('Track Order')).not.toBeInTheDocument();
     expect(screen.getByText('Back to List')).toBeInTheDocument();
-    expect(screen.getByText('GO-1234')).toBeInTheDocument();
+    expect(screen.getByText('#GO-1234')).toBeInTheDocument();
     expect(screen.getByTestId('tracker-step-confirmed').getAttribute('data-step-status')).toBe('current');
     expect(screen.getByText('Order Summary')).toBeInTheDocument();
     expect(screen.getByText('Test Street, Test City')).toBeInTheDocument();
+  });
+
+  it('renders a safe fallback when a legacy order has no friendly id', async () => {
+    mocks.getOrderTrackingData.mockResolvedValue({
+      success: true,
+      order: { ...baseOrder, friendly_id: null },
+      serverNow: new Date().toISOString(),
+      riderLocation: null,
+    });
+
+    await act(async () => {
+      render(<SingleOrderPage />);
+    });
+
+    expect(await screen.findByText('#order-1')).toBeInTheDocument();
   });
 
   it('surfaces an updated status in the header without the Track Order action', async () => {

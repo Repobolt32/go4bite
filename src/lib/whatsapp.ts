@@ -1,4 +1,5 @@
 import { formatINR } from './money';
+import { formatFriendlyId } from './formatFriendlyId';
 
 export interface WhatsAppTemplateButtonComponent {
   type: 'button';
@@ -55,7 +56,7 @@ export function normalizePhoneNumber(
 /**
  * Builds the 5 positional body parameters for the approved WhatsApp template:
  * 1. Customer first name (fallback: 'there')
- * 2. Order reference (friendly_id, else last 6 alphanumeric characters of UUID uppercase)
+ * 2. Order reference (shared formatter: friendly_id, else short fallback id)
  * 3. Item summary ('name x qty', comma-joined, capped at 200 chars, fallback: 'your order')
  * 4. Total INR (formatted via shared formatINR)
  * 5. Tracking URL
@@ -76,13 +77,12 @@ export function buildWhatsAppOrderParameters(
   const rawName = (order.customer_name || '').trim();
   const firstName = rawName.split(/\s+/)[0] || 'there';
 
-  // Param 2: Order reference
-  const orderRef =
-    order.friendly_id && order.friendly_id.trim()
+  // Param 2: Order reference (shared formatter; legacy rows fall back safely)
+  const orderRef = order.id
+    ? formatFriendlyId(order.friendly_id, order.id)
+    : order.friendly_id && order.friendly_id.trim()
       ? order.friendly_id.trim()
-      : order.id
-        ? order.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()
-        : 'ORDER';
+      : 'ORDER';
 
   // Param 3: Item summary
   let summary = 'your order';

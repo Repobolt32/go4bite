@@ -892,6 +892,7 @@ export type Database = {
           cancellation_refund_amount: number | null
           tax_amount: number
           tax_rate: number
+          order_day: string | null
         }
         Insert: {
           accepted_at?: string | null
@@ -963,6 +964,7 @@ export type Database = {
           cancellation_refund_amount?: number | null
           tax_amount?: number
           tax_rate?: number
+          order_day?: string | null
         }
         Update: {
           accepted_at?: string | null
@@ -1034,6 +1036,7 @@ export type Database = {
           cancellation_refund_amount?: number | null
           tax_amount?: number
           tax_rate?: number
+          order_day?: string | null
         }
         Relationships: [
           {
@@ -1140,6 +1143,7 @@ export type Database = {
           restaurant_id: string
           state: string | null
           updated_at: string
+          order_prefix: string
         }
         Insert: {
           address?: string | null
@@ -1157,6 +1161,7 @@ export type Database = {
           restaurant_id: string
           state?: string | null
           updated_at?: string
+          order_prefix?: string
         }
         Update: {
           address?: string | null
@@ -1174,6 +1179,7 @@ export type Database = {
           restaurant_id?: string
           state?: string | null
           updated_at?: string
+          order_prefix?: string
         }
         Relationships: [
           {

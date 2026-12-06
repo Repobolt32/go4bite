@@ -12,6 +12,7 @@ import type { CancelRefundPreview } from '@/lib/cancellation';
 import { ReceiptText, ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { logger } from '@/lib/logger';
+import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { TRACKER_MUTED_TEXT } from '@/lib/trackerTextStyles';
 import DishRatingPrompt from '@/components/DishRatingPrompt';
 
@@ -334,7 +335,7 @@ export default function SingleOrderPage() {
           </Link>
         )}
         <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-bento bg-white/95 px-5 py-4 shadow-lg">
-          <h2 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight">{order.friendly_id}</h2>
+          <h2 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight">{formatFriendlyId(order.friendly_id, order.id)}</h2>
         </div>
       </div>
 

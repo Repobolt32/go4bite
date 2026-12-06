@@ -114,6 +114,7 @@ async function main() {
   'supabase/migrations/20261130000000_dissolve_batch.sql',
   'supabase/migrations/20261202000000_recovery_otps.sql',
   'supabase/migrations/20261206000000_penalty_carry_forward.sql',
+  'supabase/migrations/20261206000001_order_friendly_id.sql',
 ];
 
   // Drop old settle_rider_week if return type differed

@@ -40,6 +40,15 @@ UPDATE public.restaurant_settings
 SET online_status = true, prep_time_minutes = 20, auto_reject_minutes = 30
 WHERE id = 1;
 
+-- 4b. Daily order-number prefix (friendly ID, e.g. PREFIX-0042).
+-- Defaults to ORD when unset; replace <ORDER_PREFIX> with the clone's brand.
+INSERT INTO public.restaurant_profile (restaurant_id, order_prefix)
+SELECT r.id, '<ORDER_PREFIX>'
+FROM public.restaurants r
+WHERE r.restaurant_id = '<RESTO_ID>'
+ON CONFLICT (restaurant_id) DO UPDATE
+SET order_prefix = EXCLUDED.order_prefix;
+
 -- 5. Initial Menu Seed (Fresh Clones).
 -- If running local dev / CLI, 'supabase db reset' automatically executes supabase/seed.sql.
 -- For a hosted clone DB, paste and run supabase/seed.sql in the Supabase SQL editor
