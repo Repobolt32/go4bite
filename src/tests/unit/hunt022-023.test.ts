@@ -29,7 +29,7 @@ vi.mock('next/cache', () => ({
 }));
 
 import { getRestaurantSettings } from '@/app/actions/ownerActions';
-import { verifyRiderExists } from '@/app/actions/riderActions';
+import { getRiderStats, getRider24HHistory } from '@/app/actions/riderActions';
 import { logger } from '@/lib/logger';
 
 const PII_PHONE = ['98765', '43210'].join(' ');
@@ -47,6 +47,9 @@ describe('HUNT-022 — Operational reads callable without a gate', () => {
       eq: mocks.mockEq,
       single: mocks.mockSingle,
     };
+    chain.gte = vi.fn(() => chain);
+    chain.order = vi.fn(() => chain);
+    chain.limit = vi.fn(() => Promise.resolve({ data: [], error: null }));
     mocks.mockFrom.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockFrom>);
     mocks.mockSelect.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockSelect>);
     mocks.mockEq.mockReturnValue(chain as unknown as ReturnType<typeof mocks.mockEq>);
@@ -67,31 +70,38 @@ describe('HUNT-022 — Operational reads callable without a gate', () => {
     expect(mocks.mockFrom).not.toHaveBeenCalled();
   });
 
-  it('verifyRiderExists without session real vs random → identical generic Unauthorized, no data leak', async () => {
-    mocks.mockVerifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
-    mocks.mockVerifyRiderSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+  it('operational rider reads without a session → identical generic results for real vs random ids, no DB', async () => {
+    const realHistory = await getRider24HHistory('', REAL_RIDER_ID);
+    const randomHistory = await getRider24HHistory('', RANDOM_RIDER_ID);
 
-    const realResult = await verifyRiderExists(REAL_RIDER_ID);
-    const randomResult = await verifyRiderExists(RANDOM_RIDER_ID);
+    expect(realHistory).toEqual({ success: false, error: 'Unauthorized', data: [] });
+    expect(randomHistory).toEqual(realHistory);
 
-    expect(realResult).toEqual({ success: false, error: 'Unauthorized' });
-    expect(randomResult).toEqual({ success: false, error: 'Unauthorized' });
-    expect(realResult).toEqual(randomResult);
-    // No DB query for unauthenticated
+    const realStats = await getRiderStats(REAL_RIDER_ID, 'bad-token');
+    const randomStats = await getRiderStats(RANDOM_RIDER_ID, 'bad-token');
+    expect(realStats).toEqual(randomStats);
     expect(mocks.mockFrom).not.toHaveBeenCalled();
   });
 
-  it('verifyRiderExists with sessionToken but mismatched riderId → Unauthorized (no oracle)', async () => {
-    mocks.mockVerifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+  it('a token for one rider cannot read another rider id → Unauthorized (no oracle)', async () => {
     mocks.mockVerifyRiderToken.mockResolvedValue({
       success: true,
       session: { id: REAL_RIDER_ID, name: 'Rider', phone: '9999999999' },
     });
 
-    const result = await verifyRiderExists(RANDOM_RIDER_ID, 'valid-token-for-real-rider');
+    const history = await getRider24HHistory('valid-token-for-real-rider', RANDOM_RIDER_ID);
+    expect(history).toEqual({
+      success: false,
+      error: 'Unauthorized: rider session does not match',
+      data: [],
+    });
 
-    expect(result.success).toBe(false);
-    expect(result.error).toBe('Unauthorized');
+    const stats = await getRiderStats(RANDOM_RIDER_ID, 'valid-token-for-real-rider');
+    expect(stats).toEqual({
+      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
+      todayDistanceKm: 0, weekDeliveries: 0, weekEarnings: 0,
+    });
+    expect(mocks.mockFrom).not.toHaveBeenCalled();
   });
 
   it('getRestaurantSettings authorized admin succeeds', async () => {
@@ -104,41 +114,17 @@ describe('HUNT-022 — Operational reads callable without a gate', () => {
     expect(result.data).toEqual({ id: 1, prep_time_minutes: 20 });
   });
 
-  it('verifyRiderExists authorized rider (own id + token) succeeds when active', async () => {
-    mocks.mockVerifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
+  it('authorized rider history passes the single auth gate and reads orders once', async () => {
     mocks.mockVerifyRiderToken.mockResolvedValue({
       success: true,
       session: { id: VALID_UUID, name: 'Rider', phone: '9999999999' },
     });
-    mocks.mockSingle.mockResolvedValueOnce({ data: { id: VALID_UUID }, error: null });
 
-    const result = await verifyRiderExists(VALID_UUID, 'valid-token');
+    const result = await getRider24HHistory('valid-token', VALID_UUID);
 
-    expect(result.success).toBe(true);
-    expect(mocks.mockFrom).toHaveBeenCalledWith('riders');
-  });
-
-  it('verifyRiderExists authorized admin succeeds for any riderId', async () => {
-    mocks.mockVerifyAdminSession.mockResolvedValue({ success: true, session: { role: 'admin' } });
-    mocks.mockSingle.mockResolvedValueOnce({ data: { id: RANDOM_RIDER_ID }, error: null });
-
-    const result = await verifyRiderExists(RANDOM_RIDER_ID);
-
-    expect(result.success).toBe(true);
-  });
-
-  it('verifyRiderExists authorized rider still fails for inactive rider (DB check)', async () => {
-    mocks.mockVerifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
-    mocks.mockVerifyRiderToken.mockResolvedValue({
-      success: true,
-      session: { id: VALID_UUID, name: 'Rider', phone: '9999999999' },
-    });
-    mocks.mockSingle.mockResolvedValueOnce({ data: null, error: { message: 'not found' } });
-
-    const result = await verifyRiderExists(VALID_UUID, 'valid-token');
-
-    expect(result.success).toBe(false);
-    expect(result.error).toBe('Rider not found');
+    expect(result).toEqual({ success: true, data: [] });
+    expect(mocks.mockVerifyRiderToken).toHaveBeenCalledTimes(1);
+    expect(mocks.mockFrom).toHaveBeenCalledWith('orders');
   });
 });
 

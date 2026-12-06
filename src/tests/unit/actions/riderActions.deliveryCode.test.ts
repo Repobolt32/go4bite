@@ -75,7 +75,6 @@ function installPermissiveDb(overrides: {
   order?: Partial<Row>;
   riderLocation?: Partial<Row>;
 } = {}) {
-  const riderExistsRow = { id: RIDER_ID };
   const riderGeoRow = {
     current_location: { lat: 24.7901, lng: 85.0101 },
     location_updated_at: new Date(FIXED_NOW.getTime() - 10_000).toISOString(),
@@ -96,7 +95,7 @@ function installPermissiveDb(overrides: {
     ...overrides.order,
   };
 
-  const riderQueue = [riderExistsRow, riderGeoRow];
+  const riderQueue = [riderGeoRow];
   const orderQueue = [orderRow];
 
   mocks.mockFrom.mockImplementation((table: string) => {
