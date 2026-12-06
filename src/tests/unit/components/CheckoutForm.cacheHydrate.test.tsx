@@ -150,7 +150,7 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
     expect(isValidCustomerCache([])).toBe(false);
   });
 
-  it('mounts with valid cache: prefills fields, shows map, and estimates the delivery fee (no "Will be calculated at checkout")', async () => {
+  it('mounts with valid cache: prefills fields, estimates the delivery fee, and keeps the billable map closed', async () => {
     const cached = {
       name: 'Kailash Prasad',
       phone: '9876543210',
@@ -161,6 +161,7 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
     };
     localStorage.setItem(CUSTOMER_CACHE_KEY, JSON.stringify(cached));
     localStorage.setItem(LEGACY_PHONE_KEY, 'old_phone_to_remove');
+    installGoogleMaps();
 
     let view: ReturnType<typeof render>;
     await act(async () => {
@@ -177,13 +178,15 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
     expect(addressInput.value).toBe('Flat 402, Sector 15, Rohini');
 
     // Check amber info locationStatus
-    expect(screen.getByText(/Using your last delivery location — tap Detect Location to re-check or drag the pin/i)).toBeInTheDocument();
+    expect(screen.getByText(/Using your last delivery location — tap Other location or Detect Location to adjust the pin/i)).toBeInTheDocument();
 
     expect(screen.getAllByText(/₹30(\.00)?/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Will be calculated at checkout/i)).toBeNull();
 
-    // Check map drag pin indicator is shown
-    expect(screen.getByText(/Drag the pin to adjust your exact location/i)).toBeInTheDocument();
+    // The hydrated location is confirmed, but the billable map waits for an
+    // explicit "Other location" / Detect Location request.
+    expect(screen.queryByText(/Drag the pin to adjust your exact location/i)).toBeNull();
+    expect(mapCtor).not.toHaveBeenCalled();
 
     // Check legacy key was removed
     expect(localStorage.getItem(LEGACY_PHONE_KEY)).toBeNull();

@@ -1,6 +1,6 @@
 /* eslint-disable react/display-name */
 import React from 'react';
-import { render, act, waitFor } from '@testing-library/react';
+import { render, act, waitFor, fireEvent, screen } from '@testing-library/react';
 import CheckoutForm from '@/components/CheckoutForm';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -168,6 +168,12 @@ describe('CheckoutForm map lifecycle', () => {
 
   it('constructs the map once and only recenters on pin moves', async () => {
     const { unmount } = render(<CheckoutForm />);
+
+    // The billable map only mounts after an explicit picker request.
+    expect(mapCtor).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('other-location-row'));
+    });
 
     await waitFor(() => expect(mapCtor).toHaveBeenCalledTimes(1));
     const map = mapCtor.mock.results[0].value as FakeMap;
