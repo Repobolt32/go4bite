@@ -8,46 +8,35 @@ test.beforeAll(async () => {
 });
 
 async function getMenuItems(page: Page): Promise<{ name: string; addLabel: string }[]> {
-  const addButtons = page.locator('button[aria-label^="Add "]');
-  const timeoutMs = 20000;
-  const startTime = Date.now();
-  let lastLabelsJson = '';
-  let consecutiveMatches = 0;
+  let labels: string[] = [];
 
-  while (Date.now() - startTime < timeoutMs) {
-    const count = await addButtons.count();
-    if (count > 0) {
-      const labels = await addButtons.evaluateAll((els) =>
-        els.map((el) => el.getAttribute('aria-label') || '').filter(Boolean)
-      );
-      if (labels.length > 0) {
-        const json = JSON.stringify(labels);
-        if (json === lastLabelsJson) {
-          consecutiveMatches++;
-          if (consecutiveMatches >= 2) {
-            return labels
-              .map((label) => ({
-                addLabel: label,
-                name: label.replace(/^Add /, '').replace(/ to cart$/, ''),
-              }))
-              .filter((entry) => entry.name.length > 0);
-          }
-        } else {
-          lastLabelsJson = json;
-          consecutiveMatches = 1;
-        }
-      } else {
-        lastLabelsJson = '';
-        consecutiveMatches = 0;
-      }
-    } else {
-      lastLabelsJson = '';
-      consecutiveMatches = 0;
-    }
-    await page.waitForTimeout(100);
-  }
+  // Poll one atomic DOM read: the loading skeleton swaps the grid, so a
+  // count-then-evaluate pair can observe 0 buttons mid-swap. Only accept a
+  // read where no skeleton is mounted and at least one dish card is present.
+  await expect
+    .poll(
+      async () => {
+        const snapshot = await page.evaluate(() => ({
+          labels: Array.from(document.querySelectorAll('button[aria-label^="Add "]'))
+            .map((el) => el.getAttribute('aria-label') || '')
+            .filter(Boolean),
+          skeletonCount: document.querySelectorAll(
+            'section[aria-label="Home"] .animate-pulse, #menu-section .animate-pulse'
+          ).length,
+        }));
+        labels = snapshot.labels;
+        return snapshot.skeletonCount === 0 ? labels.length : 0;
+      },
+      { timeout: 20000, message: 'menu grid did not settle with add buttons' }
+    )
+    .toBeGreaterThan(0);
 
-  throw new Error(`getMenuItems timed out after ${timeoutMs}ms waiting for two consecutive identical non-zero reads`);
+  return labels
+    .map((label) => ({
+      addLabel: label,
+      name: label.replace(/^Add /, '').replace(/ to cart$/, ''),
+    }))
+    .filter((entry) => entry.name.length > 0);
 }
 
 
