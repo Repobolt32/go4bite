@@ -252,15 +252,24 @@ export default function EarningsView({ riderId, sessionToken }: EarningsViewProp
   const settlement = data?.settlement ?? null;
   const settledAmount = settlement?.settledAmount ?? 0;
   const settledAtKey = settlement?.settledAt ? istDateKey(settlement.settledAt) : '';
+  // Carried debt is authoritative even before this week has a settlement row:
+  // the next settlement deducts it from earnings before paying any cash.
+  const outstandingDebt = Math.max(0, Number(data?.outstandingPenaltyDebt ?? 0));
+  const owesOutstandingDebt = outstandingDebt > 0.005;
   const payoutBalance = weekTotal.netTotal - settledAmount;
-  const finalPayable = Math.max(0, payoutBalance);
-  const payoutStatus: PayoutStatus = !settlement
-    ? 'unsettled'
-    : payoutBalance < -0.01
-      ? 'owes'
-      : payoutBalance > 0.01
-        ? 'partial'
-        : 'settled';
+  const finalPayable = owesOutstandingDebt
+    ? Math.max(0, payoutBalance - outstandingDebt)
+    : Math.max(0, payoutBalance);
+  const payoutStatus: PayoutStatus = owesOutstandingDebt
+    ? 'owes'
+    : !settlement
+      ? 'unsettled'
+      : payoutBalance < -0.01
+        ? 'owes'
+        : payoutBalance > 0.01
+          ? 'partial'
+          : 'settled';
+  const owedAmount = owesOutstandingDebt ? outstandingDebt : Math.abs(payoutBalance);
 
   const palette = theme === 'dark'
     ? {
@@ -516,7 +525,7 @@ export default function EarningsView({ riderId, sessionToken }: EarningsViewProp
             {payoutStatus === 'owes' && (
               <div data-testid="payout-owes" className="flex justify-between text-[#E23744]">
                 <span>Owe</span>
-                <span>{formatCurrency(Math.abs(payoutBalance))}</span>
+                <span>{formatCurrency(owedAmount)}</span>
               </div>
             )}
             {payoutStatus === 'partial' && (
@@ -540,7 +549,7 @@ export default function EarningsView({ riderId, sessionToken }: EarningsViewProp
             {payoutStatus === 'unsettled' && `Unsettled · next payout ${nextPayout}`}
             {payoutStatus === 'settled' && `Settled${settledAtKey ? ` · ${formatDayMonth(settledAtKey)}` : ''}`}
             {payoutStatus === 'partial' && `Partial · remaining ${formatCurrency(payoutBalance)}`}
-            {payoutStatus === 'owes' && `Rider owes owner · ${formatCurrency(Math.abs(payoutBalance))}`}
+            {payoutStatus === 'owes' && `Rider owes owner ${formatCurrency(owedAmount)}`}
           </div>
         </div>
       )}

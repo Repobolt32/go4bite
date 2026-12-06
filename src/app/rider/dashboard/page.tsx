@@ -530,10 +530,10 @@ export default function RiderDashboardPage() {
           <AlertCircle size={20} className="text-[#E23744] shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-white">
-              Penalty this week: ₹{penaltyNotice.total}
+              ₹{penaltyNotice.total} will be deducted from your next payout
             </p>
             <p className="text-xs text-[#9C9C9C] font-medium mt-1">
-              Deducted from your payout —{' '}
+              Penalties plus any carried-forward debt —{' '}
               <button
                 type="button"
                 onClick={() => setActiveTab('earnings')}

@@ -970,7 +970,7 @@ export async function getRiderStats(riderId: string, sessionToken?: string) {
 async function computeRiderStats(riderId: string) {
   const { data: rider, error: riderError } = await supabaseAdmin
     .from('riders')
-    .select('total_deliveries, total_earnings')
+    .select('total_deliveries, total_earnings, outstanding_penalty_debt')
     .eq('id', riderId)
     .single();
 
@@ -1041,6 +1041,7 @@ async function computeRiderStats(riderId: string) {
     todayDistanceKm: Math.round(todayDistance * 10) / 10,
     weekDeliveries,
     weekEarnings,
+    outstandingPenaltyDebt: Number(rider?.outstanding_penalty_debt ?? 0),
   };
 }
 
@@ -1152,45 +1153,47 @@ export async function getRiderDashboardData(sessionToken: string, riderId: strin
     return { success: false, authExpired: true };
   }
 
-  const [statsResult, activeOrdersResult, pendingReturnsResult, weekReturnsResult] =
+  const [statsResult, activeOrdersResult, pendingReturnsResult, penaltiesResult] =
     await Promise.allSettled([
       withTimeout(computeRiderStats(riderId), RIDER_DB_TIMEOUT_MS, 'rider stats'),
       withTimeout(fetchActiveOrders(riderId), RIDER_DB_TIMEOUT_MS, 'rider active orders'),
       withTimeout(fetchPendingReturns(riderId), RIDER_DB_TIMEOUT_MS, 'rider pending returns'),
-      withTimeout(
-        fetchRiderWeekReturns(riderId, currentWeekStartIso()),
-        RIDER_DB_TIMEOUT_MS,
-        'rider week returns',
-      ),
+      withTimeout(fetchUnappliedPenalties(riderId), RIDER_DB_TIMEOUT_MS, 'rider unapplied penalties'),
     ]);
 
-  if (weekReturnsResult.status === 'rejected') {
-    logger.error('[RiderActions] dashboard week returns timed out', weekReturnsResult.reason);
-  } else if (weekReturnsResult.value.error) {
-    logger.error('[RiderActions] dashboard week returns query failed', weekReturnsResult.value.error);
+  if (penaltiesResult.status === 'rejected') {
+    logger.error('[RiderActions] dashboard penalties timed out', penaltiesResult.reason);
+  } else if (penaltiesResult.value.error) {
+    logger.error('[RiderActions] dashboard penalties query failed', penaltiesResult.value.error);
   }
 
-  const weekReturnsOk =
-    weekReturnsResult.status === 'fulfilled' && !weekReturnsResult.value.error;
-  const returnRows = weekReturnsOk ? weekReturnsResult.value.rows : [];
-  const penalized = returnRows.filter((r) => Number(r.penalty_amount ?? 0) > 0);
+  const penaltiesOk = penaltiesResult.status === 'fulfilled' && !penaltiesResult.value.error;
+  const unappliedPenalties = penaltiesOk ? penaltiesResult.value.rows : [];
+  const unappliedTotal = unappliedPenalties.reduce(
+    (sum, r) => sum + Number(r.penalty_amount ?? 0),
+    0,
+  );
+  const stats = statsResult.status === 'fulfilled' ? statsResult.value : undefined;
+  // The debt and the unapplied penalties are exactly what the next settlement
+  // deducts (see settle_rider_week_with_penalties), so the banner shows their
+  // sum instead of this week's penalty rows.
+  const outstandingDebt = stats?.outstandingPenaltyDebt ?? 0;
+  const pendingTotal = outstandingDebt + unappliedTotal;
 
   return {
     success: true,
     authExpired: false,
-    stats: statsResult.status === 'fulfilled' ? statsResult.value : undefined,
+    stats,
     activeOrders:
       activeOrdersResult.status === 'fulfilled' ? activeOrdersResult.value : undefined,
     pendingReturns:
       pendingReturnsResult.status === 'fulfilled' ? pendingReturnsResult.value : undefined,
-    penaltyNotice: weekReturnsOk
-      ? penalized.length > 0
-        ? {
-            count: penalized.length,
-            total: penalized.reduce((sum, r) => sum + Number(r.penalty_amount ?? 0), 0),
-          }
-        : null
-      : undefined,
+    penaltyNotice:
+      stats && penaltiesOk
+        ? pendingTotal > 0
+          ? { count: unappliedPenalties.length, total: pendingTotal }
+          : null
+        : undefined,
   };
 }
 
@@ -1482,6 +1485,8 @@ export interface RiderEarningsSummary {
   penalties: PenaltyItem[];
   recentOrders: ActivityOrder[];
   settlement: RiderEarningsSettlement | null;
+  /** riders.outstanding_penalty_debt — positive means the rider owes the owner. */
+  outstandingPenaltyDebt: number;
 }
 
 export type RiderEarningsResponse =
@@ -1596,17 +1601,30 @@ function joinedFriendlyId(joined: RiderReturnRow['orders']): string | null {
   return joined?.friendly_id ?? null;
 }
 
-/** Monday 00:00 IST of the current week, as an ISO instant. */
-function currentWeekStartIso(): string {
-  const { weekStart } = getCurrentWeekRange();
-  return new Date(`${weekStart}T00:00:00+05:30`).toISOString();
+interface UnappliedPenaltyRow {
+  id: string;
+  penalty_amount: number | null;
 }
 
-async function fetchRiderWeekReturns(
-  riderId: string,
-  weekStartIso: string,
-): Promise<ReturnsReadResult> {
-  return fetchRiderReturns(riderId, weekStartIso);
+interface UnappliedPenaltyReadResult {
+  rows: UnappliedPenaltyRow[];
+  error: { message: string } | null;
+}
+
+/**
+ * Every penalty the next settlement will apply. Mirrors the settlement RPC:
+ * rider-wide (not week-scoped) and only rows without an applied marker.
+ */
+async function fetchUnappliedPenalties(riderId: string): Promise<UnappliedPenaltyReadResult> {
+  const { data, error } = await supabaseAdmin
+    .from('order_returns')
+    .select('id, penalty_amount')
+    .eq('rider_id', riderId)
+    .gt('penalty_amount', 0)
+    .is('penalty_applied_at', null);
+
+  if (error) return { rows: [], error };
+  return { rows: (data ?? []) as unknown as UnappliedPenaltyRow[], error: null };
 }
 
 export async function getRiderEarningHistory(
@@ -1628,7 +1646,7 @@ export async function getRiderEarningHistory(
   const windowStartIso = new Date(`${windowStartDate}T00:00:00+05:30`).toISOString();
   const nowIso = new Date().toISOString();
 
-  const [deliveredRes, returnsRes, cancelledRes, settlementRes] = await Promise.all([
+  const [deliveredRes, returnsRes, cancelledRes, settlementRes, riderDebtRes] = await Promise.all([
     supabaseAdmin
       .from('orders')
       .select('id, friendly_id, rider_earning, distance_km, delivered_at')
@@ -1653,6 +1671,11 @@ export async function getRiderEarningHistory(
       .eq('rider_id', riderId)
       .eq('week_start', weekStart)
       .maybeSingle(),
+    supabaseAdmin
+      .from('riders')
+      .select('outstanding_penalty_debt')
+      .eq('id', riderId)
+      .single(),
   ]);
 
   if (deliveredRes.error) {
@@ -1671,6 +1694,10 @@ export async function getRiderEarningHistory(
     logger.error('getRiderEarningHistory: settlement read failed', settlementRes.error);
     return { success: false, error: 'Could not load earnings' };
   }
+  if (riderDebtRes.error) {
+    logger.error('getRiderEarningHistory: rider debt read failed', riderDebtRes.error);
+    return { success: false, error: 'Could not load earnings' };
+  }
 
   const delivered = (deliveredRes.data ?? []) as unknown as RiderDeliveredRow[];
   const cancelled = (cancelledRes.data ?? []) as unknown as RiderCancelledRow[];
@@ -1680,6 +1707,7 @@ export async function getRiderEarningHistory(
     settled_at: string | null;
     notes: string | null;
   } | null;
+  const riderDebtRow = riderDebtRes.data as { outstanding_penalty_debt: number | null } | null;
 
   const payoutConfig = await getRiderPayoutConfig();
 
@@ -1793,7 +1821,14 @@ export async function getRiderEarningHistory(
 
   return {
     success: true,
-    data: { weekDays, monthWeeks, penalties, recentOrders, settlement },
+    data: {
+      weekDays,
+      monthWeeks,
+      penalties,
+      recentOrders,
+      settlement,
+      outstandingPenaltyDebt: Number(riderDebtRow?.outstanding_penalty_debt ?? 0),
+    },
   };
 }
 

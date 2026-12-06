@@ -711,8 +711,24 @@ describe('RiderDashboardPage', () => {
     render(<RiderDashboardPage />);
 
     const banner = await screen.findByTestId('penalty-banner');
-    expect(banner).toHaveTextContent('Penalty this week: ₹410');
+    expect(banner).toHaveTextContent('₹410 will be deducted from your next payout');
+    expect(banner).toHaveTextContent(/carried-forward debt/i);
     expect(banner).toHaveTextContent(/see the Earnings tab/i);
+  });
+
+  it('shows the carried-forward debt as the next-payout deduction', async () => {
+    mocks.getRiderDashboardData.mockResolvedValue({
+      success: true,
+      stats: defaultStats,
+      activeOrders: [],
+      authExpired: false,
+      penaltyNotice: { count: 0, total: 250 },
+    });
+
+    render(<RiderDashboardPage />);
+
+    const banner = await screen.findByTestId('penalty-banner');
+    expect(banner).toHaveTextContent('₹250 will be deducted from your next payout');
   });
 
   it('dismisses the penalty banner', async () => {

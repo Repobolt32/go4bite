@@ -90,6 +90,8 @@ function installPermissiveDb() {
     chain.gte = () => chain;
     chain.in = () => chain;
     chain.order = () => chain;
+    chain.gt = () => chain;
+    chain.is = () => chain;
     chain.limit = () =>
       Promise.resolve({
         data: isDeliveredStatsQuery ? [] : [PERMISSIVE_ORDER_ROW],
