@@ -25,5 +25,10 @@ before implementation code that depends on it lands.
 - Keep ADRs restaurant-neutral per the template rules — configuration lives in
   env or `docs/clone-config.sql`, never in an ADR.
 
-A static gate (`npm run verify:static`) asserts that ADR-0001 exists with the
-template sections, so the decided contract cannot be silently deleted.
+## Index
+
+- [ADR 0001 — Customer tracker behavior during a velocity-guard freeze](0001-tracker-behavior-during-velocity-guard-freeze.md)
+- [ADR 0002 — Penalty accounting: cash-paid settlements with carried debt](0002-penalty-accounting-cash-paid-carry-forward.md)
+
+A static gate (`npm run verify:static`) asserts that the recorded ADRs exist
+with the template sections, so a decided contract cannot be silently deleted.
