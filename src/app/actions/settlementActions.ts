@@ -174,6 +174,15 @@ async function executeSettlement(payload: SettlePayload) {
     .gte('confirmed_at', weekStartIso)
     .lte('confirmed_at', weekEndIso);
 
+  // Penalties are not week-scoped: every penalty not yet applied is deducted
+  // in the rider's next settlement, however old it is.
+  const { data: unappliedPenaltyRows, error: penaltiesError } = await supabaseAdmin
+    .from('order_returns')
+    .select('id, penalty_amount')
+    .eq('rider_id', riderId)
+    .gt('penalty_amount', 0)
+    .is('penalty_applied_at', null);
+
   if (cancelledError) {
     logger.error('[SettlementActions] cancelled earnings read failed', cancelledError);
     return { success: false, error: 'Failed to validate settlement inputs' };
@@ -182,11 +191,16 @@ async function executeSettlement(payload: SettlePayload) {
     logger.error('[SettlementActions] return earnings read failed', returnsError);
     return { success: false, error: 'Failed to validate settlement inputs' };
   }
+  if (penaltiesError) {
+    logger.error('[SettlementActions] unapplied penalties read failed', penaltiesError);
+    return { success: false, error: 'Failed to validate settlement inputs' };
+  }
 
   const cancelled = cancelledRows ?? [];
   const returns = returnRows ?? [];
+  const unappliedPenalties = unappliedPenaltyRows ?? [];
 
-  if (!hasSettlementActivity(deliveredRows, cancelled, returns)) {
+  if (!hasSettlementActivity(deliveredRows, cancelled, returns, unappliedPenalties)) {
     return {
       success: false,
       error: 'No payable activity found for this rider in the specified week',
@@ -194,19 +208,17 @@ async function executeSettlement(payload: SettlePayload) {
   }
 
   const payoutConfig = await getRiderPayoutConfig();
-  const totalEarnings = await computeSettlementEarnings(
-    deliveredRows,
-    cancelled,
-    returns,
-    payoutConfig,
-  );
+  const breakdown = computeSettlementBreakdown(deliveredRows, cancelled, returns, payoutConfig);
+  // Gross weekly earnings; penalties and carried debt are applied atomically
+  // inside settle_rider_week_with_penalties so the paid amount can never go
+  // negative and each penalty is marked applied exactly once.
+  const totalEarnings =
+    breakdown.deliveredEarnings + breakdown.cancelledLegEarnings + breakdown.returnLegEarnings;
   const totalBonus = 0;
   const totalDeliveries = deliveredRows.length;
 
-  const calculatedTotalAmount = totalEarnings;
-
   // Fetch existing notes only — the ledger delta is computed atomically
-  // inside settle_rider_week, so this read cannot race the balance.
+  // inside settle_rider_week_with_penalties, so this read cannot race the balance.
   const { data: existingSettlement, error: notesError } = await supabaseAdmin
     .from('rider_settlements')
     .select('notes')
@@ -219,20 +231,19 @@ async function executeSettlement(payload: SettlePayload) {
     return { success: false, error: 'Failed to validate settlement inputs' };
   }
 
-  // HUNT-008: one atomic authority — the settlement-row upsert AND the ledger
-  // delta happen in a single settle_rider_week RPC call (advisory xact lock on
-  // rider+week, previous total read FOR UPDATE, delta applied in the same
-  // transaction). No second roundtrip, so concurrent settles cannot
-  // double-credit riders.total_settled.
+  // HUNT-008: one atomic authority — the settlement-row upsert, the penalty
+  // markers, the debt and the ledger delta happen in a single RPC call
+  // (advisory xact lock on rider+week, previous totals read FOR UPDATE, delta
+  // applied in the same transaction). No second roundtrip, so concurrent
+  // settles cannot double-credit riders.total_settled or double-apply a penalty.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error: rpcError } = await supabaseAdmin.rpc('settle_rider_week' as any, {
+  const { error: rpcError } = await supabaseAdmin.rpc('settle_rider_week_with_penalties' as any, {
     p_rider_id: riderId,
     p_week_start: weekStart,
     p_week_end: weekEnd,
     p_total_deliveries: totalDeliveries,
     p_total_earnings: totalEarnings,
     p_total_bonus: totalBonus,
-    p_total_amount: calculatedTotalAmount,
     p_notes: notes || existingSettlement?.notes || null,
   });
 
@@ -240,7 +251,7 @@ async function executeSettlement(payload: SettlePayload) {
     // BUG-044: never fall back to a read-modify-write of riders.total_settled
     // — concurrent settlements would lose or double-count the delta. Surface
     // the failure so the admin can retry.
-    logger.error('[SettlementActions] settle_rider_week failed — settlement balance not updated', rpcError);
+    logger.error('[SettlementActions] settle_rider_week_with_penalties failed — settlement balance not updated', rpcError);
     return { success: false, error: 'Failed to update rider settlement balance' };
   }
 
