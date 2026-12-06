@@ -73,6 +73,7 @@ next-env.d.ts
 # testing reports
 /test-results/
 /playwright-report/
+.playwright-mcp/
 lint_report.txt
 
 # miscellaneous
