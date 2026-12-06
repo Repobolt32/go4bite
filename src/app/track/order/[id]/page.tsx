@@ -12,6 +12,7 @@ import type { CancelRefundPreview } from '@/lib/cancellation';
 import { ReceiptText, ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { logger } from '@/lib/logger';
+import { TRACKER_MUTED_TEXT } from '@/lib/trackerTextStyles';
 import DishRatingPrompt from '@/components/DishRatingPrompt';
 
 export default function SingleOrderPage() {
@@ -326,7 +327,7 @@ export default function SingleOrderPage() {
         {viewer !== 'link' && (
           <Link
             href={`/track/${order.customer_phone}`}
-            className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 shadow-md text-gray-400 font-bold hover:text-primary transition-colors"
+            className={`pointer-events-auto inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 shadow-md ${TRACKER_MUTED_TEXT} font-bold hover:text-primary transition-colors`}
           >
             <ChevronLeft size={18} />
             Back to List
@@ -397,11 +398,11 @@ export default function SingleOrderPage() {
             </div>
 
             <div className="space-y-4 pt-4 border-t-2 border-dashed border-gray-100">
-              <div className="flex justify-between items-center text-gray-400 font-bold">
+              <div className={`flex justify-between items-center ${TRACKER_MUTED_TEXT} font-bold`}>
                 <span>Subtotal</span>
                 <span>Rs {itemsSubtotal}</span>
               </div>
-              <div className="flex justify-between items-center text-gray-400 font-bold">
+              <div className={`flex justify-between items-center ${TRACKER_MUTED_TEXT} font-bold`}>
                 <span>Delivery Fee</span>
                 <span>{order.distance_km != null ? `Rs ${deliveryFee}` : 'Included'}</span>
               </div>
@@ -412,7 +413,7 @@ export default function SingleOrderPage() {
                 </div>
               )}
               {taxAmount > 0 && (
-                <div className="flex justify-between items-center text-gray-400 font-bold" data-testid="tracking-gst-row">
+                <div className={`flex justify-between items-center ${TRACKER_MUTED_TEXT} font-bold`} data-testid="tracking-gst-row">
                   <span>GST ({taxRate}%)</span>
                   <span>Rs {taxAmount.toFixed(2)}</span>
                 </div>
@@ -424,7 +425,7 @@ export default function SingleOrderPage() {
             </div>
 
             <div className="mt-8 pt-6 border-t border-gray-50">
-              <div className="flex items-center justify-between text-xs font-black text-gray-300 uppercase tracking-widest">
+              <div className={`flex items-center justify-between text-xs font-black ${TRACKER_MUTED_TEXT} uppercase tracking-widest`}>
                 <span>Payment</span>
                 <span className="text-gray-900">{order.payment_method}</span>
               </div>
