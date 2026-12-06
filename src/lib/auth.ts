@@ -69,6 +69,22 @@ export interface RiderSession {
   phone: string;
 }
 
+/** The rider row the token was verified against (existence + epoch + active). */
+export interface VerifiedRider {
+  id: string;
+  token_version: number;
+  is_active: boolean | null;
+}
+
+export interface RiderVerification {
+  success: boolean;
+  error?: string;
+  session?: RiderSession;
+  /** Returned so callers reuse the verified row instead of re-reading riders. */
+  rider?: VerifiedRider;
+  unavailable?: boolean;
+}
+
 export async function verifyAdminSession(): Promise<{ success: boolean; error?: string; session?: AdminSession }> {
   const cookieStore = await cookies();
   const session = cookieStore.get('__Host-admin_session')?.value || cookieStore.get('admin_session')?.value;
@@ -98,7 +114,7 @@ export async function getAdminSession(): Promise<AdminSession | null> {
   return result.success ? result.session! : null;
 }
 
-export async function verifyRiderSession(): Promise<{ success: boolean; error?: string; session?: RiderSession; unavailable?: boolean }> {
+export async function verifyRiderSession(): Promise<RiderVerification> {
   const cookieStore = await cookies();
   const session = cookieStore.get('rider_session')?.value;
 
@@ -111,7 +127,7 @@ export async function verifyRiderSession(): Promise<{ success: boolean; error?: 
 }
 
 /** Verify a rider JWT token directly (no cookie read). Use this for token-based auth. */
-export async function verifyRiderToken(token: string): Promise<{ success: boolean; error?: string; session?: RiderSession; unavailable?: boolean }> {
+export async function verifyRiderToken(token: string): Promise<RiderVerification> {
   if (!token) {
     return { success: false, error: 'Unauthorized' };
   }
@@ -128,7 +144,7 @@ export async function verifyRiderToken(token: string): Promise<{ success: boolea
     // outstanding JWTs immediately (no 7-day residual validity).
     const { data: rider, error } = await supabaseAdmin
       .from('riders')
-      .select('token_version, is_active')
+      .select('id, token_version, is_active')
       .eq('id', payload.id as string)
       .single();
 
@@ -153,6 +169,11 @@ export async function verifyRiderToken(token: string): Promise<{ success: boolea
         id: payload.id as string,
         name: payload.name as string,
         phone: payload.phone as string,
+      },
+      rider: {
+        id: rider.id,
+        token_version: rider.token_version ?? 0,
+        is_active: rider.is_active ?? null,
       },
     };
   } catch {

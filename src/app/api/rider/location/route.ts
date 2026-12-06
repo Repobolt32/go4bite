@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit } from '@/lib/rateLimit';
 import { verifyRiderToken } from '@/lib/auth';
-import { verifyRiderExists } from '@/app/actions/riderActions';
 import { isValidUUID, isValidLatLng } from '@/lib/validation';
 import { recordRiderLocation } from '@/lib/riderLocationWrite';
 
@@ -52,11 +51,6 @@ export async function POST(req: NextRequest) {
       { success: false, error: 'Location updates are throttled. Max 12 updates per minute.' },
       { status: 429 },
     );
-  }
-
-  const riderCheck = await verifyRiderExists(riderId, token);
-  if (!riderCheck.success) {
-    return NextResponse.json({ success: false, error: riderCheck.error }, { status: 403 });
   }
 
   // isValidLatLng above guarantees both are finite numbers; narrow for the typed client.

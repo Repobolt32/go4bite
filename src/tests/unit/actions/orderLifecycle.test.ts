@@ -89,16 +89,6 @@ describe('Order Lifecycle State Machine Tests', () => {
   const VALID_ORDER_ID = '11111111-2222-3333-4444-555555555555';
   const CUSTOMER_PHONE = '9999999999';
 
-  const mockRiderQuery = {
-    select: () => ({
-      eq: () => ({
-        eq: () => ({
-          single: () => Promise.resolve({ data: { id: VALID_RIDER_ID }, error: null })
-        })
-      })
-    })
-  };
-
   // VC-5.2: delivery requires the rider's last known position at the drop.
   const mockRiderLocationQuery = {
     select: () => ({
@@ -109,16 +99,6 @@ describe('Order Lifecycle State Machine Tests', () => {
             location_updated_at: new Date().toISOString(),
           },
           error: null,
-        })
-      })
-    })
-  };
-
-  const mockRiderNotFoundQuery = {
-    select: () => ({
-      eq: () => ({
-        eq: () => ({
-          single: () => Promise.resolve({ data: null, error: { message: 'Not found' } })
         })
       })
     })
@@ -1092,7 +1072,6 @@ describe('Order Lifecycle State Machine Tests', () => {
       const mockUpdatedRows = [{ id: VALID_ORDER_ID }];
 
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: null }, error: null }) }) }) }) // early rider_id check
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: mockOrder, error: null }) }) }) }) // order details
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: mockRider, error: null }) }) }) }) // rider phone
@@ -1119,7 +1098,6 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('should reject if order already taken (no rows updated)', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: 'other-rider' }, error: null }) }) }) }); // early check: taken
 
       const result = await riderAcceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
@@ -1128,12 +1106,11 @@ describe('Order Lifecycle State Machine Tests', () => {
     });
 
     it('should reject if rider does not exist', async () => {
-      mocks.mockFrom
-        .mockReturnValueOnce(mockRiderNotFoundQuery); // verifyRiderExists fails
+      mocks.mockVerifyRiderSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
 
       const result = await riderAcceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Rider not found');
+      expect(result.error).toBe('Unauthorized');
     });
 
     it('scenario 6.1: should preserve original rider assignment when rider goes offline and reject second rider accept', async () => {
@@ -1142,17 +1119,7 @@ describe('Order Lifecycle State Machine Tests', () => {
         success: true,
         session: { id: RIDER_2_ID, name: 'Second Rider', phone: '8888888888' },
       });
-      const mockRider2Query = {
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              single: () => Promise.resolve({ data: { id: RIDER_2_ID }, error: null }),
-            }),
-          }),
-        }),
-      };
       mocks.mockFrom
-        .mockReturnValueOnce(mockRider2Query) // verifyRiderExists for RIDER_2
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID }, error: null }) }) }) }); // early check: order already has rider_id
 
       const result = await riderAcceptOrder('mock-token-2', VALID_ORDER_ID, RIDER_2_ID);
@@ -1166,7 +1133,6 @@ describe('Order Lifecycle State Machine Tests', () => {
   describe('startRiding', () => {
     it('VC-5.2: never transitions ready → out_for_delivery without a verified pickup code', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: true }, error: null }) }) }) }); // order select
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
@@ -1176,7 +1142,6 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('should return the pickup-gate error while manual_dispatch is false/null', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'ready', manual_dispatch: false }, error: null }) }) }) });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
@@ -1186,7 +1151,6 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('should return the pickup-gate error for any other non-delivered status', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'created' }, error: null }) }) }) });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
@@ -1196,7 +1160,6 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('should reject if order belongs to a different rider', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: 'other-rider', order_status: 'ready' }, error: null }) }) }) });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
@@ -1205,12 +1168,11 @@ describe('Order Lifecycle State Machine Tests', () => {
     });
 
     it('should reject if rider does not exist', async () => {
-      mocks.mockFrom
-        .mockReturnValueOnce(mockRiderNotFoundQuery); // verifyRiderExists fails
+      mocks.mockVerifyRiderSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
 
       const result = await startRiding('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Rider not found');
+      expect(result.error).toBe('Unauthorized');
     });
   });
 
@@ -1218,7 +1180,6 @@ describe('Order Lifecycle State Machine Tests', () => {
   describe('markOrderAsDeliveredRider', () => {
     it('should transition out_for_delivery → delivered', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 150, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' }, error: null }) }) }) }) // order select
         .mockReturnValueOnce(mockRiderLocationQuery);
 
@@ -1235,7 +1196,6 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('should reject if not out_for_delivery', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'ready', rider_earning: 150 }, error: null }) }) }) });
 
       const result = await markOrderAsDeliveredRider('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
@@ -1245,7 +1205,6 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('should reject if order belongs to a different rider', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: 'other-rider', order_status: 'out_for_delivery', rider_earning: 150 }, error: null }) }) }) });
 
       const result = await markOrderAsDeliveredRider('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
@@ -1255,7 +1214,6 @@ describe('Order Lifecycle State Machine Tests', () => {
 
     it('should preserve rider_earning on transition', async () => {
       mocks.mockFrom
-        .mockReturnValueOnce(mockRiderQuery) // verifyRiderExists
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: VALID_RIDER_ID, order_status: 'out_for_delivery', rider_earning: 450, lat: 24.79, lng: 85.01, pickup_otp_verified_at: '2026-10-19T10:00:00.000Z' }, error: null }) }) }) }) // order select
         .mockReturnValueOnce(mockRiderLocationQuery);
 
@@ -1271,12 +1229,11 @@ describe('Order Lifecycle State Machine Tests', () => {
     });
 
     it('should reject if rider does not exist', async () => {
-      mocks.mockFrom
-        .mockReturnValueOnce(mockRiderNotFoundQuery); // verifyRiderExists fails
+      mocks.mockVerifyRiderSession.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
 
       const result = await markOrderAsDeliveredRider('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Rider not found');
+      expect(result.error).toBe('Unauthorized');
     });
   });
 });

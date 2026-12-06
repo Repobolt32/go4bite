@@ -56,7 +56,6 @@ function queuedDb(rows: { riders?: Row[]; orders?: Row[] }) {
   });
 }
 
-const RIDER_ROW = { id: RIDER_ID };
 const DEST = { lat: 24.79, lng: 85.01 };
 
 describe('VC-5.2: delivery requires arrival + pickup proof', () => {
@@ -69,7 +68,7 @@ describe('VC-5.2: delivery requires arrival + pickup proof', () => {
 
   it('refuses to credit earnings when the rider is nowhere near the delivery address', async () => {
     queuedDb({
-      riders: [RIDER_ROW, { current_location: { lat: 24.9, lng: 85.1 }, location_updated_at: new Date().toISOString() }],
+      riders: [{ current_location: { lat: 24.9, lng: 85.1 }, location_updated_at: new Date().toISOString() }],
       orders: [{
         rider_id: RIDER_ID,
         order_status: 'out_for_delivery',
@@ -89,7 +88,7 @@ describe('VC-5.2: delivery requires arrival + pickup proof', () => {
 
   it('refuses delivery when the pickup OTP was never verified', async () => {
     queuedDb({
-      riders: [RIDER_ROW, { current_location: DEST, location_updated_at: new Date().toISOString() }],
+      riders: [{ current_location: DEST, location_updated_at: new Date().toISOString() }],
       orders: [{
         rider_id: RIDER_ID,
         order_status: 'out_for_delivery',
@@ -109,7 +108,7 @@ describe('VC-5.2: delivery requires arrival + pickup proof', () => {
 
   it('treats an already-delivered order as success (retry after a lost response)', async () => {
     queuedDb({
-      riders: [RIDER_ROW],
+      riders: [],
       orders: [{
         rider_id: RIDER_ID,
         order_status: 'delivered',
@@ -128,7 +127,7 @@ describe('VC-5.2: delivery requires arrival + pickup proof', () => {
 
   it('maps the untranslated deliver_order zero-row error to an actionable message', async () => {
     queuedDb({
-      riders: [RIDER_ROW, { current_location: { lat: 24.7901, lng: 85.0101 }, location_updated_at: new Date().toISOString() }],
+      riders: [{ current_location: { lat: 24.7901, lng: 85.0101 }, location_updated_at: new Date().toISOString() }],
       orders: [{
         rider_id: RIDER_ID,
         order_status: 'out_for_delivery',
@@ -149,7 +148,7 @@ describe('VC-5.2: delivery requires arrival + pickup proof', () => {
 
   it('allows a genuine arrival (GPS within tolerance + verified pickup) to credit earnings', async () => {
     queuedDb({
-      riders: [RIDER_ROW, { current_location: { lat: 24.7901, lng: 85.0101 }, location_updated_at: new Date().toISOString() }],
+      riders: [{ current_location: { lat: 24.7901, lng: 85.0101 }, location_updated_at: new Date().toISOString() }],
       orders: [{
         rider_id: RIDER_ID,
         order_status: 'out_for_delivery',

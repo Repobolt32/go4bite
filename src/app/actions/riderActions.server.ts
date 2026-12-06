@@ -15,7 +15,7 @@ import {
   RIDER_LOGIN_IP_POLICY,
   RIDER_LOGIN_GLOBAL_POLICY,
 } from '@/lib/authThrottle';
-import { verifyRiderToken, verifyRiderSession, signRiderSession, refreshRiderToken as _refreshRiderToken, verifyAdminSession } from '@/lib/auth';
+import { verifyRiderToken, signRiderSession, refreshRiderToken as _refreshRiderToken } from '@/lib/auth';
 
 import { calculateRiderPayout, computeSettlementBreakdown, type RiderPayoutConfig } from '@/lib/riderPayout';
 import { getRiderPayoutConfig } from '@/lib/riderPayoutConfig';
@@ -45,30 +45,6 @@ const DELIVERY_ARRIVAL_TOLERANCE_KM = 0.2;
 // GPS-denied fallback to an old fix. Owner override is the audited escape hatch.
 const DELIVERY_LOCATION_MAX_AGE_MS = 60_000;
 
-
-export async function verifyRiderExists(riderId: string, sessionToken?: string): Promise<{ success: boolean; error?: string }> {
-  try {
-    const adminAuth = await verifyAdminSession();
-    if (!adminAuth.success) {
-      const riderAuth = sessionToken ? await verifyRiderToken(sessionToken) : await verifyRiderSession();
-      if (!riderAuth.success || !riderAuth.session || riderAuth.session.id !== riderId) {
-        return { success: false, error: 'Unauthorized' };
-      }
-    }
-  } catch {
-    return { success: false, error: 'Unauthorized' };
-  }
-
-  if (!isValidUUID(riderId)) return { success: false, error: 'Invalid rider ID' };
-  const { data, error } = await supabaseAdmin
-    .from('riders')
-    .select('id')
-    .eq('id', riderId)
-    .eq('is_active', true)
-    .single();
-  if (error || !data) return { success: false, error: 'Rider not found' };
-  return { success: true };
-}
 
 /**
  * Part C: true when the rider row (fetched with an `order_returns(id, status)`
@@ -252,28 +228,23 @@ export async function getRiderSession(): Promise<{
   token?: string;
   error?: string;
 }> {
-  const session = await verifyRiderSession();
-  if (!session.success || !session.session) {
-    return { success: false, error: session.error || 'Unauthorized' };
-  }
-
   const cookieStore = await cookies();
   const token = cookieStore.get('rider_session')?.value ?? '';
-  const tokenCheck = await verifyRiderToken(token);
-  if (!tokenCheck.success || !tokenCheck.session) {
-    return { success: false, error: tokenCheck.error || 'Unauthorized' };
+  const session = await verifyRiderToken(token);
+  if (!session.success || !session.session) {
+    return { success: false, error: session.error || 'Unauthorized' };
   }
 
   const { data: presence } = await supabaseAdmin
     .from('riders')
     .select('is_online')
-    .eq('id', tokenCheck.session.id)
+    .eq('id', session.session.id)
     .maybeSingle();
 
   return {
     success: true,
     rider: {
-      ...tokenCheck.session,
+      ...session.session,
       is_online: (presence as { is_online?: boolean | null } | null)?.is_online === true,
     },
     token,
@@ -315,9 +286,6 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
   if (!session.session || session.session.id !== riderId) {
     return { success: false, error: 'Unauthorized: rider session does not match' };
   }
-
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) return riderCheck;
 
   // Early race condition check: fetch order first to verify rider_id is null and not booked for Rapido
   const { data: existingOrder, error: existingError } = await supabaseAdmin
@@ -570,9 +538,6 @@ export async function startRiding(sessionToken: string, orderId: string, riderId
     return { success: false, error: 'Unauthorized: rider session does not match' };
   }
 
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) return riderCheck;
-
   const { data: order } = await supabaseAdmin
     .from('orders')
     .select('rider_id, order_status')
@@ -734,9 +699,6 @@ export async function markOrderAsDeliveredRider(
   if (!session.session || session.session.id !== riderId) {
     return { success: false, error: 'Unauthorized: rider session does not match' };
   }
-
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) return riderCheck;
 
   const { data: order } = await supabaseAdmin
     .from('orders')
@@ -946,9 +908,6 @@ export async function updateLocation(sessionToken: string, riderId: string, lat:
     return { success: false, error: 'Location updates are throttled. Max 12 updates per minute.' };
   }
 
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) return riderCheck;
-
   const writeResult = await recordRiderLocation(riderId, lat, lng);
   if (!writeResult.success) {
     return { success: false, error: writeResult.error || 'Location write failed' };
@@ -967,9 +926,6 @@ export async function setRiderOnline(sessionToken: string, riderId: string, isOn
   if (!session.session || session.session.id !== riderId) {
     return { success: false, error: 'Unauthorized: rider session does not match' };
   }
-
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) return riderCheck;
 
   const { error } = await supabaseAdmin
     .from('riders')
@@ -993,14 +949,6 @@ export async function getRiderStats(riderId: string, sessionToken?: string) {
 
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || session.session?.id !== riderId) {
-    return {
-      totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
-      todayDistanceKm: 0, weekDeliveries: 0, weekEarnings: 0,
-    };
-  }
-
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) {
     return {
       totalDeliveries: 0, totalEarnings: 0, todayDeliveries: 0, todayEarnings: 0,
       todayDistanceKm: 0, weekDeliveries: 0, weekEarnings: 0,
@@ -1154,11 +1102,6 @@ export async function getRiderActiveOrders(riderId: string, sessionToken?: strin
     return { data: [], authExpired: true };
   }
 
-  // BUG-011: every rider-authenticated read enforces is_active (deactivated
-  // riders must not read operational data).
-  const active = await verifyRiderExists(riderId, sessionToken);
-  if (!active.success) return { data: [], authExpired: true };
-
   try {
     return { data: await fetchActiveOrders(riderId) };
   } catch (err) {
@@ -1256,10 +1199,6 @@ export async function getRiderActiveOrder(riderId: string, sessionToken?: string
 
   const session = await verifyRiderToken(sessionToken);
   if (!session.success || session.session?.id !== riderId) return null;
-
-  // BUG-011: every rider-authenticated read enforces is_active.
-  const active = await verifyRiderExists(riderId, sessionToken);
-  if (!active.success) return null;
 
   const { data } = await supabaseAdmin
     .from('orders')
@@ -1683,11 +1622,6 @@ export async function getRiderEarningHistory(
     return { success: false, error: 'Unauthorized: rider session does not match' };
   }
 
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) {
-    return { success: false, error: riderCheck.error ?? 'Rider not found' };
-  }
-
   const { weekStart, weekEnd } = getCurrentWeekRange();
   const { monthStart, monthEnd } = getCurrentMonthRange();
   const windowStartDate = weekStart < monthStart ? weekStart : monthStart;
@@ -1886,9 +1820,6 @@ async function loadRider24HHistory(sessionToken: string, riderId: string) {
   if (!session.session || session.session.id !== riderId) {
     return { success: false, error: 'Unauthorized: rider session does not match', data: [] };
   }
-
-  const riderCheck = await verifyRiderExists(riderId, sessionToken);
-  if (!riderCheck.success) return { success: false, error: riderCheck.error, data: [] };
 
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 

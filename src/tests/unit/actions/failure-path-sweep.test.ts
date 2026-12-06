@@ -216,8 +216,8 @@ beforeEach(() => {
     success: true,
     session: { id: VALID_RIDER_ID, name: 'Test Rider', phone: '9999999999' },
   });
-  // HUNT-022: verifyRiderExists now gates on admin-or-rider session. Default to
-  // no-admin (production: no admin cookie) so rider-token flows pass the gate.
+  // HUNT-022: rider actions gate on verifyRiderToken. Default to no-admin
+  // (production: no admin cookie) so rider-token flows pass the gate.
   auth.verifyAdminSession.mockReset();
   auth.verifyAdminSession.mockResolvedValue({ success: false, error: 'Unauthorized' });
   sigVerify.validate.mockReset();

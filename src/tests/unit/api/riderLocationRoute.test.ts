@@ -4,13 +4,11 @@ import { NextRequest } from 'next/server';
 const hoisted = vi.hoisted(() => ({
   recordRiderLocation: vi.fn(),
   verifyRiderToken: vi.fn(),
-  verifyRiderExists: vi.fn(),
   rateLimit: vi.fn(),
 }));
 
 vi.mock('@/lib/riderLocationWrite', () => ({ recordRiderLocation: hoisted.recordRiderLocation }));
 vi.mock('@/lib/auth', () => ({ verifyRiderToken: hoisted.verifyRiderToken }));
-vi.mock('@/app/actions/riderActions', () => ({ verifyRiderExists: hoisted.verifyRiderExists }));
 vi.mock('@/lib/rateLimit', () => ({ rateLimit: hoisted.rateLimit }));
 
 import { POST } from '@/app/api/rider/location/route';
@@ -33,7 +31,6 @@ describe('POST /api/rider/location', () => {
       success: true,
       session: { id: RIDER_ID, name: 'Rider', phone: '9999999999' },
     });
-    hoisted.verifyRiderExists.mockResolvedValue({ success: true });
     hoisted.recordRiderLocation.mockResolvedValue({ success: true });
   });
 
@@ -43,6 +40,19 @@ describe('POST /api/rider/location', () => {
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ success: true });
     expect(hoisted.recordRiderLocation).toHaveBeenCalledWith(RIDER_ID, 24.79, 85.01);
+    // Exactly one auth verification for the request.
+    expect(hoisted.verifyRiderToken).toHaveBeenCalledTimes(1);
+    expect(hoisted.verifyRiderToken).toHaveBeenCalledWith('tok');
+  });
+
+  it('rejects an invalid token with 401 before any write', async () => {
+    hoisted.verifyRiderToken.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+
+    const res = await POST(makeRequest({ lat: 24.79, lng: 85.01 }, { authorization: 'Bearer bad' }));
+
+    expect(res.status).toBe(401);
+    await expect(res.json()).resolves.toEqual({ success: false, error: 'Unauthorized' });
+    expect(hoisted.recordRiderLocation).not.toHaveBeenCalled();
   });
 
   it('returns 500 when the shared writer fails', async () => {

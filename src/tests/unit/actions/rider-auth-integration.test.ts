@@ -143,9 +143,9 @@ describe('BUG-14 FIX: Real token round-trip — loginRider → acceptOrder', () 
     expect(token).toBeDefined();
     expect(token!.split('.')).toHaveLength(3); // JWT format
 
-    // acceptOrder: verifyRiderToken reads token
+    // acceptOrder: verifyRiderToken is a pure JWT check in this suite (no DB
+    // read), then the action reads orders and the rider's operational fields.
     mocks.mockSingle
-      .mockResolvedValueOnce({ data: { id: RIDER_ID }, error: null })       // verifyRiderExists
       .mockResolvedValueOnce({ data: { rider_id: null }, error: null })     // early race check
       .mockResolvedValueOnce({ data: { distance_km: 3, duration_seconds: 300, lat: 24.80, lng: 85.02 }, error: null }) // order details
       .mockResolvedValueOnce({ data: { phone: '9999999999' }, error: null }); // rider phone
