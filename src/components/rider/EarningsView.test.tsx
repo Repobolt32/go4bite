@@ -67,6 +67,7 @@ const baseData: RiderEarningsSummary = {
     { orderId: 'order-d5', reference: 'D5', at: '2026-11-06T06:30:00.000Z', amount: 30 },
   ],
   settlement: null,
+  outstandingPenaltyDebt: 0,
 };
 
 const defaultProps = {
@@ -174,6 +175,7 @@ describe('EarningsView', () => {
         penalties: [],
         recentOrders: [],
         settlement: null,
+        outstandingPenaltyDebt: 0,
       },
     });
     await renderView();
@@ -230,7 +232,45 @@ describe('EarningsView', () => {
 
     expect(screen.getByTestId('final-payable')).toHaveTextContent('₹0');
     expect(screen.getByTestId('payout-owes')).toHaveTextContent('₹36');
-    expect(screen.getByTestId('payout-status')).toHaveTextContent('Rider owes owner · ₹36');
+    expect(screen.getByTestId('payout-status')).toHaveTextContent('Rider owes owner ₹36');
+    expect(screen.queryByTestId('payout-partial')).not.toBeInTheDocument();
+  });
+
+  it('shows the carried debt as owed when no settlement row exists yet', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseData,
+        settlement: null,
+        outstandingPenaltyDebt: 250,
+      },
+    });
+    await renderView();
+    await act(async () => { fireEvent.click(screen.getByTestId('tab-payout')); });
+
+    // Week balance is +₹64, but the authoritative debt is ₹250 and the next
+    // payout will absorb it first, so no cash is payable.
+    expect(screen.getByTestId('final-payable')).toHaveTextContent('₹0');
+    expect(screen.getByTestId('payout-owes')).toHaveTextContent('₹250');
+    expect(screen.getByTestId('payout-status')).toHaveTextContent('Rider owes owner ₹250');
+    expect(screen.queryByTestId('payout-partial')).not.toBeInTheDocument();
+  });
+
+  it('shows the carried debt after a zero-cash settled week instead of partial', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseData,
+        settlement: { settledAmount: 0, settledAt: '2026-11-09T07:30:00.000Z', notes: null },
+        outstandingPenaltyDebt: 250,
+      },
+    });
+    await renderView();
+    await act(async () => { fireEvent.click(screen.getByTestId('tab-payout')); });
+
+    expect(screen.getByTestId('final-payable')).toHaveTextContent('₹0');
+    expect(screen.getByTestId('payout-owes')).toHaveTextContent('₹250');
+    expect(screen.getByTestId('payout-status')).toHaveTextContent('Rider owes owner ₹250');
     expect(screen.queryByTestId('payout-partial')).not.toBeInTheDocument();
   });
 

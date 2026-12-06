@@ -53,7 +53,8 @@ describe('getRiderDashboardData', () => {
     expect(mocks.verifyRiderToken).toHaveBeenCalledTimes(1);
     expect(res.stats?.weekEarnings).toBe(0);
     expect(res.stats?.weekDeliveries).toBe(0);
-    expect(fromMock).toHaveBeenCalledTimes(5); // riders totals + orders week (1 read) + active orders + pending returns + week returns
+    expect(res.penaltyNotice).toBeNull();
+    expect(fromMock).toHaveBeenCalledTimes(5); // riders totals + orders week (1 read) + active orders + pending returns + unapplied penalties
   });
 
   it('auth failure → definitive authExpired, no data queries', async () => {
@@ -171,7 +172,7 @@ describe('getRiderDashboardData', () => {
     expect(res.penaltyNotice).toBeUndefined();
   });
 
-  it('derives penaltyNotice from the week returns rows', async () => {
+  it('derives penaltyNotice from the penalties the next payout deducts', async () => {
     const returnsRow = { id: 'r1', order_id: 'o1', created_at: null, penalty_amount: 410 };
     fromMock.mockImplementation((table: string) => {
       if (table === 'riders') return chainable(statsRow);
@@ -181,6 +182,67 @@ describe('getRiderDashboardData', () => {
     const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
     const res = await getRiderDashboardData('tok', RIDER);
     expect(res.success).toBe(true);
+    expect(res.penaltyNotice).toEqual({ count: 1, total: 410 });
+  });
+
+  it('adds the rider outstanding debt to the unapplied penalties deducted next payout', async () => {
+    const returnsRow = { id: 'r1', order_id: 'o1', created_at: null, penalty_amount: 410 };
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'riders') {
+        return chainable({
+          data: {
+            total_deliveries: 50,
+            total_earnings: 30000,
+            outstanding_penalty_debt: 250,
+          },
+        });
+      }
+      if (table === 'order_returns') return chainable({ data: [returnsRow], error: null });
+      return chainable({ data: [], count: 0 });
+    });
+    const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
+    const res = await getRiderDashboardData('tok', RIDER);
+    expect(res.penaltyNotice).toEqual({ count: 1, total: 660 });
+  });
+
+  it('reads only unapplied positive penalties, rider-wide', async () => {
+    const filters: Record<string, unknown> = {};
+    let returnsCall = 0;
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'riders') {
+        return chainable({
+          data: {
+            total_deliveries: 0,
+            total_earnings: 0,
+            outstanding_penalty_debt: 0,
+          },
+        });
+      }
+      if (table === 'order_returns') {
+        returnsCall += 1;
+        if (returnsCall === 1) return chainable({ data: [], error: null }); // pending returns
+        const chain: Record<string, unknown> = {};
+        chain.select = () => chain;
+        chain.eq = () => chain;
+        chain.gt = (col: string, val: unknown) => {
+          filters.gt = [col, val];
+          return chain;
+        };
+        chain.is = (col: string, val: unknown) => {
+          filters.is = [col, val];
+          return Promise.resolve({ data: [{ id: 'r1', penalty_amount: 410 }], error: null });
+        };
+        return chain;
+      }
+      return chainable({ data: [], count: 0 });
+    });
+    const { getRiderDashboardData } = await import('@/app/actions/riderActions.server');
+    const res = await getRiderDashboardData('tok', RIDER);
+
+    expect(filters).toEqual({
+      gt: ['penalty_amount', 0],
+      is: ['penalty_applied_at', null],
+    });
     expect(res.penaltyNotice).toEqual({ count: 1, total: 410 });
   });
 
