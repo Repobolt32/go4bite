@@ -126,6 +126,8 @@ describe('ownerActions', () => {
           select: () => retChain,
           in: () => retChain,
           gte: () => Promise.resolve({ data: [], error: null }),
+          gt: () => retChain,
+          is: () => Promise.resolve({ data: [], error: null }),
           lte: () => Promise.resolve({ data: [], error: null }),
         };
         return retChain;
@@ -161,6 +163,7 @@ describe('ownerActions', () => {
       delivered?: QueryResult;
       cancelled?: QueryResult;
       returns?: QueryResult;
+      unappliedPenalties?: QueryResult;
       settlements?: QueryResult;
       riders?: QueryResult;
     }) {
@@ -177,6 +180,10 @@ describe('ownerActions', () => {
         select: () => returnsChain,
         in: () => returnsChain,
         gte: () => Promise.resolve(opts.returns ?? { data: [], error: null }),
+        gt: () => returnsChain,
+        is: () => Promise.resolve(
+          opts.unappliedPenalties ?? opts.returns ?? { data: [], error: null },
+        ),
       };
       const settlementsChain = {
         select: () => settlementsChain,
@@ -202,6 +209,7 @@ describe('ownerActions', () => {
       ['delivered', { delivered: { data: null, error: { message: 'boom' } } }],
       ['cancelled', { cancelled: { data: null, error: { message: 'boom' } } }],
       ['returns', { returns: { data: null, error: { message: 'boom' } } }],
+      ['unapplied penalties', { unappliedPenalties: { data: null, error: { message: 'boom' } } }],
       ['settlements', { settlements: { data: null, error: { message: 'boom' } } }],
     ];
 
@@ -283,10 +291,10 @@ describe('ownerActions', () => {
       });
     });
 
-    it('does not mark a penalty-only week payable', async () => {
+    it('marks a penalty-only week payable even though no cash is due', async () => {
       ownerChains({
         returns: {
-          data: [{ rider_id: 'rider-1', status: 'force_closed', return_leg_earning: 49, penalty_amount: 100 }],
+          data: [{ rider_id: 'rider-1', status: 'force_closed', return_leg_earning: 0, penalty_amount: 100 }],
           error: null,
         },
         riders: { data: [riderRow], error: null },
@@ -297,8 +305,63 @@ describe('ownerActions', () => {
       expect(result.data![0]).toMatchObject({
         weekDeliveries: 0,
         weekTotalDue: -100,
-        hasPayableActivity: false,
+        unappliedPenaltyTotal: 100,
+        hasPayableActivity: true,
+        cashPaid: 0,
+        hasSettlement: false,
       });
+    });
+
+    it('lists a rider whose only open item is an unapplied penalty from an earlier week', async () => {
+      ownerChains({
+        // Nothing was confirmed inside this week.
+        returns: { data: [], error: null },
+        unappliedPenalties: {
+          data: [{ rider_id: 'rider-1', penalty_amount: 75 }],
+          error: null,
+        },
+        riders: { data: [riderRow], error: null },
+      });
+
+      const result = await getWeeklyRiderPayouts();
+
+      expect(result.data).toHaveLength(1);
+      expect(result.data![0]).toMatchObject({
+        riderId: 'rider-1',
+        weekDeliveries: 0,
+        weekTotalDue: 0,
+        unappliedPenaltyTotal: 75,
+        hasPayableActivity: true,
+      });
+    });
+
+    it('exposes cash paid and carried debt as separate values for a settled owed week', async () => {
+      ownerChains({
+        delivered: {
+          data: [{ rider_id: 'rider-1', rider_earning: 265, distance_km: 2, delivered_at: '2026-05-31T10:00:00.000Z' }],
+          error: null,
+        },
+        returns: {
+          data: [{ rider_id: 'rider-1', status: 'force_closed', return_leg_earning: 0, penalty_amount: 410 }],
+          error: null,
+        },
+        // The settlement already applied the penalty, so nothing is unapplied.
+        unappliedPenalties: { data: [], error: null },
+        settlements: {
+          data: [{ rider_id: 'rider-1', total_amount: 0, total_earnings: 265, settled_at: '2026-06-01T10:00:00.000Z' }],
+          error: null,
+        },
+        riders: { data: [{ ...riderRow, outstanding_penalty_debt: 145 }], error: null },
+      });
+
+      const result = await getWeeklyRiderPayouts();
+      const row = result.data![0];
+
+      expect(row.weekTotalDue).toBe(265 - 410);
+      expect(row.cashPaid).toBe(0);
+      expect(row.hasSettlement).toBe(true);
+      expect(row.outstandingPenaltyDebt).toBe(145);
+      expect(row.isSettled).toBe(true);
     });
 
     it('returns no rows for an empty week', async () => {
@@ -428,7 +491,7 @@ describe('ownerActions', () => {
         { id: 'rider-2', name: 'Unsettled Rider', phone: '2222222222' },
       ];
       const mockSettlements = [
-        { rider_id: 'rider-1', week_start: '2026-06-15', total_amount: 300 },
+        { rider_id: 'rider-1', week_start: '2026-06-15', total_amount: 300, total_earnings: 300 },
       ];
 
       const ordersChain = {
@@ -456,6 +519,8 @@ describe('ownerActions', () => {
         select: () => emptyReturnsChain,
         in: () => emptyReturnsChain,
         gte: () => Promise.resolve({ data: [], error: null }),
+        gt: () => emptyReturnsChain,
+        is: () => Promise.resolve({ data: [], error: null }),
       };
 
       mocks.mockFrom.mockImplementation((table: string) => {
@@ -513,6 +578,8 @@ describe('ownerActions', () => {
         select: () => emptyReturnsChain,
         in: () => emptyReturnsChain,
         gte: () => Promise.resolve({ data: [], error: null }),
+        gt: () => emptyReturnsChain,
+        is: () => Promise.resolve({ data: [], error: null }),
       };
 
       mocks.mockFrom.mockImplementation((table: string) => {
@@ -562,6 +629,8 @@ describe('ownerActions', () => {
         eq: () => returnsChain,
         in: () => returnsChain,
         gte: () => Promise.resolve({ data: mockReturns, error: null }),
+        gt: () => returnsChain,
+        is: () => Promise.resolve({ data: mockReturns, error: null }),
         lte: () => Promise.resolve({ data: mockReturns, error: null }),
       };
       const settlementChain = {

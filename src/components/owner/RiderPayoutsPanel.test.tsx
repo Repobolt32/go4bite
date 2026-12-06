@@ -407,7 +407,104 @@ describe('RiderPayoutsPanel', () => {
     vi.useRealTimers();
   });
 
-  it('disables Settle by balance and payable activity, not delivery count', async () => {
+  it('enables Settle for penalty-only and owed weeks with unapplied penalties', async () => {
+    mocks.getWeeklyRiderPayouts.mockResolvedValue({
+      success: true,
+      data: [
+        {
+          riderId: 'penalty-only', riderName: 'Penalty Only', riderPhone: '1',
+          weekDeliveries: 0, weekDeliveryFees: 0, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: -410, penaltyTotal: 410, unappliedPenaltyTotal: 410,
+          outstandingPenaltyDebt: 0, settledAmount: 0, cashPaid: 0, hasSettlement: false,
+          balance: 0, isSettled: false, hasPayableActivity: true,
+        },
+        {
+          riderId: 'owed', riderName: 'Owed Rider', riderPhone: '2',
+          weekDeliveries: 1, weekDeliveryFees: 265, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: -145, penaltyTotal: 410, unappliedPenaltyTotal: 410,
+          outstandingPenaltyDebt: 0, settledAmount: 0, cashPaid: 0, hasSettlement: false,
+          balance: -145, isSettled: false, hasPayableActivity: true,
+        },
+        {
+          riderId: 'no-activity', riderName: 'No Activity', riderPhone: '3',
+          weekDeliveries: 0, weekDeliveryFees: 0, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: 0, penaltyTotal: 0, unappliedPenaltyTotal: 0,
+          outstandingPenaltyDebt: 145, settledAmount: 0, cashPaid: 0, hasSettlement: false,
+          balance: 0, isSettled: false, hasPayableActivity: false,
+        },
+      ],
+    });
+
+    await act(async () => { render(<RiderPayoutsPanel />); });
+
+    const buttons = screen.getAllByRole('button', { name: /settle/i });
+    // Zero balance + unapplied penalties: still settleable (penalty-only week).
+    expect(buttons[0]).not.toBeDisabled();
+    // Negative balance + unapplied penalties: still settleable (owed week).
+    expect(buttons[1]).not.toBeDisabled();
+    // No payable activity still blocks Settle.
+    expect(buttons[2]).toBeDisabled();
+  });
+
+  it('settles a penalty-only week at zero balance and sends the rider/week payload', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocks.getWeeklyRiderPayouts.mockResolvedValue({
+      success: true,
+      data: [{
+        riderId: 'penalty-only', riderName: 'Penalty Only', riderPhone: '1',
+        weekDeliveries: 0, weekDeliveryFees: 0, weekPickupPay: 0, weekBonus: 0,
+        weekTotalDue: -410, penaltyTotal: 410, unappliedPenaltyTotal: 410,
+        outstandingPenaltyDebt: 0, settledAmount: 0, cashPaid: 0, hasSettlement: false,
+        balance: 0, isSettled: false, hasPayableActivity: true,
+      }],
+    });
+
+    await act(async () => { render(<RiderPayoutsPanel />); });
+    await act(async () => { fireEvent.click(screen.getByText('Settle')); });
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/₹410 in penalties/i));
+    expect(mocks.settleWeeklyPayout).toHaveBeenCalledWith({
+      riderId: 'penalty-only',
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+      notes: undefined,
+    });
+    confirmSpy.mockRestore();
+  });
+
+  it('shows outstanding penalty debt and cash paid as separate values', async () => {
+    mocks.getWeeklyRiderPayouts.mockResolvedValue({
+      success: true,
+      data: [
+        {
+          riderId: 'owed-settled', riderName: 'Owed Settled', riderPhone: '1',
+          weekDeliveries: 1, weekDeliveryFees: 265, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: -145, penaltyTotal: 410, unappliedPenaltyTotal: 0,
+          outstandingPenaltyDebt: 145, settledAmount: 0, cashPaid: 0, hasSettlement: true,
+          balance: -145, isSettled: true, hasPayableActivity: true,
+        },
+        {
+          riderId: 'paid', riderName: 'Paid Rider', riderPhone: '2',
+          weekDeliveries: 2, weekDeliveryFees: 300, weekPickupPay: 0, weekBonus: 0,
+          weekTotalDue: 300, penaltyTotal: 0, unappliedPenaltyTotal: 0,
+          outstandingPenaltyDebt: 0, settledAmount: 100, cashPaid: 100, hasSettlement: true,
+          balance: 0, isSettled: true, hasPayableActivity: true,
+        },
+      ],
+    });
+
+    await act(async () => { render(<RiderPayoutsPanel />); });
+
+    expect(screen.getByTestId('debt-owed-settled')).toHaveTextContent('₹145');
+    expect(screen.getByTestId('paid-owed-settled')).toHaveTextContent('₹0');
+    expect(screen.getByTestId('balance-owed-settled')).toHaveTextContent('₹0');
+    expect(screen.getByTestId('debt-paid')).toHaveTextContent('₹0');
+    expect(screen.getByTestId('paid-paid')).toHaveTextContent('₹100');
+    expect(screen.getByTestId('total-debt')).toHaveTextContent('₹145');
+    expect(screen.getByTestId('total-paid')).toHaveTextContent('₹100');
+  });
+
+  it('enables Settle by payable activity, not balance or delivery count', async () => {
     mocks.getWeeklyRiderPayouts.mockResolvedValue({
       success: true,
       data: [
@@ -415,7 +512,7 @@ describe('RiderPayoutsPanel', () => {
           riderId: 'rider-zero', riderName: 'Zero Rider', riderPhone: '1',
           weekDeliveries: 1, weekDeliveryFees: 50, weekPickupPay: 0, weekBonus: 0,
           weekTotalDue: 50, penaltyTotal: 0, settledAmount: 50, balance: 0,
-          isSettled: false, hasPayableActivity: true,
+          isSettled: true, hasPayableActivity: true,
         },
         {
           riderId: 'rider-negative', riderName: 'Negative Rider', riderPhone: '2',
@@ -454,16 +551,18 @@ describe('RiderPayoutsPanel', () => {
       render(<RiderPayoutsPanel />);
     });
 
+    // The settled row shows a badge instead of a button.
+    expect(screen.getByText('Settled')).toBeInTheDocument();
     const buttons = screen.getAllByRole('button', { name: /settle/i });
-    expect(buttons).toHaveLength(6);
-    expect(buttons[0]).toBeDisabled();
-    expect(buttons[1]).toBeDisabled();
+    expect(buttons).toHaveLength(5);
+    // A negative balance no longer blocks settlement.
+    expect(buttons[0]).not.toBeDisabled();
+    expect(buttons[1]).not.toBeDisabled();
+    // A sub-rupee remainder is still settleable.
     expect(buttons[2]).not.toBeDisabled();
-    // Exactly 0.01 balance is still disabled (<= boundary).
-    expect(buttons[3]).toBeDisabled();
     // Zero deliveries is valid when cancelled/return legs are payable.
-    expect(buttons[4]).not.toBeDisabled();
+    expect(buttons[3]).not.toBeDisabled();
     // No payable activity blocks Settle even with a positive balance.
-    expect(buttons[5]).toBeDisabled();
+    expect(buttons[4]).toBeDisabled();
   });
 });

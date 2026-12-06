@@ -142,7 +142,7 @@ const riders = [
 ];
 
 interface Filter {
-  op: 'eq' | 'is' | 'not' | 'gte' | 'lte' | 'lt' | 'in';
+  op: 'eq' | 'is' | 'not' | 'gte' | 'gt' | 'lte' | 'lt' | 'in';
   column: string;
   value?: unknown;
 }
@@ -165,6 +165,8 @@ function matchesFilter(row: DbRow, filter: Filter): boolean {
       return filter.value === null ? value != null : value !== filter.value;
     case 'gte':
       return typeof value === 'string' && value >= String(filter.value);
+    case 'gt':
+      return typeof value === 'number' && value > Number(filter.value);
     case 'lte':
       return typeof value === 'string' && value <= String(filter.value);
     case 'lt':
@@ -210,6 +212,10 @@ function makeChain(table: string) {
   };
   chain.gte = (column: string, value: unknown) => {
     filters.push({ op: 'gte', column, value });
+    return chain;
+  };
+  chain.gt = (column: string, value: unknown) => {
+    filters.push({ op: 'gt', column, value });
     return chain;
   };
   chain.lte = (column: string, value: unknown) => {

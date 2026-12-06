@@ -269,6 +269,24 @@ async function executeSettlement(payload: SettlePayload) {
   return { success: true, data };
 }
 
+interface SettlementHistoryRow {
+  id: string;
+  rider_id: string;
+  week_start: string;
+  total_earnings: number;
+  total_amount: number;
+  [key: string]: unknown;
+}
+
+interface SettlementHistoryEntry extends SettlementHistoryRow {
+  /** Cash actually handed to the rider — never negative (ADR-0002 D2). */
+  cash_paid: number;
+  /** Penalties applied to this settlement, read from their applied markers. */
+  penalties_applied: number;
+  /** Shortfall this settlement could not absorb, carried into later weeks. */
+  debt_carried: number;
+}
+
 export async function getSettlementHistory(riderId?: string) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
@@ -284,7 +302,60 @@ export async function getSettlementHistory(riderId?: string) {
 
   const { data, error } = await query;
   if (error) return { success: false, error: error.message };
-  return { success: true, data };
+
+  const rows = (data ?? []) as unknown as SettlementHistoryRow[];
+  const settlementIds = rows.map((row) => row.id);
+
+  // Penalty amounts live on order_returns, linked by the applied marker. Sum
+  // them per settlement so the history can show what was deducted.
+  const penaltiesBySettlement = new Map<string, number>();
+  if (settlementIds.length > 0) {
+    const { data: appliedPenalties, error: penaltiesError } = await supabaseAdmin
+      .from('order_returns')
+      .select('penalty_applied_settlement_id, penalty_amount')
+      .in('penalty_applied_settlement_id', settlementIds);
+
+    if (penaltiesError) return { success: false, error: penaltiesError.message };
+
+    for (const penalty of appliedPenalties ?? []) {
+      const settlementId = penalty.penalty_applied_settlement_id;
+      if (!settlementId) continue;
+      penaltiesBySettlement.set(
+        settlementId,
+        (penaltiesBySettlement.get(settlementId) ?? 0) + Number(penalty.penalty_amount ?? 0),
+      );
+    }
+  }
+
+  // Replay each rider's settlements oldest-first to recover the debt carried
+  // out of every week: net = earnings - penalties - debt carried in.
+  const debtCarriedBySettlement = new Map<string, number>();
+  const byRider = new Map<string, SettlementHistoryRow[]>();
+  for (const row of rows) {
+    const list = byRider.get(row.rider_id) ?? [];
+    list.push(row);
+    byRider.set(row.rider_id, list);
+  }
+  for (const list of byRider.values()) {
+    list.sort((a, b) => a.week_start.localeCompare(b.week_start));
+    let debtIn = 0;
+    for (const row of list) {
+      const earnings = Number(row.total_earnings ?? 0);
+      const penalties = penaltiesBySettlement.get(row.id) ?? 0;
+      const debtOut = Math.max(0, penalties + debtIn - earnings);
+      debtCarriedBySettlement.set(row.id, debtOut);
+      debtIn = debtOut;
+    }
+  }
+
+  const entries: SettlementHistoryEntry[] = rows.map((row) => ({
+    ...row,
+    cash_paid: Number(row.total_amount ?? 0),
+    penalties_applied: penaltiesBySettlement.get(row.id) ?? 0,
+    debt_carried: debtCarriedBySettlement.get(row.id) ?? 0,
+  }));
+
+  return { success: true, data: entries };
 }
 
 export async function getAdminSettlementStatus(riderIds: string[], weekStart: string) {
