@@ -106,4 +106,22 @@ describe('hasSettlementActivity', () => {
   it('is false when there are no rows at all', () => {
     expect(hasSettlementActivity([], [], [])).toBe(false);
   });
+
+  it('is true for an unapplied penalty even with zero deliveries and zero legs', () => {
+    expect(hasSettlementActivity([], [], [], [{ penalty_amount: 100 }])).toBe(true);
+    expect(
+      hasSettlementActivity(
+        [],
+        [],
+        [{ status: 'force_closed', return_leg_earning: 0, penalty_amount: 100 }],
+        [{ penalty_amount: 100 }],
+      ),
+    ).toBe(true);
+  });
+
+  it('ignores zero or missing unapplied penalty amounts', () => {
+    expect(hasSettlementActivity([], [], [], [{ penalty_amount: 0 }])).toBe(false);
+    expect(hasSettlementActivity([], [], [], [{ penalty_amount: null }])).toBe(false);
+    expect(hasSettlementActivity([], [], [], [])).toBe(false);
+  });
 });

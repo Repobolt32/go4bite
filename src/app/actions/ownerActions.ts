@@ -1850,6 +1850,10 @@ export async function confirmFoodReturn(
       const penalty = Math.max(0, Math.min(Number.isFinite(requested) ? requested : cap, cap));
       patch.penalty_amount = penalty;
       patch.penalty_reason = (opts.penaltyReason ?? '').trim();
+      // A new penalty must start unapplied so the settlement engine deducts it
+      // exactly once (see settle_rider_week_with_penalties).
+      patch.penalty_applied_at = null;
+      patch.penalty_applied_settlement_id = null;
       const riderId = (data as { rider_id: string | null }).rider_id;
       if (riderId) {
         const current = await getRiderPenaltyCount(riderId);
@@ -1937,6 +1941,10 @@ export async function forceCloseReturn(
         evidence_url: opts.evidenceUrl?.trim() || null,
         penalty_amount: penalty,
         penalty_reason: penalty > 0 ? `Force-closed without handback: ${reason}` : null,
+        // A new penalty must start unapplied so the settlement engine deducts
+        // it exactly once (see settle_rider_week_with_penalties).
+        penalty_applied_at: null,
+        penalty_applied_settlement_id: null,
       })
       .eq('order_id', orderId)
       .eq('status', 'pending');

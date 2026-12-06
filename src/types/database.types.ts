@@ -711,6 +711,8 @@ export type Database = {
           id: string
           notes: string | null
           order_id: string
+          penalty_applied_at: string | null
+          penalty_applied_settlement_id: string | null
           penalty_amount: number
           penalty_reason: string | null
           restaurant_id: string | null
@@ -730,6 +732,8 @@ export type Database = {
           id?: string
           notes?: string | null
           order_id: string
+          penalty_applied_at?: string | null
+          penalty_applied_settlement_id?: string | null
           penalty_amount?: number
           penalty_reason?: string | null
           restaurant_id?: string | null
@@ -749,6 +753,8 @@ export type Database = {
           id?: string
           notes?: string | null
           order_id?: string
+          penalty_applied_at?: string | null
+          penalty_applied_settlement_id?: string | null
           penalty_amount?: number
           penalty_reason?: string | null
           restaurant_id?: string | null
@@ -1360,6 +1366,7 @@ export type Database = {
           is_online: boolean | null
           location_updated_at: string | null
           name: string
+          outstanding_penalty_debt: number
           password_hash: string
           penalty_count: number
           phone: string
@@ -1378,6 +1385,7 @@ export type Database = {
           is_online?: boolean | null
           location_updated_at?: string | null
           name: string
+          outstanding_penalty_debt?: number
           password_hash: string
           penalty_count?: number
           phone: string
@@ -1396,6 +1404,7 @@ export type Database = {
           is_online?: boolean | null
           location_updated_at?: string | null
           name?: string
+          outstanding_penalty_debt?: number
           password_hash?: string
           penalty_count?: number
           phone?: string

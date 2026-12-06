@@ -42,6 +42,8 @@ const emptyChain = {
   eq: () => emptyChain,
   in: () => emptyChain,
   gte: () => emptyChain,
+  gt: () => emptyChain,
+  is: () => Promise.resolve({ data: [], error: null }),
   lte: () => Promise.resolve({ data: [], error: null }),
 };
 
@@ -173,10 +175,9 @@ describe('settleWeeklyPayout', () => {
     expect(result.success).toBe(true);
     // Delivered 41 + non-deleted cancelled 49; the deleted row never reaches the payload.
     expect(deletedAtFilters).toBe(2);
-    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', expect.objectContaining({
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week_with_penalties', expect.objectContaining({
       p_total_deliveries: 1,
       p_total_earnings: 90,
-      p_total_amount: 90,
     }));
   });
 
@@ -239,10 +240,9 @@ describe('settleWeeklyPayout', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', expect.objectContaining({
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week_with_penalties', expect.objectContaining({
       p_total_deliveries: 0,
       p_total_earnings: 49,
-      p_total_amount: 49,
     }));
   });
 
@@ -254,10 +254,12 @@ describe('settleWeeklyPayout', () => {
       eq: () => returnsChain,
       in: () => returnsChain,
       gte: () => returnsChain,
+      gt: () => returnsChain,
       lte: () => Promise.resolve({
         data: [{ id: 'r1', status: 'returned', return_leg_earning: 49, penalty_amount: 0 }],
         error: null,
       }),
+      is: () => Promise.resolve({ data: [], error: null }),
     };
 
     const settlementChain = {
@@ -286,14 +288,13 @@ describe('settleWeeklyPayout', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', expect.objectContaining({
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week_with_penalties', expect.objectContaining({
       p_total_deliveries: 0,
       p_total_earnings: 49,
-      p_total_amount: 49,
     }));
   });
 
-  it('rejects a force_closed-penalty-only week without calling the RPC', async () => {
+  it('settles a force_closed-penalty-only week with zero deliveries', async () => {
     const ordersChain = makeSettlementOrdersChain();
 
     const returnsChain = {
@@ -301,27 +302,33 @@ describe('settleWeeklyPayout', () => {
       eq: () => returnsChain,
       in: () => returnsChain,
       gte: () => returnsChain,
+      gt: () => returnsChain,
       lte: () => Promise.resolve({
         data: [{ id: 'r1', status: 'force_closed', return_leg_earning: 49, penalty_amount: 100 }],
         error: null,
       }),
+      // Unapplied-penalty read: the penalty is rider-wide and not yet applied.
+      is: () => Promise.resolve({ data: [{ id: 'r1', penalty_amount: 100 }], error: null }),
     };
 
-    const overlapChain = {
-      select: () => overlapChain,
-      eq: () => overlapChain,
-      neq: () => overlapChain,
-      lt: () => overlapChain,
-      gt: () => overlapChain,
+    const settlementChain = {
+      select: () => settlementChain,
+      eq: () => settlementChain,
+      neq: () => settlementChain,
+      lt: () => settlementChain,
+      gt: () => settlementChain,
       limit: () => Promise.resolve({ data: [], error: null }),
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      single: () => Promise.resolve({ data: { id: 'settlement-1' }, error: null }),
     };
 
     supabaseMocks.mockFrom.mockImplementation((table: string) => {
       if (table === 'orders') return ordersChain;
       if (table === 'order_returns') return returnsChain;
-      if (table === 'rider_settlements') return overlapChain;
+      if (table === 'rider_settlements') return settlementChain;
       return emptyChain;
     });
+    supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
 
     const result = await settleWeeklyPayout({
       riderId: VALID_RIDER_ID,
@@ -329,12 +336,74 @@ describe('settleWeeklyPayout', () => {
       weekEnd: '2026-06-21',
     });
 
-    expect(result.success).toBe(false);
-    expect(result.error).toBe('No payable activity found for this rider in the specified week');
-    expect(supabaseMocks.mockRpc).not.toHaveBeenCalled();
+    expect(result.success).toBe(true);
+    // Zero deliveries and zero leg pay: only the gross (0) goes to the RPC;
+    // the penalty and the resulting debt are applied atomically in the DB.
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week_with_penalties', {
+      p_rider_id: VALID_RIDER_ID,
+      p_week_start: '2026-06-15',
+      p_week_end: '2026-06-21',
+      p_total_deliveries: 0,
+      p_total_earnings: 0,
+      p_total_bonus: 0,
+      p_notes: null,
+    });
   });
 
-  it.each(['active', 'cancelled', 'returns', 'notes'] as const)(
+  it('settles when the only activity is an unapplied penalty from another week', async () => {
+    const ordersChain = makeSettlementOrdersChain();
+
+    const returnsChain = {
+      select: () => returnsChain,
+      eq: () => returnsChain,
+      in: () => returnsChain,
+      gte: () => returnsChain,
+      gt: () => returnsChain,
+      // Nothing was confirmed inside the requested week.
+      lte: () => Promise.resolve({ data: [], error: null }),
+      // But an old penalty is still unapplied, so the week is settleable and
+      // the penalty is charged by the atomic RPC.
+      is: () => Promise.resolve({ data: [{ id: 'old-penalty', penalty_amount: 75 }], error: null }),
+    };
+
+    const settlementChain = {
+      select: () => settlementChain,
+      eq: () => settlementChain,
+      neq: () => settlementChain,
+      lt: () => settlementChain,
+      gt: () => settlementChain,
+      limit: () => Promise.resolve({ data: [], error: null }),
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      single: () => Promise.resolve({ data: { id: 'settlement-1' }, error: null }),
+    };
+
+    supabaseMocks.mockFrom.mockImplementation((table: string) => {
+      if (table === 'orders') return ordersChain;
+      if (table === 'order_returns') return returnsChain;
+      if (table === 'rider_settlements') return settlementChain;
+      return emptyChain;
+    });
+    supabaseMocks.mockRpc.mockResolvedValueOnce({ error: null });
+
+    const result = await settleWeeklyPayout({
+      riderId: VALID_RIDER_ID,
+      weekStart: '2026-06-15',
+      weekEnd: '2026-06-21',
+    });
+
+    expect(result.success).toBe(true);
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week_with_penalties', {
+      p_rider_id: VALID_RIDER_ID,
+      p_week_start: '2026-06-15',
+      p_week_end: '2026-06-21',
+      p_total_deliveries: 0,
+      p_total_earnings: 0,
+      p_total_bonus: 0,
+      p_notes: null,
+    });
+  });
+
+  it.each(['active', 'cancelled', 'returns', 'penalties', 'notes'] as const)(
     'aborts before the RPC when the %s read errors',
     async (kind) => {
       const delivered = [{
@@ -355,9 +424,14 @@ describe('settleWeeklyPayout', () => {
         eq: () => returnsChain,
         in: () => returnsChain,
         gte: () => returnsChain,
+        gt: () => returnsChain,
         lte: () => Promise.resolve({
           data: null,
           error: kind === 'returns' ? { message: 'boom' } : null,
+        }),
+        is: () => Promise.resolve({
+          data: null,
+          error: kind === 'penalties' ? { message: 'boom' } : null,
         }),
       };
 
@@ -458,18 +532,17 @@ describe('settleWeeklyPayout', () => {
 
     expect(result.success).toBe(true);
 
-    // HUNT-008: exactly one write roundtrip — the atomic settle_rider_week RPC
-    // carrying the app-computed totals (6 deliveries x stored ₹41 = ₹246; no
-    // nightly bonus under slab payout).
+    // HUNT-008: exactly one write roundtrip — the atomic penalty-aware RPC
+    // carrying the app-computed gross totals (6 deliveries x stored ₹41 = ₹246;
+    // no nightly bonus under slab payout).
     expect(supabaseMocks.mockRpc).toHaveBeenCalledTimes(1);
-    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', {
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week_with_penalties', {
       p_rider_id: VALID_RIDER_ID,
       p_week_start: '2026-06-15',
       p_week_end: '2026-06-21',
       p_total_deliveries: 6,
       p_total_earnings: 246,
       p_total_bonus: 0,
-      p_total_amount: 246,
       p_notes: null,
     });
 
@@ -524,14 +597,13 @@ describe('settleWeeklyPayout', () => {
     // order1: stored 41. order2: NULL stored earning -> 5.0 km slab = rate x km
     // = 12 x 5 = 60. Total 101, no bonus.
     expect(supabaseMocks.mockRpc).toHaveBeenCalledTimes(1);
-    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', {
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week_with_penalties', {
       p_rider_id: VALID_RIDER_ID,
       p_week_start: '2026-06-15',
       p_week_end: '2026-06-21',
       p_total_deliveries: 2,
       p_total_earnings: 101,
       p_total_bonus: 0,
-      p_total_amount: 101,
       p_notes: null,
     });
   });
@@ -699,7 +771,7 @@ describe('settleWeeklyPayout', () => {
     expect(result.error).toContain('active orders in flight');
   });
 
-  it('penalties and return legs flow into p_total_earnings/p_total_amount (negative allowed)', async () => {
+  it('passes gross weekly earnings to the atomic RPC and leaves penalties to the DB', async () => {
     const mockOrders = [
       { rider_id: VALID_RIDER_ID, rider_earning: 10, distance_km: 1, delivered_at: '2026-06-15T10:00:00.000Z' },
     ];
@@ -724,7 +796,15 @@ describe('settleWeeklyPayout', () => {
       eq: () => orderReturnsChain,
       in: () => orderReturnsChain,
       gte: () => orderReturnsChain,
+      gt: () => orderReturnsChain,
       lte: () => Promise.resolve({ data: mockReturnRows, error: null }),
+      is: () => Promise.resolve({
+        data: [
+          { id: 'ret1', penalty_amount: 50 },
+          { id: 'ret2', penalty_amount: 20 },
+        ],
+        error: null,
+      }),
     };
 
     const settlementChain = {
@@ -754,11 +834,18 @@ describe('settleWeeklyPayout', () => {
     });
 
     expect(result.success).toBe(true);
-    // delivered 10 + returned 20 =30, minus penalties 50+20=70 => -40
-    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week', expect.objectContaining({
-      p_total_earnings: -40,
-      p_total_amount: -40,
-    }));
+    // Gross = delivered 10 + returned leg 20. The ₹70 of penalties is never
+    // folded into total_earnings/total_amount by the app: the atomic RPC
+    // deducts it once, floors cash at 0 and carries the shortfall to debt.
+    expect(supabaseMocks.mockRpc).toHaveBeenCalledWith('settle_rider_week_with_penalties', {
+      p_rider_id: VALID_RIDER_ID,
+      p_week_start: '2026-06-15',
+      p_week_end: '2026-06-21',
+      p_total_deliveries: 1,
+      p_total_earnings: 30,
+      p_total_bonus: 0,
+      p_notes: null,
+    });
   });
 });
 
