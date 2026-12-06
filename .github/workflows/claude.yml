@@ -47,6 +47,9 @@ jobs:
       # Requires repo secrets: ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY.
       ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
       ANTHROPIC_CUSTOM_HEADERS: "x-opencode-plugin: opencode-console/0.1.16"
+      # Pipeline-local alias map: "opus" resolves to the same DeepSeek model here.
+      # Kept in the workflow so the user's system settings stay untouched.
+      ANTHROPIC_DEFAULT_OPUS_MODEL: opencode-go/deepseek-v4.1-flash
       API_TIMEOUT_MS: '600000'
     steps:
       - name: Frontier guard — skip spec issues and tickets with open blockers
@@ -79,11 +82,11 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           trigger_phrase: "@claude"
-          # Model: DeepSeek V4.1 Flash 1017 at xhigh effort. Use an exact id the
+          # Model: DeepSeek V4.1 Flash 1017 at max effort. Use an exact id the
           # gateway serves (from the model picker), never a guessed alias.
           claude_args: |
             --model opencode-go/deepseek-v4.1-flash
-            --effort xhigh
+            --effort max
             --max-turns 150
             --allowedTools "Read,Glob,Grep,Edit,Write,Bash(git branch:*),Bash(git checkout:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin *),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(npm ci),Bash(npm run *),Bash(npx vitest*),Bash(gh issue *),Bash(gh pr *),Bash(gh api *)"
           prompt: |
