@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import MenuItemCard from '@/components/MenuItemCard';
 import { useCart } from '@/hooks/useCart';
 import { MenuItem } from '@/types/menu';
+import { validateMenuItems } from '@/lib/menuValidation';
 
 function CartHarness({ item }: { item: MenuItem }) {
   const { items, addToCart } = useCart();
@@ -133,6 +134,70 @@ describe('MenuItemCard', () => {
       <MenuItemCard item={{ ...mockItem, name: 'Roti', is_veg: undefined }} quantity={0} onAdd={() => {}} onRemove={() => {}} />
     );
     expect(legacy.querySelector('[data-testid="veg-mark"]')).toHaveAttribute('data-veg', 'true');
+  });
+
+  it('T-036: DB rows survive validation and render the right veg mark on the card', () => {
+    // Raw Postgres-shaped rows (snake_case, NULL nullable columns) — the exact
+    // shape useMenu/homeMenu hand to validateMenuItems before the card renders.
+    const rows = [
+      {
+        id: '1',
+        name: 'Chicken Tikka',
+        price: 320,
+        category: 'Starters',
+        category_id: null,
+        image_url: null,
+        description: null,
+        tags: [],
+        is_available: true,
+        is_veg: false,
+      },
+      {
+        id: '2',
+        name: 'Paneer Tikka',
+        price: 280,
+        category: 'Starters',
+        category_id: null,
+        image_url: null,
+        description: null,
+        tags: [],
+        is_available: true,
+        is_veg: true,
+      },
+      {
+        id: '3',
+        name: 'Legacy Dish',
+        price: 100,
+        category: 'Breads',
+        category_id: null,
+        image_url: null,
+        description: null,
+        tags: [],
+        is_available: true,
+      },
+    ];
+
+    const validated = validateMenuItems(rows);
+    expect(validated.success).toBe(true);
+    if (!validated.success) return;
+
+    expect(validated.data.map((item) => item.is_veg)).toEqual([false, true, undefined]);
+
+    const { container } = render(
+      <>
+        {validated.data.map((item) => (
+          <MenuItemCard key={item.id} item={item} quantity={0} onAdd={() => {}} onRemove={() => {}} />
+        ))}
+      </>
+    );
+
+    const marks = container.querySelectorAll('[data-testid="veg-mark"]');
+    expect(marks).toHaveLength(3);
+    expect(marks[0]).toHaveAttribute('data-veg', 'false');
+    expect(marks[0]).toHaveAttribute('aria-label', 'Non-vegetarian');
+    expect(marks[1]).toHaveAttribute('data-veg', 'true');
+    expect(marks[1]).toHaveAttribute('aria-label', 'Vegetarian');
+    expect(marks[2]).toHaveAttribute('data-veg', 'true');
   });
 
   it('does not render fake chicken order-count hack for chicken items', () => {
