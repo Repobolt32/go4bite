@@ -121,7 +121,7 @@ describe.skipIf(!isDBConfigured)('rider-entered pickup OTP (live)', () => {
 
   it('dispatches and closes the code on the correct code', async () => {
     const orderId = await seedOrder();
-    await seedCode(orderId, '123456');
+    await seedCode(orderId, '1234');
 
     const { data, error } = await supabase.rpc('verify_pickup_code', {
       p_order_id: orderId,
@@ -151,7 +151,7 @@ describe.skipIf(!isDBConfigured)('rider-entered pickup OTP (live)', () => {
 
   it('increments attempts, locks after the cap, and refuses dispatch while locked', async () => {
     const orderId = await seedOrder();
-    await seedCode(orderId, '234567');
+    await seedCode(orderId, '2345');
 
     const first = await supabase.rpc('record_pickup_code_failure', {
       p_order_id: orderId,
@@ -187,7 +187,7 @@ describe.skipIf(!isDBConfigured)('rider-entered pickup OTP (live)', () => {
 
   it('rejects a different rider, a non-ready order, and a closed code', async () => {
     const orderId = await seedOrder();
-    await seedCode(orderId, '345678');
+    await seedCode(orderId, '3456');
 
     const wrongRider = await supabase.rpc('verify_pickup_code', {
       p_order_id: orderId,
@@ -219,8 +219,8 @@ describe.skipIf(!isDBConfigured)('rider-entered pickup OTP (live)', () => {
     await seedBatch(batchId, RIDER_A);
     const firstId = await seedOrder({ batch_id: batchId });
     const secondId = await seedOrder({ batch_id: batchId });
-    await seedCode(firstId, '456789');
-    await seedCode(secondId, '567890');
+    await seedCode(firstId, '4567');
+    await seedCode(secondId, '5678');
 
     const { data } = await supabase.rpc('verify_pickup_code', {
       p_order_id: firstId,
@@ -247,7 +247,7 @@ describe.skipIf(!isDBConfigured)('rider-entered pickup OTP (live)', () => {
       rider_id: RIDER_B,
       order_status: 'preparing',
     });
-    await seedCode(thirdId, '678901');
+    await seedCode(thirdId, '6789');
 
     const partial = await supabase.rpc('verify_pickup_code', {
       p_order_id: thirdId,
@@ -264,7 +264,7 @@ describe.skipIf(!isDBConfigured)('rider-entered pickup OTP (live)', () => {
 
   it('is idempotent after the first dispatch', async () => {
     const orderId = await seedOrder();
-    await seedCode(orderId, '789012');
+    await seedCode(orderId, '7890');
 
     await supabase.rpc('verify_pickup_code', { p_order_id: orderId, p_rider_id: RIDER_A });
     const second = await supabase.rpc('verify_pickup_code', {

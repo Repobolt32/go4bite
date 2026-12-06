@@ -227,7 +227,7 @@
 
 ## Phase 8 — Pickup code & dispatch (PCK)
 
-- [ ] **PCK-001** (P0) Code exists only for `preparing`/`ready`; owner panel auto-refreshes ~5s; 6 digits.
+- [ ] **PCK-001** (P0) Code exists only for `preparing`/`ready`; owner panel auto-refreshes ~5s; 4 digits.
 - [ ] **PCK-002** (P0) Rider enters correct code at `ready` → dispatched `out_for_delivery`, code closed, `pickup_otp_verified_at` set.
 - [ ] **PCK-003** (P0) Wrong code → `Incorrect pickup code. N attempts left.`; 5 wrong → `Too many wrong attempts. Try again in a few minutes.` (120s lockout).
 - [ ] **PCK-004** (P1) After lockout expiry, correct code works.

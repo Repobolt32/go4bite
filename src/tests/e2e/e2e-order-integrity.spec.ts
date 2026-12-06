@@ -183,9 +183,9 @@ test.describe.serial('e2e order integrity', () => {
     await ownerCard.getByRole('button', { name: /Accept/ }).click();
     await expect(ownerCard.getByText('Pickup Code')).toBeVisible({ timeout: 20000 });
     const ownerCode = (
-      await ownerCard.locator('p').filter({ hasText: /^\d{6}$/ }).first().innerText()
+      await ownerCard.locator('p').filter({ hasText: /^\d{4}$/ }).first().innerText()
     ).trim();
-    expect(ownerCode).toMatch(/^\d{6}$/);
+    expect(ownerCode).toMatch(/^\d{4}$/);
 
     await ownerCard.getByRole('button', { name: /Food Ready/ }).click();
     await expect.poll(async () => (await readOrder(orderId))?.order_status, { timeout: 20000 }).toBe('ready');
@@ -193,8 +193,9 @@ test.describe.serial('e2e order integrity', () => {
     const input = page.getByLabel('Pickup code');
     await expect(input).toBeEnabled({ timeout: 30000 });
 
+    const wrongPickupCode = ownerCode === '0000' ? '1111' : '0000';
     for (let i = 0; i < 5; i++) {
-      await input.fill('000000');
+      await input.fill(wrongPickupCode);
       await page.getByRole('button', { name: /confirm pickup/i }).click();
       await expect(page.getByTestId('pickup-code-entry').getByRole('alert')).toBeVisible({ timeout: 10000 });
     }

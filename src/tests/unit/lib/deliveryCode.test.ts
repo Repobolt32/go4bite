@@ -1,10 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
+  DELIVERY_CODE_LENGTH,
+  LEGACY_DELIVERY_CODE_LENGTH,
   generateDeliveryCode,
   hashDeliveryCode,
   buildDeliveryCode,
   decryptDeliveryCode,
   isDeliveryCodeFormat,
+  isStoredDeliveryCodeFormat,
 } from '@/lib/deliveryCode';
 import { sealSecret } from '@/lib/sealedSecret';
 
@@ -24,23 +27,32 @@ describe('deliveryCode', () => {
     process.env = { ...prevEnv };
   });
 
-  it('generates 6 ASCII digits across 1,000 draws with high uniqueness and preserves leading zeros', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < 1000; i += 1) {
-      const code = generateDeliveryCode();
-      expect(code).toMatch(/^\d{6}$/);
-      seen.add(code);
+  it('generates zero-padded 4-digit codes and only draws from 0..9999', () => {
+    expect(DELIVERY_CODE_LENGTH).toBe(4);
+
+    for (let i = 0; i < 10_000; i += 7) {
+      expect(generateDeliveryCode(() => i)).toBe(String(i).padStart(4, '0'));
     }
-    expect(seen.size).toBeGreaterThan(950);
-    expect(generateDeliveryCode(() => 42)).toBe('000042');
-    expect(generateDeliveryCode(() => 0)).toBe('000000');
+    expect(generateDeliveryCode(() => 0)).toBe('0000');
+    expect(generateDeliveryCode(() => 42)).toBe('0042');
+    expect(generateDeliveryCode(() => 9_999)).toBe('9999');
+
+    const draw = (min: number, max: number): number => {
+      expect([min, max]).toEqual([0, 10_000]);
+      return 1;
+    };
+    expect(generateDeliveryCode(draw)).toBe('0001');
+
+    for (let i = 0; i < 200; i += 1) {
+      expect(generateDeliveryCode()).toMatch(/^\d{4}$/);
+    }
   });
 
   it('hashes deterministically in lowercase hex and binds to orderId and trimmed code', () => {
-    const h1 = hashDeliveryCode('042042', ORDER_A);
-    const h2 = hashDeliveryCode(' 042042 ', ORDER_A);
-    const hOtherCode = hashDeliveryCode('042043', ORDER_A);
-    const hOtherOrder = hashDeliveryCode('042042', ORDER_B);
+    const h1 = hashDeliveryCode('0420', ORDER_A);
+    const h2 = hashDeliveryCode(' 0420 ', ORDER_A);
+    const hOtherCode = hashDeliveryCode('0421', ORDER_A);
+    const hOtherOrder = hashDeliveryCode('0420', ORDER_B);
 
     expect(h1).toMatch(/^[0-9a-f]{64}$/);
     expect(h1).toBe(h2);
@@ -49,24 +61,24 @@ describe('deliveryCode', () => {
   });
 
   it('falls back through DELIVERY_CODE_SECRET -> PICKUP_OTP_SECRET -> JWT_SECRET and throws when all unset', () => {
-    const hDelivery = hashDeliveryCode('123456', ORDER_A);
+    const hDelivery = hashDeliveryCode('1234', ORDER_A);
 
     delete process.env.DELIVERY_CODE_SECRET;
-    const hPickup = hashDeliveryCode('123456', ORDER_A);
+    const hPickup = hashDeliveryCode('1234', ORDER_A);
     expect(hPickup).not.toBe(hDelivery);
 
     delete process.env.PICKUP_OTP_SECRET;
-    const hJwt = hashDeliveryCode('123456', ORDER_A);
+    const hJwt = hashDeliveryCode('1234', ORDER_A);
     expect(hJwt).not.toBe(hPickup);
 
     delete process.env.JWT_SECRET;
-    expect(() => hashDeliveryCode('123456', ORDER_A)).toThrow(/secret|configured/i);
+    expect(() => hashDeliveryCode('1234', ORDER_A)).toThrow(/secret|configured/i);
     expect(() => buildDeliveryCode(ORDER_A)).toThrow(/secret|configured/i);
   });
 
   it('buildDeliveryCode and decryptDeliveryCode round-trip and return null on wrong purpose, tamper, or garbage', () => {
     const built = buildDeliveryCode(ORDER_A);
-    expect(built.code).toMatch(/^\d{6}$/);
+    expect(built.code).toMatch(/^\d{4}$/);
     expect(built.hash).toBe(hashDeliveryCode(built.code, ORDER_A));
     expect(decryptDeliveryCode(built.encrypted)).toBe(built.code);
 
@@ -83,14 +95,32 @@ describe('deliveryCode', () => {
     expect(decryptDeliveryCode(built.encrypted)).toBeNull();
   });
 
-  it('isDeliveryCodeFormat accepts only trimmed 6-digit strings', () => {
-    expect(isDeliveryCodeFormat('000123')).toBe(true);
-    expect(isDeliveryCodeFormat(' 000123 ')).toBe(false);
-    expect(isDeliveryCodeFormat('12345')).toBe(false);
-    expect(isDeliveryCodeFormat('1234567')).toBe(false);
-    expect(isDeliveryCodeFormat('12345a')).toBe(false);
+  it('decrypts a 6-digit legacy code so in-flight orders keep showing it after deploy', () => {
+    expect(LEGACY_DELIVERY_CODE_LENGTH).toBe(6);
+    const legacy = sealSecret('654321', 'delivery-code', process.env.DELIVERY_CODE_SECRET!);
+    expect(decryptDeliveryCode(legacy)).toBe('654321');
+  });
+
+  it('isDeliveryCodeFormat accepts only trimmed 4-digit strings', () => {
+    expect(isDeliveryCodeFormat('0042')).toBe(true);
+    expect(isDeliveryCodeFormat('9999')).toBe(true);
+    expect(isDeliveryCodeFormat(' 0042 ')).toBe(false);
+    expect(isDeliveryCodeFormat('042')).toBe(false);
+    expect(isDeliveryCodeFormat('00042')).toBe(false);
+    expect(isDeliveryCodeFormat('123456')).toBe(false);
+    expect(isDeliveryCodeFormat('12a4')).toBe(false);
     expect(isDeliveryCodeFormat(null)).toBe(false);
-    expect(isDeliveryCodeFormat(123456)).toBe(false);
+    expect(isDeliveryCodeFormat(42)).toBe(false);
+  });
+
+  it('isStoredDeliveryCodeFormat accepts 4-digit codes plus 6-digit legacy codes', () => {
+    expect(isStoredDeliveryCodeFormat('0042')).toBe(true);
+    expect(isStoredDeliveryCodeFormat('654321')).toBe(true);
+    expect(isStoredDeliveryCodeFormat('042')).toBe(false);
+    expect(isStoredDeliveryCodeFormat('00042')).toBe(false);
+    expect(isStoredDeliveryCodeFormat('1234567')).toBe(false);
+    expect(isStoredDeliveryCodeFormat('12345a')).toBe(false);
+    expect(isStoredDeliveryCodeFormat(null)).toBe(false);
+    expect(isStoredDeliveryCodeFormat(654321)).toBe(false);
   });
 });
-

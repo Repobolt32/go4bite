@@ -97,7 +97,7 @@ describe('VC-2.4a pickup code storage', () => {
     };
     const plaintext = decryptPickupOtp(row.code_enc);
 
-    expect(plaintext).toMatch(/^\d{6}$/);
+    expect(plaintext).toMatch(/^\d{4}$/);
     expect(row.code_hash).toMatch(/^[0-9a-f]{64}$/i);
     expect(row.code_hash).not.toBe(plaintext);
     expect(row.code).toBeUndefined();
@@ -121,7 +121,7 @@ describe('VC-2.4b pickup code access', () => {
   it('never returns the code from the rider verification action', async () => {
     mocks.codeRowSingle.mockResolvedValue({
       data: {
-        code_hash: hashPickupOtp('123456', ORDER),
+        code_hash: hashPickupOtp('1234', ORDER),
         closed_at: null,
         attempts: 0,
         locked_until: null,
@@ -133,8 +133,8 @@ describe('VC-2.4b pickup code access', () => {
       error: null,
     });
 
-    const res = await verifyRiderPickupCode('rider-tok', ORDER, RIDER, '123456');
+    const res = await verifyRiderPickupCode('rider-tok', ORDER, RIDER, '1234');
     expect(res.success).toBe(true);
-    expect(JSON.stringify(res)).not.toContain('123456');
+    expect(JSON.stringify(res)).not.toContain('1234');
   });
 });

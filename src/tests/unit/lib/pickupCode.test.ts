@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { decryptPickupOtp } from '@/lib/pickupOtp';
+import { decryptPickupOtp, hashPickupOtp } from '@/lib/pickupOtp';
 
 const mocks = vi.hoisted(() => ({
   mockFrom: vi.fn(),
@@ -11,7 +11,7 @@ vi.mock('@/lib/supabaseAdmin', () => ({
   },
 }));
 
-import { mintPickupCode, closePickupCode } from '@/lib/pickupCode';
+import { mintPickupCode, closePickupCode, PICKUP_CODE_LENGTH } from '@/lib/pickupCode';
 
 describe('pickupCode library', () => {
   beforeEach(() => {
@@ -19,7 +19,7 @@ describe('pickupCode library', () => {
     process.env.PICKUP_OTP_SECRET = 'test_pickup_otp_secret_32_bytes_long!';
   });
 
-  it('mints a 6-digit code with sealed hash and encryption, never plaintext', async () => {
+  it('mints a 4-digit code with sealed hash and encryption, never plaintext', async () => {
     let upsertPayload: Record<string, unknown> | null = null;
 
     const mockEqCodeHash = vi.fn().mockResolvedValue({ count: 0, error: null });
@@ -45,6 +45,7 @@ describe('pickupCode library', () => {
     const res = await mintPickupCode('order-uuid-1', 'restaurant-uuid-1');
     expect(res.success).toBe(true);
     expect(upsertPayload).not.toBeNull();
+    expect(PICKUP_CODE_LENGTH).toBe(4);
 
     // Verify stored fields
     const payload = upsertPayload as unknown as {
@@ -57,9 +58,14 @@ describe('pickupCode library', () => {
     expect(payload.order_id).toBe('order-uuid-1');
     expect(payload.restaurant_id).toBe('restaurant-uuid-1');
 
-    // Sealed encryption decrypts to a 6-digit string
+    // Sealed encryption decrypts to a 4-digit string bound to the order
     const decrypted = decryptPickupOtp(payload.code_enc);
-    expect(decrypted).toMatch(/^\d{6}$/);
+    expect(decrypted).toMatch(/^\d{4}$/);
+    expect(payload.code_hash).toBe(hashPickupOtp(decrypted!, 'order-uuid-1'));
+
+    // Collision lookups are scoped to the restaurant's active codes
+    expect(mockEqRestaurant).toHaveBeenCalledWith('restaurant_id', 'restaurant-uuid-1');
+    expect(mockIsClosedAt).toHaveBeenCalledWith('closed_at', null);
 
     // Hash is 64 hex characters and does not match plaintext code
     expect(payload.code_hash).toMatch(/^[0-9a-f]{64}$/i);
@@ -71,7 +77,7 @@ describe('pickupCode library', () => {
     expect(payload.plaintext).toBeUndefined();
   });
 
-  it('retries on hash collision and succeeds when collision clears', async () => {
+  it('retries on a collision with a restaurant-scoped active code and succeeds when it clears', async () => {
     let attempts = 0;
     const mockEqCodeHash = vi.fn().mockImplementation(() => {
       attempts += 1;
@@ -90,6 +96,8 @@ describe('pickupCode library', () => {
     const res = await mintPickupCode('order-uuid-2', 'restaurant-uuid-1');
     expect(res.success).toBe(true);
     expect(attempts).toBe(2);
+    expect(mockEqRestaurant).toHaveBeenCalledWith('restaurant_id', 'restaurant-uuid-1');
+    expect(mockIsClosedAt).toHaveBeenCalledWith('closed_at', null);
     expect(mockUpsert).toHaveBeenCalledTimes(1);
   });
 

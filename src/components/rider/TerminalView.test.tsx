@@ -373,7 +373,7 @@ describe('TerminalView', () => {
 
     expect(await screen.findByTestId('pickup-code-entry')).toBeInTheDocument();
     expect(screen.getByLabelText('Pickup code')).toBeInTheDocument();
-    expect(screen.queryByText(/^\d{6}$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d{4,6}$/)).not.toBeInTheDocument();
     expect(vi.mocked(verifyRiderPickupCode)).not.toHaveBeenCalled();
   });
 

@@ -406,9 +406,9 @@ test.describe.serial('Post-hoc merge E2E', () => {
       const codePanel = stopCard.getByTestId('pickup-code-panel');
       await expect(codePanel).toBeVisible({ timeout: 20000 });
       const batchCode = (
-        await codePanel.locator('p').filter({ hasText: /^\d{6}$/ }).first().innerText()
+        await codePanel.locator('p').filter({ hasText: /^\d{4}$/ }).first().innerText()
       ).trim();
-      expect(batchCode).toMatch(/^\d{6}$/);
+      expect(batchCode).toMatch(/^\d{4}$/);
 
       // Scope to M1A's stop: each batch stop has its own order-bound code.
       const m1aStop = riderPage.getByTestId(`rider-stop-${orderIds.M1A}`);

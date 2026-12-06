@@ -38,6 +38,7 @@ vi.mock('next/headers', () => ({
 
 import { getOrderTrackingData } from '@/app/actions/trackActions';
 import { buildDeliveryCode } from '@/lib/deliveryCode';
+import { sealSecret } from '@/lib/sealedSecret';
 
 const ORDER_A = '11111111-1111-4111-8111-111111111111';
 const ORDER_B = '22222222-2222-4222-8222-222222222222';
@@ -125,7 +126,7 @@ describe('VC-4.3 (tracker half): customer delivery code reveal and isolation', (
     process.env = { ...prevEnv };
   });
 
-  it('reveals 6-digit deliveryCode only when out_for_delivery, required, and unverified, and never leaks hash/ciphertext in order', async () => {
+  it('reveals the 4-digit deliveryCode only when out_for_delivery, required, and unverified, and never leaks hash/ciphertext in order', async () => {
     const { code, row } = makePermissiveOrderRow();
     installDb(row);
 
@@ -134,7 +135,7 @@ describe('VC-4.3 (tracker half): customer delivery code reveal and isolation', (
     expect(res.success).toBe(true);
     if (!res.success) return;
     expect(res.deliveryCode).toBe(code);
-    expect(res.deliveryCode).toMatch(/^\d{6}$/);
+    expect(res.deliveryCode).toMatch(/^\d{4}$/);
     expect(mocks.cookieSet).not.toHaveBeenCalled();
 
     const orderJson = JSON.stringify(res.order);
@@ -145,6 +146,25 @@ describe('VC-4.3 (tracker half): customer delivery code reveal and isolation', (
     expect(orderJson).not.toContain(row.delivery_code_hash as string);
     expect(orderJson).not.toContain(row.delivery_code_encrypted as string);
     expect(orderJson).not.toContain(code);
+  });
+
+  it('still reveals a 6-digit legacy code to the customer while the order is in flight', async () => {
+    const legacyCode = '135790';
+    const { row } = makePermissiveOrderRow({
+      delivery_code_encrypted: sealSecret(
+        legacyCode,
+        'delivery-code',
+        process.env.DELIVERY_CODE_SECRET!,
+      ),
+    });
+    installDb(row);
+
+    const res = await getOrderTrackingData(ORDER_A);
+
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.deliveryCode).toBe(legacyCode);
+    expect(JSON.stringify(res.order)).not.toContain(legacyCode);
   });
 
   it('returns deliveryCode=null before handover (confirmed/preparing/ready), after verification, and in terminal statuses', async () => {

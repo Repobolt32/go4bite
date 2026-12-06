@@ -1,17 +1,17 @@
-# Delivery Handover Proof (Customer-Held 6-Digit Code)
+# Delivery Handover Proof (Customer-Held 4-Digit Code)
 
 Proof that an order reached the customer at the doorstep (`Phase 1 / Backlog Item 4`).
 
 ## End-to-End Flow
 
-1. **Order creation (`src/app/actions/orderActions.ts`):** `createOrder` generates `orderId = randomUUID()` upfront and calls `buildDeliveryCode(orderId)` in `src/lib/deliveryCode.ts`, binding the 6-digit ASCII code to the order via `delivery-code:v1:{orderId}:{code}` before invoking `create_order_with_items`. All app-created orders persist `delivery_code_required = true`, an HMAC-SHA256 digest (`delivery_code_hash`), and an AES-256-GCM sealed copy (`delivery_code_encrypted`, purpose `'delivery-code'` via `src/lib/sealedSecret.ts`).
+1. **Order creation (`src/app/actions/orderActions.ts`):** `createOrder` generates `orderId = randomUUID()` upfront and calls `buildDeliveryCode(orderId)` in `src/lib/deliveryCode.ts`, binding the 4-digit ASCII code to the order via `delivery-code:v1:{orderId}:{code}` before invoking `create_order_with_items`. All app-created orders persist `delivery_code_required = true`, an HMAC-SHA256 digest (`delivery_code_hash`), and an AES-256-GCM sealed copy (`delivery_code_encrypted`, purpose `'delivery-code'` via `src/lib/sealedSecret.ts`).
 2. **Pre-dispatch secrecy & query allowlisting (`src/app/actions/trackActions.ts`, `src/app/actions/riderActions.server.ts`, DB grants):**
    - `REVOKE SELECT (delivery_code_hash, delivery_code_encrypted) ON public.orders FROM anon, authenticated`.
    - `fetchActiveOrders` and `getRiderActiveOrder` use an explicit column allowlist (`RIDER_ACTIVE_ORDER_COLUMNS`) + `sanitizeRiderActiveOrder` so neither `delivery_code_hash` nor `delivery_code_encrypted` ever reaches the rider client.
    - `getOrderTrackingData` decrypts and returns `deliveryCode` **only** when `delivery_code_required && order_status === 'out_for_delivery' && !delivery_code_verified_at`. Prior statuses (`pending`, `confirmed`, `preparing`, `ready`) and post-delivery state return `deliveryCode: null`.
 3. **Customer tracking view (`src/app/track/order/[id]/page.tsx`, `src/components/OrderTracker.tsx`):** Displays the `"Share this code with your rider at handover"` card (`data-testid="delivery-handover-code-card"`) while `out_for_delivery` and hides it once delivered.
 4. **Rider verification (`src/components/rider/DeliveryConfirmationModal.tsx`, `src/app/actions/riderActions.server.ts`):**
-   - When `order.delivery_code_required` is `true`, the **Confirm Delivery** modal requires a 6-digit numeric entry (`inputMode="numeric"`, `maxLength={6}`).
+   - When `order.delivery_code_required` is `true`, the **Confirm Delivery** modal requires a 4-digit numeric entry (`inputMode="numeric"`, `placeholder="0000"`). Orders minted before the 4-digit rollout keep their 6-digit code and stay enterable until they settle.
    - `markOrderAsDeliveredRider` validates the rider session, assignment, `out_for_delivery` status, `pickup_otp_verified_at`, fresh GPS arrival (`<= 0.2 km`), batch stop-1 ordering, and payout settings, then hashes the entered code with `hashDeliveryCode(code, orderId)` and calls `public.verify_delivery_code(p_order_id, p_rider_id, p_code_hash)` before calling the 3-arg `public.deliver_order`.
 
 ## Brute-Force Lockout

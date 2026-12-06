@@ -371,7 +371,7 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
       const read = await getOrderPickupCode(orderId);
       expect(read.success).toBe(true);
       const code = read.data?.code as string;
-      expect(code).toMatch(/^[0-9]{6}$/);
+      expect(code).toMatch(/^[0-9]{4}$/);
 
       const { data: codeRow } = await supabase
         .from('order_pickup_codes')
