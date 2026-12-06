@@ -248,6 +248,55 @@ describe('useBackgroundLocation', () => {
     expect(result.current.geoError).toBeNull();
   });
 
+  it('S3: native startTracking params carry the 60 s stationary heartbeat alongside the unchanged moving cadence', async () => {
+    const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+
+    renderHook(() => useBackgroundLocation('rider-123', true, undefined, 'token-1'));
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+
+    expect(mockStartTracking).toHaveBeenCalledTimes(1);
+    // Parameter-selection contract: heartbeat present for the stationary case,
+    // while the moving cadence keeps its exact 10 s interval + 25 m gate.
+    expect(mockStartTracking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: 'token-1',
+        url: expect.stringMatching(/^https?:\/\//),
+        intervalMillis: 10000,
+        distanceFilterMeters: 25,
+        stationaryHeartbeatMillis: 60000,
+      })
+    );
+  });
+
+  it('S3: a token refresh re-applies tracking params that still carry the stationary heartbeat', async () => {
+    const { useBackgroundLocation } = await import('@/hooks/useBackgroundLocation');
+
+    const { rerender } = renderHook(
+      ({ token }: { token?: string }) => useBackgroundLocation('rider-123', true, undefined, token),
+      { initialProps: { token: 'token-1' } }
+    );
+
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(mockStartTracking).toHaveBeenCalledTimes(1);
+
+    // The service re-applies params in place on a token refresh — the
+    // heartbeat must survive that re-apply, not just the initial start.
+    await act(async () => { rerender({ token: 'token-2' }); });
+
+    expect(mockStartTracking).toHaveBeenCalledTimes(2);
+    expect(mockStartTracking).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        token: 'token-2',
+        intervalMillis: 10000,
+        distanceFilterMeters: 25,
+        stationaryHeartbeatMillis: 60000,
+      })
+    );
+  });
+
   it('should not call updateLocation on the native path (service uploads itself)', async () => {
     const { updateLocation } = await import('@/app/actions/riderActions');
     (updateLocation as unknown as ReturnType<typeof vi.fn>).mockClear();
