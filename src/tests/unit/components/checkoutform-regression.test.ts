@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, act, waitFor } from '@testing-library/react';
+import { render, act, waitFor, fireEvent, screen } from '@testing-library/react';
 import React from 'react';
 
 const checkoutPath = join(process.cwd(), 'src/components/CheckoutForm.tsx');
@@ -146,6 +146,11 @@ describe('BUG-064: Stale mapInstanceRef reuse', () => {
       let renderResult: ReturnType<typeof render> | null = null;
       await act(async () => {
         renderResult = render(React.createElement(CheckoutForm));
+      });
+
+      // The map now mounts only after the picker is requested explicitly.
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('other-location-row'));
       });
 
       await waitFor(() => expect(warn).toHaveBeenCalledWith('Google Maps API not loaded yet.'));

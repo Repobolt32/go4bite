@@ -359,11 +359,12 @@ export default function CheckoutForm({
         setLocationConfirmed(true);
         setLocationStatus({ type: 'info', message: 'Saved address selected — fee is exact' });
       } else if (cachedCoords) {
-        // No saved entry: keep the legacy last-used-location hydration.
-        setShowMap(true);
+        // No saved entry: keep the legacy last-used-location hydration. The
+        // map stays closed — only "Other location" or Detect Location may
+        // trigger the billable load.
         setLocationStatus({
           type: 'info',
-          message: 'Using your last delivery location — tap Detect Location to re-check or drag the pin',
+          message: 'Using your last delivery location — tap Other location or Detect Location to adjust the pin',
         });
         // Saved location was confirmed by the customer when it was cached
         // — hydrating it does not require a fresh pin drag.
@@ -462,6 +463,7 @@ export default function CheckoutForm({
         logger.log('[GoogleMap] Marker dragged', { lat: newLat, lng: newLng });
 
         setFormData(prev => ({ ...prev, lat: newLat, lng: newLng }));
+        setSelectedAddressId(null);
         setLocationStatus({ type: 'loading', message: 'Calculating delivery fee for adjusted pin…' });
         setDeliveryFee(0);
 
@@ -692,10 +694,28 @@ export default function CheckoutForm({
     setFormData(prev => ({ ...prev, address: entry.address, lat: entry.lat, lng: entry.lng }));
     setDeliveryFee(calculateDeliveryFee(entry.distanceKm, feeCfg));
     setLocationConfirmed(true);
-    setShowMap(true);
     setLocationStatus({ type: 'info', message: 'Saved address selected — fee is exact' });
     setSaveLabel('');
     setSaveError(null);
+  };
+
+  // The map is billable, so it only opens on an explicit request: the
+  // "Other location" row or Detect Location. Without a fix or saved address we
+  // centre on the restaurant area as a preview; that preview is never
+  // submitted — only a deliberate pin drag confirms the spot.
+  const openLocationPicker = () => {
+    setShowMap(true);
+    if (!formData.lat || !formData.lng) {
+      try {
+        const { lat, lng } = (restoCoordsRef.current ?? getRestoCoordinates());
+        setMapPreview(prev => prev ?? { lat, lng });
+      } catch {
+        // Unconfigured coordinates: the map still opens and reports the error.
+      }
+      setLocationStatus(prev => prev.message
+        ? prev
+        : { type: 'warning', message: 'Drag the pin to your exact delivery address to confirm it.' });
+    }
   };
 
   const handleRemoveAddress = (id: string) => {
@@ -1146,7 +1166,37 @@ export default function CheckoutForm({
           deliveryFeeCalculator={(km: number) => calculateDeliveryFee(km, feeCfg)}
         />
 
-        <div className={savedAddresses.length > 0 ? "mt-5" : ""}>
+        {/* Explicit custom-location entry. The map picker below only mounts
+            when this row or Detect Location asks for it — never on load. */}
+        <button
+          type="button"
+          data-testid="other-location-row"
+          aria-expanded={showMap}
+          aria-controls="delivery-map-picker"
+          onClick={openLocationPicker}
+          className={`mt-3 w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border-2 transition-all text-left ${
+            showMap
+              ? 'border-primary bg-primary/[0.04] shadow-sm'
+              : 'border-slate-100 bg-gray-50/70 hover:border-slate-200 hover:bg-gray-50'
+          }`}
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <span className={`p-1.5 rounded-xl shrink-0 ${showMap ? 'bg-primary/10' : 'bg-white shadow-xs'}`}>
+              <MapPin size={15} className="shrink-0 text-slate-500" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-extrabold text-gray-900 truncate">Other location</span>
+              <span className="block text-[10px] text-slate-600 font-medium truncate">
+                Choose a new point on the map
+              </span>
+            </span>
+          </span>
+          <span className="text-[10px] font-black uppercase tracking-wider text-primary whitespace-nowrap">
+            {showMap ? 'Map open' : 'Pick on map'}
+          </span>
+        </button>
+
+        <div className={savedAddresses.length > 0 ? "mt-5" : "mt-3"}>
           <label htmlFor="delivery-address" className="sr-only">Complete Delivery Address</label>
           <textarea
             id="delivery-address"
@@ -1161,7 +1211,11 @@ export default function CheckoutForm({
           />
         </div>
 
-        <div className="mt-4 p-4 bg-primary/5 border border-primary/20 rounded-2xl">
+        <div
+          id="delivery-map-picker"
+          data-testid="delivery-map-picker"
+          className="mt-4 p-4 bg-primary/5 border border-primary/20 rounded-2xl"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-2">
             <label className="text-sm font-bold text-gray-900 flex items-center gap-2">
               <Navigation size={16} className="text-primary shrink-0" />
@@ -1174,7 +1228,7 @@ export default function CheckoutForm({
               type="button"
               onClick={detectLocation}
               disabled={isLocating}
-              className="text-white bg-primary hover:bg-primary/90 text-xs font-bold px-4 py-3 sm:py-2 rounded-xl transition-all shadow-sm active:scale-95 w-full sm:w-auto disabled:opacity-50"
+              className="text-primary bg-white border-2 border-primary/30 hover:bg-primary/5 text-xs font-bold px-4 py-3 sm:py-2 rounded-xl transition-all active:scale-95 w-full sm:w-auto disabled:opacity-50"
             >
               {isLocating ? 'Detecting...' : 'Detect Location'}
             </button>
@@ -1199,6 +1253,7 @@ export default function CheckoutForm({
               ) : (
                 <div
                   ref={mapRef}
+                  data-testid="delivery-map"
                   className="w-full h-48 sm:h-64 rounded-2xl border-2 border-slate-100 shadow-md"
                 />
               )}
