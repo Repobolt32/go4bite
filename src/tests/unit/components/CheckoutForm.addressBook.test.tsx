@@ -10,7 +10,13 @@ const mockPush = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: vi.fn(), refresh: vi.fn() }),
 }));
-vi.mock('next/script', () => ({ default: () => null }));
+const renderedScriptIds = vi.hoisted(() => [] as string[]);
+vi.mock('next/script', () => ({
+  default: ({ id }: { id?: string }) => {
+    if (id) renderedScriptIds.push(id);
+    return null;
+  },
+}));
 vi.mock('framer-motion', () => ({
   motion: new Proxy(
     {},
@@ -73,13 +79,37 @@ const seedCustomer = (lat: number, lng: number) => localStorage.setItem(
   JSON.stringify({ name: 'John Doe', phone: '9876543210', address: 'Flat 402, Sector 15, Rohini', lat, lng, savedAt: Date.now() })
 );
 
+const mapCtor = vi.fn(function () {
+  return { setCenter: vi.fn() };
+});
+const installGoogleMaps = () => {
+  (window as unknown as { google: unknown }).google = {
+    maps: {
+      Map: mapCtor,
+      Marker: vi.fn(function () {
+        return {
+          addListener: vi.fn(() => ({ remove: vi.fn() })),
+          getPosition: () => null,
+          setMap: vi.fn(),
+          setPosition: vi.fn(),
+        };
+      }),
+      event: { removeListener: vi.fn() },
+    },
+  };
+};
+
 describe('address book wiring (VC-1/VC-2/VC-3)', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
+    renderedScriptIds.length = 0;
     (quoteDeliveryFee as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { distanceKm: 5.4, deliveryFee: 15 + Math.ceil(5.4) * 7 } });
   });
-  afterEach(() => { localStorage.clear(); });
+  afterEach(() => {
+    localStorage.clear();
+    delete (window as unknown as { google?: unknown }).google;
+  });
 
   it('selecting a saved address sets the exact slab fee without any server call (VC-1)', async () => {
     seedBook(); // no customer cache: book loads on mount regardless
@@ -208,6 +238,108 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     expect(quoteOrder).toHaveBeenCalled();
     expect(createOrder).not.toHaveBeenCalled();
     expect(screen.getByText('Delivery address is outside our service area.')).toBeInTheDocument();
+    view!.unmount();
+  });
+
+  it('preselects the most recently saved address on load and confirms it without opening the map', async () => {
+    seedBook(); // a2 savedAt 2 is the most recent, a1 savedAt 1
+    installGoogleMaps();
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      success: true,
+      data: { total_amount: 514, delivery_fee: 64, distance_km: 6.2, discount_amount: 0 },
+    });
+    (createOrder as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      success: true,
+      data: { id: 'order-default-1', total_amount: 514 },
+    });
+
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+
+    expect(screen.getByTestId('address-radio-a2')).toBeChecked();
+    expect(screen.getByTestId('address-radio-a1')).not.toBeChecked();
+    const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
+    expect(addressInput.value).toBe('Tower B, Cyber Hub');
+    expect(screen.getAllByText(/₹64(\.00)?/).length).toBeGreaterThan(0); // stored 6.2 km slab fee
+    expect(quoteDeliveryFee).not.toHaveBeenCalled();
+
+    // Default selection must not load or construct the map.
+    expect(screen.queryByText(/Drag the pin to adjust/i)).toBeNull();
+    expect(renderedScriptIds).not.toContain('google-maps-js');
+    expect(mapCtor).not.toHaveBeenCalled();
+
+    // Location counts as confirmed: COD reaches createOrder with the saved coords and fee.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Cash on Delivery/i }));
+    });
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
+      delivery_address: 'Tower B, Cyber Hub',
+      lat: 28.495,
+      lng: 77.089,
+      total_amount: 514,
+      payment_method: 'cod',
+    }));
+    expect(mockPush).toHaveBeenCalledWith('/checkout/success?order_id=order-default-1');
+    view!.unmount();
+  });
+
+  it('a cached last-used match takes priority over the most recently saved address', async () => {
+    seedBook(); // a2 is the most recent entry
+    seedCustomer(28.7041, 77.1025); // cache matches a1
+    installGoogleMaps();
+
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+
+    expect(screen.getByTestId('address-radio-a1')).toBeChecked();
+    expect(screen.getByTestId('address-radio-a2')).not.toBeChecked();
+    const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
+    expect(addressInput.value).toBe('Flat 402, Sector 15, Rohini');
+    expect(screen.getAllByText(/₹45(\.00)?/).length).toBeGreaterThan(0); // stored 4.6 km slab fee
+
+    // Cache-priority selection is still a default selection: no map load.
+    expect(screen.queryByText(/Drag the pin to adjust/i)).toBeNull();
+    expect(renderedScriptIds).not.toContain('google-maps-js');
+    expect(mapCtor).not.toHaveBeenCalled();
+    expect(quoteDeliveryFee).not.toHaveBeenCalled();
+    view!.unmount();
+  });
+
+  it('a cache that matches no saved entry falls back to the most recently saved address', async () => {
+    seedBook();
+    seedCustomer(28.5355, 77.391); // matches neither a1 nor a2
+    installGoogleMaps();
+
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+
+    expect(screen.getByTestId('address-radio-a2')).toBeChecked();
+    expect(screen.getByTestId('address-radio-a1')).not.toBeChecked();
+    const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
+    expect(addressInput.value).toBe('Tower B, Cyber Hub');
+    expect(screen.getAllByText(/₹64(\.00)?/).length).toBeGreaterThan(0);
+
+    // The unmatched cache must not fall back to legacy hydration (map + estimate).
+    expect(screen.queryByText(/Drag the pin to adjust/i)).toBeNull();
+    expect(renderedScriptIds).not.toContain('google-maps-js');
+    expect(mapCtor).not.toHaveBeenCalled();
+    expect(quoteDeliveryFee).not.toHaveBeenCalled();
+    view!.unmount();
+  });
+
+  it('with no saved addresses and no cache nothing is selected and the map stays closed', async () => {
+    installGoogleMaps();
+
+    let view: ReturnType<typeof render>;
+    await act(async () => { view = render(<CheckoutForm />); });
+
+    expect(screen.queryAllByTestId(/address-radio-/)).toHaveLength(0);
+    const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
+    expect(addressInput.value).toBe('');
+    expect(screen.getByRole('button', { name: /Cash on Delivery/i })).toBeDisabled();
+    expect(screen.queryByText(/Drag the pin to adjust/i)).toBeNull();
+    expect(renderedScriptIds).not.toContain('google-maps-js');
+    expect(mapCtor).not.toHaveBeenCalled();
     view!.unmount();
   });
 

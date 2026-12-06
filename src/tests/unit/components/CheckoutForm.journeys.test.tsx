@@ -69,6 +69,7 @@ vi.mock('@/lib/batch', () => ({
 //   book distance 4.6 km  → fee 45 → displayed total 495
 //   estimate stub 4.35 km → fee 45 → displayed total 495
 const HOME = { id: 'a1', label: 'Home', address: 'Flat 402, Sector 15, Rohini', lat: 28.7041, lng: 77.1025, distanceKm: 5.53, savedAt: 1 };
+const OFFICE = { id: 'a2', label: 'Office', address: 'Tower B, Cyber Hub', lat: 28.495, lng: 77.089, distanceKm: 4.6, savedAt: 2 };
 const seedBook = (...entries: unknown[]) => {
   const list = entries.length > 0 ? entries : [];
   localStorage.setItem(ADDRESS_BOOK_KEY, JSON.stringify(list));
@@ -152,6 +153,31 @@ describe('business journeys (JT-1..JT-6) — goal-session verification', () => {
     await tapCOD();
     expect(createOrder).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith('/checkout/success?order_id=order-jt2');
+  });
+
+  it('JT-7: saved-only customer gets the most recent address preselected and orders without Detect Location', async () => {
+    seedBook(HOME, OFFICE); // Office is the most recently saved entry
+    (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { total_amount: 495, delivery_fee: 45, distance_km: 4.6, discount_amount: 0 } });
+    (createOrder as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { id: 'order-jt7', total_amount: 495 } });
+
+    await mount();
+    expect(screen.getByTestId('address-radio-a2')).toBeChecked();
+    expect(screen.getByTestId('address-radio-a1')).not.toBeChecked();
+    expect((screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement).value).toBe('Tower B, Cyber Hub');
+    expect(screen.getAllByText(/₹45(\.00)?/).length).toBeGreaterThan(0); // stored 4.6 km slab fee
+    expect(screen.queryByText(/Drag the pin to adjust/i)).toBeNull();
+    expect(quoteDeliveryFee).not.toHaveBeenCalled(); // no GPS / billable route quote on load
+
+    await tapCOD();
+    expect(createOrder).toHaveBeenCalledTimes(1);
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
+      delivery_address: 'Tower B, Cyber Hub',
+      lat: 28.495,
+      lng: 77.089,
+      total_amount: 495,
+      payment_method: 'cod',
+    }));
+    expect(mockPush).toHaveBeenCalledWith('/checkout/success?order_id=order-jt7');
   });
 
   it('JT-3 positive: server fee drift shows the consent modal BEFORE any order row exists, consent proceeds once', async () => {

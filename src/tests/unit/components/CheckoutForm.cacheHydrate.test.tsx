@@ -7,6 +7,7 @@ import CheckoutForm, {
   isValidCustomerCache,
   saveCustomerCache,
 } from '@/components/CheckoutForm';
+import { ADDRESS_BOOK_KEY } from '@/lib/addressBook';
 
 const mockPush = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -82,6 +83,26 @@ vi.mock('@/lib/deliveryFee', async () => {
   return { ...actual, calculateDeliveryFee: () => 30 };
 });
 
+const mapCtor = vi.fn(function () {
+  return { setCenter: vi.fn() };
+});
+const installGoogleMaps = () => {
+  (window as unknown as { google: unknown }).google = {
+    maps: {
+      Map: mapCtor,
+      Marker: vi.fn(function () {
+        return {
+          addListener: vi.fn(() => ({ remove: vi.fn() })),
+          getPosition: () => null,
+          setMap: vi.fn(),
+          setPosition: vi.fn(),
+        };
+      }),
+      event: { removeListener: vi.fn() },
+    },
+  };
+};
+
 describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -90,6 +111,7 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
 
   afterEach(() => {
     localStorage.clear();
+    delete (window as unknown as { google?: unknown }).google;
   });
 
   it('validates customer cache payload correctly', () => {
@@ -165,6 +187,33 @@ describe('GAP-4 [C4.1 - C4.4]: CheckoutForm Customer Address Cache & Hydration',
 
     // Check legacy key was removed
     expect(localStorage.getItem(LEGACY_PHONE_KEY)).toBeNull();
+
+    view!.unmount();
+  });
+
+  it('cached last-used match selects the saved entry without opening or initialising the map', async () => {
+    localStorage.setItem(ADDRESS_BOOK_KEY, JSON.stringify([
+      { id: 'saved-1', label: 'Home', address: 'Flat 402, Sector 15, Rohini', lat: 28.7041, lng: 77.1025, distanceKm: 4.6, savedAt: 1 },
+    ]));
+    localStorage.setItem(CUSTOMER_CACHE_KEY, JSON.stringify({
+      name: 'Kailash Prasad',
+      phone: '9876543210',
+      address: 'Flat 402, Sector 15, Rohini',
+      lat: 28.7041,
+      lng: 77.1025,
+      savedAt: Date.now(),
+    }));
+    installGoogleMaps();
+
+    let view: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<CheckoutForm />);
+    });
+
+    expect(screen.getByTestId('address-radio-saved-1')).toBeChecked();
+    expect(screen.getByText(/Saved address selected — fee is exact/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Drag the pin to adjust/i)).toBeNull();
+    expect(mapCtor).not.toHaveBeenCalled();
 
     view!.unmount();
   });

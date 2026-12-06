@@ -19,7 +19,7 @@ import { estimateRoadRoute } from '@/lib/batch';
 import { getRestoCoordinates } from '@/lib/validation';
 import { restaurant } from '../../config/restaurant';
 import { logger } from '@/lib/logger';
-import { readAddressBook, upsertAddress, removeAddress, findAddressByCoords, type SavedAddress } from '@/lib/addressBook';
+import { readAddressBook, upsertAddress, removeAddress, type SavedAddress } from '@/lib/addressBook';
 import { quoteDeliveryFee } from '@/app/actions/distanceActions';
 import AddressPicker from '@/components/AddressPicker';
 // BUG-055 fix: store google.maps.MapsEventListener handle and call google.maps.event.removeListener(handle) or clearInstanceListeners on cleanup
@@ -305,66 +305,83 @@ export default function CheckoutForm({
   }, [setOffersLoading, setActiveOffers]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        setSavedAddresses(readAddressBook());
-        const cached = readCustomerCache();
-        if (cached) {
-          setFormData(prev => ({
-            ...prev,
-            name: cached.name,
-            phone: cached.phone,
-            address: cached.address,
-            lat: cached.lat,
-            lng: cached.lng,
-          }));
-
-          if (
-            cached.lat !== null &&
-            cached.lng !== null &&
-            Number.isFinite(cached.lat) &&
-            Number.isFinite(cached.lng) &&
-            cached.lat >= -90 &&
-            cached.lat <= 90 &&
-            cached.lng >= -180 &&
-            cached.lng <= 180
-          ) {
-            setShowMap(true);
-            setLocationStatus({
-              type: 'info',
-              message: 'Using your last delivery location — tap Detect Location to re-check or drag the pin',
-            });
-            // Saved location was confirmed by the customer when it was cached
-            // — hydrating it does not require a fresh pin drag.
-            setLocationConfirmed(true);
-            // A4c-v2: prefer a SAVED address for the hydrated pin — its stored distanceKm
-            // is the server-computed road distance, so displayed fee === order fee and
-            // the price-changed popup never fires. Estimate only when nothing matches.
-            const matched = (cached.lat !== null && cached.lng !== null)
-              ? findAddressByCoords(cached.lat, cached.lng)
-              : null;
-            if (matched) {
-              setSelectedAddressId(matched.id);
-              setFormData(prev => ({ ...prev, address: matched.address, lat: matched.lat, lng: matched.lng }));
-              setDeliveryFee(calculateDeliveryFee(matched.distanceKm, feeCfg));
-            } else if (cached.lat !== null && cached.lng !== null) {
-              try {
-                const { lat: restoLat, lng: restoLng } = (restoCoordsRef.current ?? getRestoCoordinates());
-                const est = estimateRoadRoute(
-                  { lat: restoLat, lng: restoLng },
-                  { lat: cached.lat, lng: cached.lng }
-                );
-                setDeliveryFee(calculateDeliveryFee(est.distanceKm, feeCfg));
-              } catch (err) {
-                console.error('[CheckoutForm] failed to estimate fee from cached location:', err);
-                setDeliveryFee(0);
-              }
-            }
-          }
-        }
-      } catch (err) {
-        logger.error('[CheckoutForm] Failed to hydrate customer address cache', err);
+    if (typeof window === 'undefined') return;
+    try {
+      const book = readAddressBook();
+      setSavedAddresses(book);
+      const cached = readCustomerCache();
+      if (cached) {
+        setFormData(prev => ({
+          ...prev,
+          name: cached.name,
+          phone: cached.phone,
+          address: cached.address,
+          lat: cached.lat,
+          lng: cached.lng,
+        }));
       }
+
+      const cachedCoords =
+        cached &&
+        cached.lat !== null &&
+        cached.lng !== null &&
+        Number.isFinite(cached.lat) &&
+        Number.isFinite(cached.lng) &&
+        cached.lat >= -90 &&
+        cached.lat <= 90 &&
+        cached.lng >= -180 &&
+        cached.lng <= 180
+          ? { lat: cached.lat, lng: cached.lng }
+          : null;
+
+      // Default selection: cached last-used address when it matches a saved
+      // entry, else the most recently saved entry. A default selection must
+      // never open the map — that is a billable map load the customer did not
+      // ask for. Saved entries already carry their server-computed distanceKm.
+      const matched = cachedCoords
+        ? book.find(a => a.lat === cachedCoords.lat && a.lng === cachedCoords.lng) ?? null
+        : null;
+      const defaultAddress =
+        matched ??
+        (book.length > 0
+          ? book.reduce((latest, a) => (a.savedAt >= latest.savedAt ? a : latest))
+          : null);
+
+      if (defaultAddress) {
+        setSelectedAddressId(defaultAddress.id);
+        setFormData(prev => ({
+          ...prev,
+          address: defaultAddress.address,
+          lat: defaultAddress.lat,
+          lng: defaultAddress.lng,
+        }));
+        setDeliveryFee(calculateDeliveryFee(defaultAddress.distanceKm, feeCfg));
+        setLocationConfirmed(true);
+        setLocationStatus({ type: 'info', message: 'Saved address selected — fee is exact' });
+      } else if (cachedCoords) {
+        // No saved entry: keep the legacy last-used-location hydration.
+        setShowMap(true);
+        setLocationStatus({
+          type: 'info',
+          message: 'Using your last delivery location — tap Detect Location to re-check or drag the pin',
+        });
+        // Saved location was confirmed by the customer when it was cached
+        // — hydrating it does not require a fresh pin drag.
+        setLocationConfirmed(true);
+        try {
+          const { lat: restoLat, lng: restoLng } = (restoCoordsRef.current ?? getRestoCoordinates());
+          const est = estimateRoadRoute(
+            { lat: restoLat, lng: restoLng },
+            { lat: cachedCoords.lat, lng: cachedCoords.lng }
+          );
+          setDeliveryFee(calculateDeliveryFee(est.distanceKm, feeCfg));
+        } catch (err) {
+          console.error('[CheckoutForm] failed to estimate fee from cached location:', err);
+          setDeliveryFee(0);
+        }
+      }
+    } catch (err) {
+      logger.error('[CheckoutForm] Failed to hydrate customer address cache', err);
     }
   }, [fetchOffers, feeCfg]);
 
