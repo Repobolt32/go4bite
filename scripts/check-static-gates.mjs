@@ -251,6 +251,54 @@ check('S5 ADR-0001 records the tracker freeze decision with the standard templat
   assert.match(adr, /clamping.*REJECTED|REJECTED.*clamping/i);
 });
 
+check('Penalty accounting ADR-0002 records Option A with the standard template', () => {
+  const adrDir = join(root, 'docs', 'adr');
+  const adrFiles = readdirSync(adrDir).filter((f) => /^0002-.*\.md$/.test(f));
+  assert.equal(adrFiles.length, 1, 'expected exactly one docs/adr/0002-*.md record');
+  const adr = readFileSync(join(adrDir, adrFiles[0]), 'utf8');
+  // Standard template sections (docs/adr/README.md convention).
+  for (const heading of ['## Status', '## Context', '## Decision', '## Consequences']) {
+    assert.ok(adr.includes(heading), `ADR-0002 missing '${heading}' section`);
+  }
+  // D1: penalties are positive money, never negative.
+  assert.match(adr, /penalties are never written as negative money/i);
+  // D2: the settlement amount is the cash actually paid = max(0, net).
+  assert.match(adr, /cash actually paid/i);
+  assert.match(adr, /max\(0,\s*net\)/i);
+  // D3: unabsorbed penalty is positive outstanding debt carried forward.
+  assert.match(adr, /outstanding penalty debt/i);
+  assert.match(adr, /carried forward/i);
+  // D4: each order_returns penalty is applied at most once via an explicit marker.
+  assert.match(adr, /applied at most once/i);
+  assert.match(adr, /explicit marker/i);
+  // Rejected alternative: per-rider running ledger, with reasoning.
+  assert.match(adr, /per-rider running ledger/i);
+  assert.match(adr, /rejected/i);
+  // The phase-3 plan's "negative week totals are allowed" is superseded.
+  assert.match(adr, /negative week totals are allowed/i);
+  assert.match(adr, /superseded/i);
+});
+
+check('GLOSSARY.md defines the penalty accounting terms without implementation detail', () => {
+  const glossary = read('GLOSSARY.md');
+  const lower = glossary.toLowerCase();
+  for (const term of [
+    'penalty',
+    'net payout',
+    'cash paid',
+    'outstanding penalty debt',
+    'applied penalty',
+    'carry-forward',
+  ]) {
+    assert.ok(lower.includes(term), `GLOSSARY.md missing '${term}'`);
+  }
+  assert.doesNotMatch(
+    glossary,
+    /```|order_returns|rider_settlements|settle_rider_week|penalty_amount|total_settled|outstanding_debt|NUMERIC|CHECK\s*\(/i,
+    'GLOSSARY.md must stay implementation-free',
+  );
+});
+
 check('VC-W15: no SMS/MSG91/DLT remains in WhatsApp recovery path', () => {
   const targets = [
     'src/lib/recoveryOtp.ts',
