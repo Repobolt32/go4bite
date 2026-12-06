@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   AlertTriangle, 
@@ -30,6 +31,7 @@ interface CancelledOrdersClientProps {
 
 export default function CancelledOrdersClient({ initialOrders, returnMap = {} }: CancelledOrdersClientProps) {
   const { push } = useToast();
+  const router = useRouter();
   const [orders, setOrders] = useState<OrderRecord[]>(initialOrders);
   const [activeTab, setActiveTab] = useState<'pending' | 'refunded'>('pending');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -38,6 +40,14 @@ export default function CancelledOrdersClient({ initialOrders, returnMap = {} }:
   useEffect(() => {
     setOrders(initialOrders);
   }, [initialOrders]);
+
+  // Refund state moves in webhooks/cron, so refresh the visible queue.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') router.refresh();
+    }, 20000);
+    return () => clearInterval(interval);
+  }, [router]);
 
   // A refund queue entry exists only when money is actually owed: the payment
   // was captured and the cancellation flagged it (or an admin reopened it).

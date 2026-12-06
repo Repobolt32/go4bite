@@ -52,7 +52,10 @@ vi.mock('@/lib/rateLimit', () => ({
   rateLimit: vi.fn(() => ({ allowed: true, remaining: 29 })),
 }));
 
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
 import { POST } from '@/app/api/webhook/razorpay/route';
+import { revalidatePath } from 'next/cache';
 import { NextRequest } from 'next/server';
 import { rateLimit } from '@/lib/rateLimit';
 import { getRazorpayClient } from '@/lib/razorpay'; // module is vi.mock'd above
@@ -959,6 +962,7 @@ describe('razorpay webhook', () => {
           id: string;
           payment_status: string;
           cancellation_refund_amount?: number;
+          cancellation_stage?: number | null;
           restaurant_id?: string | null;
         }
       | null
@@ -1037,6 +1041,85 @@ describe('razorpay webhook', () => {
     expect(mockUpdate).toHaveBeenCalledWith(
       { payment_status: 'requires_refund', refunded_amount: 40 },
       { count: 'exact' }
+    );
+  });
+
+  it('stage-3 refund.processed closes on the provider-net entitlement (fee deducted once)', async () => {
+    mocks.mockValidateWebhookSignature.mockReturnValue(true);
+    const { mockEqSelect } = refundLookup({
+      id: 'order-1',
+      payment_status: 'refund_processing',
+      cancellation_refund_amount: 450,
+      cancellation_stage: 3,
+      restaurant_id: 'tenant-1',
+    });
+    mocks.mockPaymentsFetch.mockResolvedValueOnce({
+      id: 'pay_1',
+      status: 'captured',
+      amount: 45000,
+      amount_refunded: 43000,
+      fee: 2000,
+    });
+    const mockIn = vi.fn().mockResolvedValue({ error: null, count: 1 });
+    const mockEq = vi.fn().mockReturnValue({ in: mockIn });
+    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq });
+    mocks.mockFrom
+      .mockReturnValueOnce({ select: vi.fn().mockReturnValue({ eq: mockEqSelect }) })
+      .mockReturnValueOnce({ update: mockUpdate });
+
+    const res = await POST(
+      createRequest(
+        { event: 'refund.processed', payload: { refund: { entity: { id: 'rfnd_s3', payment_id: 'pay_1', status: 'processed', amount: 43000 } } } },
+        'valid-sig'
+      )
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledWith(
+      { payment_status: 'refunded', refund_status: 'refunded', refunded_amount: 430 },
+      { count: 'exact' }
+    );
+    expect(revalidatePath).toHaveBeenCalledWith('/admin/cancelled-orders');
+  });
+
+  it('stage-3 refund.processed below the provider-net entitlement stays retryable', async () => {
+    mocks.mockValidateWebhookSignature.mockReturnValue(true);
+    const { mockEqSelect } = refundLookup({
+      id: 'order-1',
+      payment_status: 'refund_processing',
+      cancellation_refund_amount: 450,
+      cancellation_stage: 3,
+      restaurant_id: 'tenant-1',
+    });
+    mocks.mockPaymentsFetch.mockResolvedValueOnce({
+      id: 'pay_1',
+      status: 'captured',
+      amount: 45000,
+      amount_refunded: 40000,
+      fee: 2000,
+    });
+    const mockIn = vi.fn().mockResolvedValue({ error: null, count: 1 });
+    const mockEq = vi.fn().mockReturnValue({ in: mockIn });
+    const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq });
+    mocks.mockFrom
+      .mockReturnValueOnce({ select: vi.fn().mockReturnValue({ eq: mockEqSelect }) })
+      .mockReturnValueOnce({ update: mockUpdate });
+
+    const res = await POST(
+      createRequest(
+        { event: 'refund.processed', payload: { refund: { entity: { id: 'rfnd_s3_partial', payment_id: 'pay_1', status: 'processed', amount: 40000 } } } },
+        'valid-sig'
+      )
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledWith(
+      { payment_status: 'requires_refund', refunded_amount: 400 },
+      { count: 'exact' }
+    );
+    expect(mockUpdate).not.toHaveBeenCalledWith(
+      expect.objectContaining({ payment_status: 'refunded' }),
+      expect.anything()
     );
   });
 

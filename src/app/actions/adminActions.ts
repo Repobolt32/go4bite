@@ -254,6 +254,7 @@ export async function updateOrderStatus(
           logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
           revalidatePath('/admin/orders');
           revalidatePath('/admin/reports');
+          revalidatePath('/admin/cancelled-orders');
           return {
             success: true,
             warning: `Order cancelled and refund flagged for retry: ${refundRes.error}. The recovery sweep will retry automatically.`,
@@ -289,6 +290,7 @@ export async function updateOrderStatus(
       if (returnError && returnError.code !== '23505') {
         logger.error('Return record creation failed during stage-3 cancellation:', returnError);
         revalidatePath('/admin/orders');
+        revalidatePath('/admin/cancelled-orders');
         return {
           success: true,
           warning: `Order cancelled, but the return record failed: ${returnError.message}. The refund is held until the return is recorded — record it manually or use the admin refund override.`,
@@ -304,6 +306,7 @@ export async function updateOrderStatus(
   }
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
+  revalidatePath('/admin/cancelled-orders');
   return { success: true };
 }
 
@@ -361,6 +364,7 @@ export async function updatePaymentStatus(orderId: string, status: string) {
 
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
+  revalidatePath('/admin/cancelled-orders');
   return { success: true };
 }
 
@@ -402,6 +406,7 @@ export async function deleteOrder(orderId: string) {
 
   revalidatePath('/admin/orders');
   revalidatePath('/admin/reports');
+  revalidatePath('/admin/cancelled-orders');
   return { success: true };
 }
 

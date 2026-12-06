@@ -123,6 +123,7 @@ vi.mock('@/app/actions/ownerActions', () => ({
 }));
 
 import { getRazorpayClient } from '@/lib/razorpay'; // module is vi.mock'd above
+import { revalidatePath } from 'next/cache';
 import {
   createOrder,
   generateRazorpayOrder,
@@ -1325,6 +1326,7 @@ authMocks.verifyCustomerSession.mockReset();
         }),
       );
       expect(refundMocks.executeRefund).toHaveBeenCalledWith('order-1', 240);
+      expect(revalidatePath).toHaveBeenCalledWith('/admin/cancelled-orders');
     });
 
     it('allows customer self-cancel of an abandoned created order', async () => {
@@ -1389,6 +1391,7 @@ authMocks.verifyCustomerSession.mockReset();
       const result = await updateRefundStatus('order-1', 'refunded');
       expect(result.success).toBe(true);
       expect(result.data?.refund_status).toBe('refunded');
+      expect(revalidatePath).toHaveBeenCalledWith('/admin/cancelled-orders');
     });
 
     it('should reject update for non-cancelled order', async () => {
