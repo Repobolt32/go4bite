@@ -78,6 +78,7 @@ lint_report.txt
 # miscellaneous
 *.png
 !public/*.png
+!docs/design/references/*.png
 
 .vercel
 .env*.local
