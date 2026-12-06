@@ -197,6 +197,7 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
     // Auto-cancel race: cron cancelled the order before the payment landed.
     // Revive it as confirmed so the customer keeps their food; if revival is
     // refused (e.g. owner already processed a refund), flag for manual refund.
+    const paidAt = new Date().toISOString();
     if (order.cancelled_by === "auto") {
       const { data: revived, error: reviveError } = await supabaseAdmin
         .from("orders")
@@ -204,6 +205,7 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
           payment_status: "paid",
           order_status: "confirmed",
           razorpay_payment_id,
+          paid_at: paidAt,
           cancelled_by: null,
           cancel_reason: null,
         })
@@ -252,6 +254,7 @@ async function handlePaymentCaptured(razorpay_order_id: string, razorpay_payment
         payment_status: "paid",
         order_status: "confirmed",
         razorpay_payment_id,
+        paid_at: new Date().toISOString(),
       },
       { count: "exact" }
     )

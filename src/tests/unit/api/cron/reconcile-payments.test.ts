@@ -73,7 +73,11 @@ describe('cron reconcile-payments (HUNT-013)', () => {
     expect(body.checked).toBe(1);
     expect(body.confirmed).toBe(1);
     expect(mockUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ payment_status: 'paid' }),
+      expect.objectContaining({
+        payment_status: 'paid',
+        order_status: 'confirmed',
+        paid_at: expect.any(String),
+      }),
       { count: 'exact' }
     );
     expect(vi.mocked(getRazorpayClient)).toHaveBeenCalledWith('tenant-1');

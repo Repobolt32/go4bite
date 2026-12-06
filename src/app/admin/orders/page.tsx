@@ -3,6 +3,7 @@ import OwnerDashboardClient from '@/components/owner/OwnerDashboardClient';
 import { toOrderRecord } from '@/types/orders';
 import { Database } from '@/types/database.types';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
+import { filterReleasedForOwner } from '@/lib/cancellation';
 import { requireAdminSession } from '@/lib/adminGuard';
 import { Suspense } from 'react';
 
@@ -43,6 +44,17 @@ export default async function AdminOrdersPage({
 
     initialOrders = recentOrders || [];
   }
+
+  // Same release rule as the poll (getOrdersForOwner): a confirmed order stays
+  // hidden until the customer's free-cancel window ends (issue #40).
+  const releasedConfirmedIds = new Set(
+    filterReleasedForOwner(initialOrders.filter((order) => order.order_status === 'confirmed')).map(
+      (order) => order.id,
+    ),
+  );
+  initialOrders = initialOrders.filter(
+    (order) => order.order_status !== 'confirmed' || releasedConfirmedIds.has(order.id),
+  );
 
   // Spec D1: canonical delivery toggle lives in app_settings.
   const { data: appSettings } = await supabaseAdmin

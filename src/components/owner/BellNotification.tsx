@@ -108,7 +108,7 @@ export default function BellNotification({ orders, onAccept }: BellNotificationP
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-1 text-[10px] font-bold text-slate-400">
                   <Clock size={12} />
-                  Auto-reject in 5 min
+                  Auto-reject if not accepted
                 </div>
                 <button
                   onClick={() => handleAcceptClick(order.id)}

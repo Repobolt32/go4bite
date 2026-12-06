@@ -385,7 +385,7 @@ function OrderCardInner({
                 onClick={() => onAccept(order.id)}
                 className="flex-1 flex items-center justify-center gap-2 px-6 py-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-[10px] font-semibold uppercase tracking-wide btn-press"
               >
-                <CheckCircle2 size={14} /> Accept (5 min)
+                <CheckCircle2 size={14} /> Accept Order
               </button>
             </>
           )}

@@ -195,6 +195,49 @@ describe('OrderTracker', () => {
     expect(screen.getByText(/Need to cancel\? \(5s remaining\)/i)).toBeInTheDocument();
   });
 
+  it('anchors the free-cancel countdown on paid_at for online orders', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T10:00:00.000Z'));
+    try {
+      render(
+        <OrderTracker
+          orderId="123"
+          initialStatus="confirmed"
+          initialPaymentMethod="online"
+          createdAt="2026-12-06T09:50:00.000Z"
+          paidAt="2026-12-06T09:59:40.000Z"
+          onCancel={vi.fn()}
+        />,
+      );
+
+      // Paid 20 s ago → 10 s left, even though creation was 10 minutes ago.
+      expect(screen.getByText(/Need to cancel\? \(10s remaining\)/i)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('anchors the free-cancel countdown on creation for COD orders', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T10:00:00.000Z'));
+    try {
+      render(
+        <OrderTracker
+          orderId="123"
+          initialStatus="confirmed"
+          initialPaymentMethod="cod"
+          createdAt="2026-12-06T09:59:35.000Z" // 25 s ago
+          paidAt="2026-12-06T09:59:59.000Z" // stamped later, must be ignored
+          onCancel={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText(/Need to cancel\? \(5s remaining\)/i)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offers a partial-refund cancel after the 30-second grace window', () => {
     const handleCancel = vi.fn();
     const expiredCreatedAt = new Date(Date.now() - 31000).toISOString();

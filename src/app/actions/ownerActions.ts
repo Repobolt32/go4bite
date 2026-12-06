@@ -21,7 +21,13 @@ import { priceTrip } from '@/lib/batchPricing';
 import { getRestoCoordinates, isValidUUID } from '@/lib/validation';
 import { sanitizeOrderSearchQuery, buildOrderSearchOrClause } from '@/lib/orderSearch';
 import { logger } from '@/lib/logger';
-import { RETURN_FORCE_CLOSE_MINUTES } from '@/lib/cancellation';
+import {
+  CANCEL_FREE_WINDOW_SECONDS,
+  ORDER_NOT_RELEASED_ERROR,
+  RETURN_FORCE_CLOSE_MINUTES,
+  isReleasedForOwner,
+} from '@/lib/cancellation';
+import type { Database } from '@/types/database.types';
 import { envInt } from '@/lib/envNumber';
 import { executeRefund } from '@/lib/refundExecution';
 import { runRefundRecovery } from '@/lib/refundRecovery';
@@ -89,13 +95,24 @@ export async function acceptOrder(orderId: string) {
   // Fetch order
   const { data: order, error: fetchError } = await supabaseAdmin
     .from('orders')
-    .select('id, order_status, lat, lng, total_amount, distance_km, duration_seconds, restaurant_id')
+    .select('id, order_status, lat, lng, total_amount, distance_km, duration_seconds, restaurant_id, created_at, paid_at, payment_method')
     .eq('id', orderId)
     .single();
 
   if (fetchError || !order) return { success: false, error: 'Order not found' };
   if (order.order_status !== 'confirmed') {
     return { success: false, error: 'Can only accept confirmed orders' };
+  }
+
+  // The order is released to the owner only after the customer's free-cancel
+  // window (payment time for online, creation for COD). UI bypass must not
+  // let staff start cooking inside the window.
+  if (!isReleasedForOwner(order)) {
+    return {
+      success: false,
+      error: ORDER_NOT_RELEASED_ERROR,
+      code: 'ORDER_NOT_RELEASED' as const,
+    };
   }
 
   // Fetch prep time setting
@@ -1511,32 +1528,39 @@ export async function getOrdersForOwner(statusFilter?: string, query?: string) {
     queryBuilder = queryBuilder.or(buildOrderSearchOrClause(cleanQuery));
   }
 
-  // Demo: 30-second grace period filter for confirmed orders (can be changed to 15s/30s later)
-  if (statusFilter === 'confirmed') {
-    const thirtySecondsAgo = new Date(Date.now() - 30000).toISOString();
-    queryBuilder = queryBuilder.lte('created_at', thirtySecondsAgo);
-  }
-
   const { data, error } = await queryBuilder;
   if (error) return { success: false, error: error.message };
-  return { success: true, data: data || [] };
+
+  // Confirmed orders stay hidden until the shared release predicate says the
+  // customer's free-cancel window is over (issue #40).
+  const rows = (data || []).filter(
+    (order) => order.order_status !== 'confirmed' || isReleasedForOwner(order),
+  );
+  return { success: true, data: rows };
 }
 
-export async function getConfirmedOrders() {
+export async function getConfirmedOrders(): Promise<{
+  success: boolean;
+  data?: Database['public']['Tables']['orders']['Row'][];
+  error?: string;
+  freeWindowSeconds?: number;
+}> {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
-  // Demo: 30-second grace period filter for confirmed orders (can be changed to 15s/30s later)
-  const thirtySecondsAgo = new Date(Date.now() - 30000).toISOString();
   const { data } = await supabaseAdmin
     .from('orders')
     .select('*')
     .is('deleted_at', null)
     .eq('order_status', 'confirmed')
-    .lte('created_at', thirtySecondsAgo)
     .order('created_at', { ascending: true });
 
-  return { success: true, data: data || [] };
+  // Same release rule as the owner list — the bell/ring and the Accept
+  // button become available at the same moment (issue #40).
+  const nowMs = Date.now();
+  const rows = (data || []).filter((order) => isReleasedForOwner(order, nowMs));
+
+  return { success: true, data: rows, freeWindowSeconds: CANCEL_FREE_WINDOW_SECONDS };
 }
 
 export async function getWeeklyRiderPayouts() {

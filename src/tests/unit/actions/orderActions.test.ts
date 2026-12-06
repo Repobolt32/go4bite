@@ -869,6 +869,14 @@ authMocks.verifyCustomerSession.mockReset();
 
         const result = await verifyPaymentSignature(mockCallback);
         expect(result.success).toBe(true);
+        // Issue #40: every pending -> paid transition stamps the release anchor.
+        expect(mocks.mockUpdate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            payment_status: 'paid',
+            order_status: 'confirmed',
+            paid_at: expect.any(String),
+          }),
+        );
       } finally {
         process.env.E2E_MODE = ORIGINAL_E2E;
       }
@@ -1011,7 +1019,11 @@ authMocks.verifyCustomerSession.mockReset();
         expect(result.success).toBe(true);
         expect(result.message).toBe('Revived after auto-cancel');
         expect(mocks.mockUpdate).toHaveBeenCalledWith(
-          expect.objectContaining({ payment_status: 'paid', order_status: 'confirmed' })
+          expect.objectContaining({
+            payment_status: 'paid',
+            order_status: 'confirmed',
+            paid_at: expect.any(String),
+          })
         );
       } finally {
         process.env.E2E_MODE = ORIGINAL_E2E;
