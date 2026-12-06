@@ -79,10 +79,11 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           trigger_phrase: "@claude"
-          # Model: strongest alias in the OpenCode table (opus -> glm-5.3).
-          # Change the model here if you want a different one per run.
+          # Model: DeepSeek V4.1 Flash 1017 at xhigh effort. Use an exact id the
+          # gateway serves (from the model picker), never a guessed alias.
           claude_args: |
-            --model opencode-go/glm-5.3
+            --model opencode-go/deepseek-v4.1-flash
+            --effort xhigh
             --max-turns 150
             --allowedTools "Read,Glob,Grep,Edit,Write,Bash(git branch:*),Bash(git checkout:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin *),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(npm ci),Bash(npm run *),Bash(npx vitest*),Bash(gh issue *),Bash(gh pr *),Bash(gh api *)"
           prompt: |
