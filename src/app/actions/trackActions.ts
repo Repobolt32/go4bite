@@ -10,6 +10,8 @@ import { logger } from '@/lib/logger';
 import { rateLimit } from '@/lib/rateLimit';
 import { CANCEL_FREE_WINDOW_SECONDS, computeCancellationRefund, resolveCancelStage, type CancelRefundPreview } from '@/lib/cancellation';
 import { loadCancellationFee } from '@/lib/orderSettings';
+import { loadRazorpayClient } from '@/lib/refundExecution';
+import { resolveStageRefundAmountPaise } from '@/lib/refundAmount';
 import { headers } from 'next/headers';
 import { getClientIp } from '@/lib/clientIp';
 import { decryptDeliveryCode } from '@/lib/deliveryCode';
@@ -62,10 +64,49 @@ const CANCELLABLE_STATUSES = [
   'out_for_delivery',
 ];
 
+interface ProviderPaymentSnapshot {
+  amountPaise: number;
+  alreadyRefundedPaise: number;
+  feePaise: number;
+}
+
+/**
+ * Provider fee and captured totals for the pre-cancel display. A missing or
+ * unreachable provider counts as a zero fee, so the preview falls back to the
+ * gross amount instead of inventing a deduction.
+ */
+async function loadProviderPaymentSnapshot(order: OrderRecord): Promise<ProviderPaymentSnapshot | null> {
+  if (!order.razorpay_payment_id) return null;
+  try {
+    const razorpay = await loadRazorpayClient(order.restaurant_id ?? null);
+    if (!razorpay) return null;
+    const payment = (await razorpay.payments.fetch(order.razorpay_payment_id)) as {
+      amount?: number | string | null;
+      amount_refunded?: number | string | null;
+      fee?: number | string | null;
+    };
+    const amountPaise = Number(payment.amount);
+    if (!Number.isFinite(amountPaise) || amountPaise <= 0) return null;
+    const alreadyRefundedPaise = Number(payment.amount_refunded ?? 0);
+    const rawFee = Number(payment.fee ?? 0);
+    return {
+      amountPaise,
+      alreadyRefundedPaise: Number.isFinite(alreadyRefundedPaise) ? Math.max(0, alreadyRefundedPaise) : 0,
+      feePaise: Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 0,
+    };
+  } catch (err) {
+    logger.warn('[getCancelPreview] provider payment unavailable — showing gross refund:', err);
+    return null;
+  }
+}
+
 /**
  * Server-computed, display-ready refund breakdown for the cancel confirm panel.
  * Uses the same stage + bill math as cancelOrder, so the amount the customer is
  * shown before confirming is the amount the server will actually queue.
+ *
+ * The gateway fee is shown here for transparency only; execution deducts it and
+ * the stored cancellation amount stays gross (never net it into the DB).
  */
 async function buildCancelPreview(
   order: OrderRecord,
@@ -127,13 +168,37 @@ async function buildCancelPreview(
     fee: cancellationFee,
   });
 
+  // Gateway fee applies from stage 1 onward. It is read from the provider for
+  // display only — the stored entitlement above stays gross and execution is
+  // the single place the fee is deducted from the actual refund.
+  let refundAmount = refund.refundAmount;
+  let gatewayFee = 0;
+  const paymentCaptured =
+    order.payment_status === 'paid' || order.payment_status === 'requires_refund';
+  if (stage >= 1 && paymentCaptured) {
+    const snapshot = await loadProviderPaymentSnapshot(order);
+    if (snapshot) {
+      gatewayFee = snapshot.feePaise / 100;
+      refundAmount =
+        resolveStageRefundAmountPaise({
+          storedRefundRupees: refund.refundAmount,
+          paymentAmountPaise: snapshot.amountPaise,
+          alreadyRefundedPaise: snapshot.alreadyRefundedPaise,
+          providerFeePaise: snapshot.feePaise,
+          cancellationStage: stage,
+          paymentMethod: order.payment_method,
+        }) / 100;
+    }
+  }
+
   return {
     stage,
-    refundAmount: refund.refundAmount,
+    refundAmount,
     keptDeliveryFee: refund.keptDeliveryFee,
     foodGst: refund.foodGst,
     cancellationFee: refund.cancellationFee,
     totalAmount: Number(order.total_amount ?? 0),
+    gatewayFee,
   };
 }
 
@@ -156,7 +221,7 @@ export async function getCancelPreview(orderId: string): Promise<CancelPreviewRe
   try {
     const { data: orderRow, error } = await supabaseAdmin
       .from('orders')
-      .select('id, items, total_amount, payment_method, payment_status, order_status, rider_id, created_at, delivery_fee, discount_amount, restaurant_id, tax_amount, tax_rate')
+      .select('id, items, total_amount, payment_method, payment_status, order_status, rider_id, created_at, delivery_fee, discount_amount, restaurant_id, tax_amount, tax_rate, razorpay_payment_id')
       .eq('id', orderId)
       .single();
     if (error || !orderRow) return { success: false, error: 'Order not found' };

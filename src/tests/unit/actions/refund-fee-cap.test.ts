@@ -186,6 +186,7 @@ describe('executeRefund — failed gross refunds stay retryable (BUG-10 correcte
   const orderRow = {
     id: 'a1111111-1111-4111-8111-111111111111',
     payment_status: 'requires_refund',
+    payment_method: 'online',
     razorpay_payment_id: 'pay_cap',
     restaurant_id: null,
     cancellation_refund_amount: 635,
@@ -315,17 +316,101 @@ describe('executeRefund — failed gross refunds stay retryable (BUG-10 correcte
     expect(recoveredUpdate).toHaveProperty('refunded_amount', 635);
   });
 
-  it('stage-3 stored refund nets the Razorpay fee before payout', async () => {
+  it.each([1, 2, 3] as const)(
+    'stage-%i stored refund nets the provider gateway fee before payout',
+    async (cancellationStage) => {
+      const updates: Record<string, unknown>[] = [];
+      stubDb({ ...orderRow, cancellation_stage: cancellationStage }, updates);
+
+      razorpayPkg.fetch.mockResolvedValue(cappedPayment(0));
+      razorpayPkg.refund.mockResolvedValue({ id: `rfnd_stage${cancellationStage}`, status: 'processed' });
+
+      const result = await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+      expect(result.success).toBe(true);
+      expect(razorpayPkg.refund).toHaveBeenCalledWith('pay_cap', expect.objectContaining({ amount: 62002 }));
+    },
+  );
+
+  it('stage-0 refund pays the full total without deducting the gateway fee', async () => {
     const updates: Record<string, unknown>[] = [];
-    stubDb({ ...orderRow, cancellation_stage: 3 }, updates);
+    stubDb({ ...orderRow, cancellation_stage: 0 }, updates);
 
     razorpayPkg.fetch.mockResolvedValue(cappedPayment(0));
-    razorpayPkg.refund.mockResolvedValue({ id: 'rfnd_stage3', status: 'processed' });
+    razorpayPkg.refund.mockResolvedValue({ id: 'rfnd_stage0', status: 'processed' });
+
+    await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+    expect(razorpayPkg.refund).toHaveBeenCalledWith('pay_cap', expect.objectContaining({ amount: 63500 }));
+  });
+
+  it('COD orders never deduct a gateway fee', async () => {
+    const updates: Record<string, unknown>[] = [];
+    stubDb({ ...orderRow, payment_method: 'cod', cancellation_stage: 2 }, updates);
+
+    razorpayPkg.fetch.mockResolvedValue(cappedPayment(0));
+    razorpayPkg.refund.mockResolvedValue({ id: 'rfnd_cod', status: 'processed' });
+
+    await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+    expect(razorpayPkg.refund).toHaveBeenCalledWith('pay_cap', expect.objectContaining({ amount: 63500 }));
+  });
+
+  it('treats a missing provider fee as zero instead of guessing a deduction', async () => {
+    const updates: Record<string, unknown>[] = [];
+    stubDb({ ...orderRow, cancellation_stage: 2 }, updates);
+
+    razorpayPkg.fetch.mockResolvedValue({ id: 'pay_cap', amount: 63500, amount_refunded: 0 });
+    razorpayPkg.refund.mockResolvedValue({ id: 'rfnd_nofee', status: 'processed' });
+
+    await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+    expect(razorpayPkg.refund).toHaveBeenCalledWith('pay_cap', expect.objectContaining({ amount: 63500 }));
+  });
+
+  it('deducts the gateway fee exactly once when part of the net entitlement already landed', async () => {
+    const updates: Record<string, unknown>[] = [];
+    stubDb({ ...orderRow, cancellation_stage: 1 }, updates);
+
+    // 60000 of the 62002 net entitlement already refunded; only 2002 remains.
+    razorpayPkg.fetch.mockResolvedValue(cappedPayment(60000));
+    razorpayPkg.refund.mockResolvedValue({ id: 'rfnd_remainder', status: 'processed' });
+
+    await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+    expect(razorpayPkg.refund).toHaveBeenCalledWith('pay_cap', expect.objectContaining({ amount: 2002 }));
+    const refundedUpdate = updates.find((u) => u.payment_status === 'refunded');
+    expect(refundedUpdate).toHaveProperty('refunded_amount', 620.02);
+  });
+
+  it('refunds the net amount but never rewrites the stored gross entitlement', async () => {
+    const updates: Record<string, unknown>[] = [];
+    stubDb({ ...orderRow, cancellation_stage: 2 }, updates);
+
+    razorpayPkg.fetch.mockResolvedValue(cappedPayment(0));
+    razorpayPkg.refund.mockResolvedValue({ id: 'rfnd_gross_kept', status: 'processed' });
+
+    await executeRefund('a1111111-1111-4111-8111-111111111111');
+
+    expect(razorpayPkg.refund).toHaveBeenCalledWith('pay_cap', expect.objectContaining({ amount: 62002 }));
+    expect(updates.every((payload) => !('cancellation_refund_amount' in payload))).toBe(true);
+  });
+
+  it('never requests a negative refund when the fee exceeds the entitlement', async () => {
+    const updates: Record<string, unknown>[] = [];
+    stubDb({ ...orderRow, cancellation_stage: 2 }, updates);
+
+    razorpayPkg.fetch.mockResolvedValue({
+      id: 'pay_cap',
+      amount: 63500,
+      fee: 70000,
+      amount_refunded: 0,
+    });
 
     const result = await executeRefund('a1111111-1111-4111-8111-111111111111');
 
-    expect(result.success).toBe(true);
-    expect(razorpayPkg.refund).toHaveBeenCalledWith('pay_cap', expect.objectContaining({ amount: 62002 }));
+    expect(razorpayPkg.refund).not.toHaveBeenCalled();
+    expect(result).toEqual({ success: false, error: 'Nothing left to refund' });
   });
 });
 
