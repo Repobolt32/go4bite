@@ -55,6 +55,9 @@ const CANCELLABLE_STATUSES = [
 ];
 const FREE_CANCEL_STATUSES = ['created', 'confirmed'];
 
+// ADR-0001 D3: fix age above which the tracker shows its recalibrating state.
+const RECALIBRATING_FIX_AGE_MS = 90_000;
+
 export default function OrderTracker({
   orderId,
   initialStatus,
@@ -362,6 +365,18 @@ export default function OrderTracker({
   const showUnavailableChip =
     status === 'out_for_delivery' && !isRapidoDelivery && locationTimedOut;
 
+  // ADR-0001 D2/D3: the customer-facing state while the velocity guard holds
+  // the last trusted fix. Trigger uses only the existing poll payload.
+  const fixAgeMs =
+    fixTs !== null && Number.isFinite(fixTs) ? getServerTime() - fixTs : null;
+  const showRecalibrating =
+    now !== null &&
+    status === 'out_for_delivery' &&
+    !rapidoBookedAt &&
+    riderLocation !== null &&
+    fixAgeMs !== null &&
+    fixAgeMs > RECALIBRATING_FIX_AGE_MS;
+
   const mapLayerContent = (
     <div className="absolute inset-0 pointer-events-none">
       {canRenderMap && onCancel && CANCELLABLE_STATUSES.includes(status) && !showCancelConfirm && (
@@ -421,6 +436,21 @@ export default function OrderTracker({
         >
           Location updated {Math.max(1, Math.floor((getServerTime() - fixTs) / 60000))} min ago
         </span>
+      )}
+      {showRecalibrating && (
+        <div
+          data-testid="tracker-recalibrating"
+          role="status"
+          aria-live="polite"
+          className="absolute left-1/2 top-1/2 z-30 w-80 max-w-[90%] -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-amber-200 bg-white/95 px-6 py-5 text-center shadow-xl"
+        >
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-600">
+            Recalibrating position
+          </p>
+          <p className="mt-2 text-xs font-medium leading-relaxed text-slate-600">
+            {"We're re-establishing the rider's live location — the map will catch up shortly."}
+          </p>
+        </div>
       )}
       {showWaitingChip && (
         <span className="absolute left-1/2 top-24 z-20 -translate-x-1/2 whitespace-nowrap px-4 py-2 rounded-full bg-white/95 text-slate-400 text-[9px] font-black uppercase tracking-widest shadow-lg">
