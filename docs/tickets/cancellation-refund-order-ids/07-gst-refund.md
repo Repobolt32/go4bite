@@ -18,4 +18,4 @@
 
 ## Build note
 
-The design reference `cancel-confirmation.png` shows a "GST retained" line and `tracking-out-for-delivery.png` says cancelling retains food GST. Both are stale: this ticket overrides them. Do not reproduce those lines.
+The design references [`cancel-confirmation.png`](../../design/references/cancel-confirmation.png) (shows a "GST retained" line) and [`tracking-out-for-delivery.png`](../../design/references/tracking-out-for-delivery.png) (says cancelling retains food GST) are stale: this ticket overrides them. Do not reproduce those lines.

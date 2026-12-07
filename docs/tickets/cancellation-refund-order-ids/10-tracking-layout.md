@@ -19,10 +19,28 @@
 - [ ] The map remains the current static image; no animated map.
 - [ ] Tests cover the three states, the cancel sheet, and the progress bar.
 
-## Build note
+## References
 
-The references live in `docs/design/references/` and are now tracked. Treat them as layout references only:
+All four mocks live in `docs/design/references/`; they are layout references only.
+
+**Ready** — `tracking-ready.png`
+
+![Ready state](../../design/references/tracking-ready.png)
+
+**Out for delivery** — `tracking-out-for-delivery.png`
+
+![Out for delivery state](../../design/references/tracking-out-for-delivery.png)
+
+**Delivered** — `tracking-delivered.png`
+
+![Delivered state](../../design/references/tracking-delivered.png)
+
+**Cancel sheet** — `cancel-confirmation.png`
+
+![Cancel confirmation sheet](../../design/references/cancel-confirmation.png)
+
+## Build note
 
 - `cancel-confirmation.png` shows "GST retained" — ticket 07 overrides it (GST is refunded).
 - `tracking-out-for-delivery.png` says cancelling retains food GST — same override.
-- The header shows `#G4B2048`; the agreed order-number format is `G4B-0042`.
+- The headers show `#G4B2048`; the agreed order-number format is `G4B-0042`.
