@@ -851,6 +851,7 @@ export type Database = {
           manual_dispatch: boolean | null
           manual_dispatch_note: string | null
           order_status: string | null
+          paid_at: string | null
           payment_method: string
           payment_status: string | null
           prep_deadline: string | null
@@ -923,6 +924,7 @@ export type Database = {
           manual_dispatch?: boolean | null
           manual_dispatch_note?: string | null
           order_status?: string | null
+          paid_at?: string | null
           payment_method: string
           payment_status?: string | null
           prep_deadline?: string | null
@@ -995,6 +997,7 @@ export type Database = {
           manual_dispatch?: boolean | null
           manual_dispatch_note?: string | null
           order_status?: string | null
+          paid_at?: string | null
           payment_method?: string
           payment_status?: string | null
           prep_deadline?: string | null

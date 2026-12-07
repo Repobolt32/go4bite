@@ -37,6 +37,7 @@ import { markNavClick } from '@/lib/perf';
 import { useToast } from '@/components/ui/ToastProvider';
 import { logger } from '@/lib/logger';
 import { recordsEqual, listsEqualById } from '@/lib/listEquality';
+import { resolveReleaseAtMs } from '@/lib/releaseWindow';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getIsElectron = () => typeof window !== 'undefined' && !!(window as any).electronAPI;
@@ -79,8 +80,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   
   // Keep track of active timeouts for orders that are in the grace window
   const pendingTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
+  // Server-provided free-cancel window (CANCEL_FREE_WINDOW_SECONDS) — the
+  // single configurable value; no client-side window constant.
+  const freeWindowSecondsRef = useRef(30);
 
-  const processConfirmedOrder = (order: OrderRecord) => {
+  const processConfirmedOrder = (order: OrderRecord, windowSeconds: number) => {
     const isConfirmed = order.order_status === 'confirmed';
 
     // Clear any existing timer for this order
@@ -95,12 +99,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       return;
     }
 
-    const createdTime = order.created_at ? new Date(order.created_at).getTime() : Date.now();
-    const ageMs = Date.now() - createdTime;
-    const GRACE_PERIOD_MS = process.env.NEXT_PUBLIC_GRACE_PERIOD_MS 
-      ? parseInt(process.env.NEXT_PUBLIC_GRACE_PERIOD_MS, 10) 
-      : 30000;
-    const delay = GRACE_PERIOD_MS - ageMs;
+    // Anchor on payment time for online orders, creation for COD. The same
+    // release instant gates the owner list and the server accept action.
+    const releaseAt = resolveReleaseAtMs(order, windowSeconds);
+    const delay = releaseAt === null ? 0 : releaseAt - Date.now();
 
     if (delay > 0) {
       // Schedule timeout to add to confirmedOrders once grace period ends
@@ -157,7 +159,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     try {
       const res = await getConfirmedOrders();
       if (res.success && res.data) {
-        res.data.map(toOrderRecord).forEach(processConfirmedOrder);
+        const windowSeconds = res.freeWindowSeconds ?? freeWindowSecondsRef.current;
+        freeWindowSecondsRef.current = windowSeconds;
+        res.data.map(toOrderRecord).forEach((order) => processConfirmedOrder(order, windowSeconds));
       }
     } catch (err) {
       logger.error('[AdminLayout] Failed to fetch confirmed orders:', err);
@@ -182,7 +186,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const pollInterval = setInterval(async () => {
       const res = await getConfirmedOrders();
       if (!cancelled && res.success && res.data) {
-        res.data.map(toOrderRecord).forEach(processConfirmedOrder);
+        const windowSeconds = res.freeWindowSeconds ?? freeWindowSecondsRef.current;
+        freeWindowSecondsRef.current = windowSeconds;
+        res.data.map(toOrderRecord).forEach((order) => processConfirmedOrder(order, windowSeconds));
       }
       if (!cancelled) {
         try {

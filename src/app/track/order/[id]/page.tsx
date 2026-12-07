@@ -367,6 +367,7 @@ export default function SingleOrderPage() {
             freeWindowSeconds={freeWindowSeconds}
             initialDeliveryCode={deliveryCode}
             createdAt={order.created_at}
+            paidAt={order.paid_at}
             serverNow={serverNow}
             riderLocationProp={riderLocation && riderLocation.success ? riderLocation.location : null}
             locationTsProp={riderLocation && riderLocation.success ? riderLocation.locationTs : null}

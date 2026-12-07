@@ -56,7 +56,7 @@ beforeEach(() => {
 describe('acceptOrder triggers rider push', () => {
   it('notifies after a successful transition to preparing', async () => {
     const settingsQ = makeQuery({ data: { prep_time_minutes: 20 } });
-    const orderQ = makeQuery({ data: { id: ORDER_ID, order_status: 'confirmed', lat: 24.81, lng: 79.36, distance_km: 3.9, duration_seconds: 600 } });
+    const orderQ = makeQuery({ data: { id: ORDER_ID, order_status: 'confirmed', lat: 24.81, lng: 79.36, distance_km: 3.9, duration_seconds: 600, created_at: new Date(Date.now() - 60_000).toISOString(), paid_at: null, payment_method: 'online' } });
     const updateQ = makeQuery({ data: { id: ORDER_ID, order_status: 'preparing' } });
     let call = 0;
     fromMock.mockImplementation(() => (call++ === 0 ? orderQ : call === 1 ? settingsQ : updateQ) as never);
@@ -69,7 +69,7 @@ describe('acceptOrder triggers rider push', () => {
 
   it('does not notify when the accept write fails', async () => {
     const settingsQ = makeQuery({ data: { prep_time_minutes: 20 } });
-    const orderQ = makeQuery({ data: { id: ORDER_ID, order_status: 'confirmed', lat: 24.81, lng: 79.36, distance_km: 3.9, duration_seconds: 600 } });
+    const orderQ = makeQuery({ data: { id: ORDER_ID, order_status: 'confirmed', lat: 24.81, lng: 79.36, distance_km: 3.9, duration_seconds: 600, created_at: new Date(Date.now() - 60_000).toISOString(), paid_at: null, payment_method: 'online' } });
     const updateQ = makeQuery({ data: null });
     let call = 0;
     fromMock.mockImplementation(() => (call++ === 0 ? orderQ : call === 1 ? settingsQ : updateQ) as never);

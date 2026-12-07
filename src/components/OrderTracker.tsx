@@ -10,6 +10,7 @@ import dynamic from 'next/dynamic';
 const LiveRiderMap = dynamic(() => import('@/components/LiveRiderMap'), { ssr: false });
 import { restaurant } from '../../config/restaurant';
 import type { CancelRefundPreview } from '@/lib/cancellation';
+import { resolveReleaseAnchorMs } from '@/lib/releaseWindow';
 import { formatINR } from '@/lib/money';
 import { TRACKER_MUTED_TEXT, TRACKER_MUTED_TEXT_ON_TINT, TRACKER_STEP_STYLES } from '@/lib/trackerTextStyles';
 
@@ -80,6 +81,7 @@ export default function OrderTracker({
   freeWindowSeconds = 30,
   initialDeliveryCode = null,
   createdAt = null,
+  paidAt = null,
   serverNow = null,
   riderLocationProp = undefined,
   locationTsProp = undefined,
@@ -117,6 +119,8 @@ export default function OrderTracker({
   freeWindowSeconds?: number;
   initialDeliveryCode?: string | null;
   createdAt?: string | null;
+  /** Payment capture time — the free-cancel countdown anchor for online orders. */
+  paidAt?: string | null;
   serverNow?: string | null;
   riderLocationProp?: { lat: number; lng: number } | null;
   locationTsProp?: string | null;
@@ -248,7 +252,12 @@ export default function OrderTracker({
       return;
     }
 
-    const createdTime = createdAt ? new Date(createdAt).getTime() : getServerTime();
+    const createdTime =
+      resolveReleaseAnchorMs({
+        payment_method: initialPaymentMethod,
+        paid_at: paidAt,
+        created_at: createdAt,
+      }) ?? getServerTime();
     const calculateTimeLeft = () => {
       const elapsed = getServerTime() - createdTime;
       const remaining = Math.max(0, Math.ceil((freeWindowMs - elapsed) / 1000));
@@ -269,7 +278,7 @@ export default function OrderTracker({
     }, 250);
 
     return () => clearInterval(timer);
-  }, [createdAt, status, getServerTime, freeWindowMs]);
+  }, [createdAt, paidAt, initialPaymentMethod, status, getServerTime, freeWindowMs]);
 
   const getStepStatus = (stepId: string, index: number) => {
     const currentIdx = steps.findIndex((s) => s.id === status);

@@ -215,4 +215,101 @@ describe('AdminLayout Electron Bell Triggers', () => {
 
     delete (window as unknown as Record<string, unknown>).electronAPI;
   });
+
+  it('anchors the bell countdown on paid_at and reveals Accept with it', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T10:00:00.000Z'));
+    try {
+      const win = window as unknown as { electronAPI: typeof mockElectronAPI };
+      win.electronAPI = mockElectronAPI;
+      mockElectronAPI.showBellWindow.mockClear();
+
+      vi.mocked(getConfirmedOrders).mockResolvedValueOnce({
+        success: true,
+        data: [
+          {
+            ...mockOrderData,
+            // Created 10 minutes ago, paid 20 seconds ago: only the payment
+            // anchor can keep this order inside the window.
+            created_at: '2026-12-06T09:50:00.000Z',
+            paid_at: '2026-12-06T09:59:40.000Z',
+          } as unknown as Database['public']['Tables']['orders']['Row'],
+        ],
+        freeWindowSeconds: 30,
+      });
+
+      await act(async () => {
+        render(
+          <AdminLayout>
+            <div>Content</div>
+          </AdminLayout>
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(mockElectronAPI.showBellWindow).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('new-order-popup')).toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+
+      // Bell/ring and the Accept button become available together.
+      expect(mockElectronAPI.showBellWindow).toHaveBeenCalled();
+      expect(screen.getByTestId('new-order-popup')).toBeInTheDocument();
+      expect(screen.getByText('Accept Order')).toBeInTheDocument();
+      // The stale "Auto-reject in 5 min" copy is gone (real default: 30 min).
+      expect(screen.getByText('Auto-reject if not accepted')).toBeInTheDocument();
+      expect(screen.queryByText(/Auto-reject in 5 min/i)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      delete (window as unknown as Record<string, unknown>).electronAPI;
+    }
+  });
+
+  it('drives the client countdown with the server-provided free-cancel window', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T10:00:00.000Z'));
+    try {
+      const win = window as unknown as { electronAPI: typeof mockElectronAPI };
+      win.electronAPI = mockElectronAPI;
+      mockElectronAPI.showBellWindow.mockClear();
+
+      vi.mocked(getConfirmedOrders).mockResolvedValueOnce({
+        success: true,
+        data: [
+          {
+            ...mockOrderData,
+            created_at: '2026-12-06T09:40:00.000Z',
+            paid_at: '2026-12-06T09:59:15.000Z', // 45 s ago
+          } as unknown as Database['public']['Tables']['orders']['Row'],
+        ],
+        freeWindowSeconds: 60,
+      });
+
+      await act(async () => {
+        render(
+          <AdminLayout>
+            <div>Content</div>
+          </AdminLayout>
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.queryByTestId('new-order-popup')).toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+
+      expect(screen.getByTestId('new-order-popup')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      delete (window as unknown as Record<string, unknown>).electronAPI;
+    }
+  });
 });

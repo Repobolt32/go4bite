@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { acceptOrder } from '@/app/actions/ownerActions';
+import { ORDER_NOT_RELEASED_ERROR } from '@/lib/cancellation';
 import { estimateRoadRoute } from '@/lib/batch';
 
 vi.mock('next/cache', () => ({
@@ -84,6 +85,9 @@ describe('owner acceptOrder — stored route data, no Google calls (BUG-060)', (
         total_amount: 350,
         distance_km: 2.9,
         duration_seconds: 480,
+        created_at: new Date(Date.now() - 60_000).toISOString(),
+        paid_at: null,
+        payment_method: 'online',
       },
       error: null,
     };
@@ -119,6 +123,9 @@ describe('owner acceptOrder — stored route data, no Google calls (BUG-060)', (
         total_amount: 350,
         distance_km: null,
         duration_seconds: null,
+        created_at: new Date(Date.now() - 60_000).toISOString(),
+        paid_at: null,
+        payment_method: 'online',
       },
       error: null,
     };
@@ -138,5 +145,124 @@ describe('owner acceptOrder — stored route data, no Google calls (BUG-060)', (
     expect(updatePayload!.distance_km).toBeCloseTo(est.distanceKm, 6);
     expect(updatePayload!.duration_seconds).toBe(Math.round(est.durationSeconds));
     expect(updatePayload!.eta_minutes).not.toBeNull();
+  });
+});
+
+describe('owner acceptOrder — owner release gate (issue #40)', () => {
+  const NOW = new Date('2026-12-06T10:00:00.000Z');
+  const baseOrder = {
+    id: ORDER_ID,
+    order_status: 'confirmed',
+    lat: DEST.lat,
+    lng: DEST.lng,
+    total_amount: 350,
+    distance_km: 2.9,
+    duration_seconds: 480,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('refuses acceptance at 29.9 s after payment with a stable error and no write', async () => {
+    program([
+      {
+        outcome: {
+          data: {
+            ...baseOrder,
+            created_at: '2026-12-06T09:59:00.000Z',
+            paid_at: '2026-12-06T09:59:30.100Z',
+            payment_method: 'online',
+          },
+          error: null,
+        },
+      },
+    ]);
+
+    const result = await acceptOrder(ORDER_ID);
+
+    expect(result).toEqual({
+      success: false,
+      error: ORDER_NOT_RELEASED_ERROR,
+      code: 'ORDER_NOT_RELEASED',
+    });
+    expect(updatePayload).toBeNull();
+    expect(fromMock).not.toHaveBeenCalledWith('restaurant_settings');
+  });
+
+  it('allows acceptance at exactly 30.0 s after payment', async () => {
+    program([
+      {
+        outcome: {
+          data: {
+            ...baseOrder,
+            created_at: '2026-12-06T09:50:00.000Z',
+            paid_at: '2026-12-06T09:59:30.000Z',
+            payment_method: 'online',
+          },
+          error: null,
+        },
+      },
+      {
+        outcome: { data: { id: ORDER_ID }, error: null },
+        onUpdate: (p) => { updatePayload = p; },
+      },
+    ]);
+
+    const result = await acceptOrder(ORDER_ID);
+
+    expect(result.success).toBe(true);
+    expect(updatePayload!.order_status).toBe('preparing');
+  });
+
+  it('refuses COD at 29.9 s from creation even when paid_at is recent', async () => {
+    program([
+      {
+        outcome: {
+          data: {
+            ...baseOrder,
+            created_at: '2026-12-06T09:59:30.100Z',
+            paid_at: '2026-12-06T09:59:59.000Z',
+            payment_method: 'cod',
+          },
+          error: null,
+        },
+      },
+    ]);
+
+    const result = await acceptOrder(ORDER_ID);
+
+    expect(result.success).toBe(false);
+    expect((result as { code?: string }).code).toBe('ORDER_NOT_RELEASED');
+    expect(updatePayload).toBeNull();
+  });
+
+  it('allows COD at 30.0 s from creation', async () => {
+    program([
+      {
+        outcome: {
+          data: {
+            ...baseOrder,
+            created_at: '2026-12-06T09:59:30.000Z',
+            paid_at: null,
+            payment_method: 'cod',
+          },
+          error: null,
+        },
+      },
+      {
+        outcome: { data: { id: ORDER_ID }, error: null },
+        onUpdate: (p) => { updatePayload = p; },
+      },
+    ]);
+
+    const result = await acceptOrder(ORDER_ID);
+
+    expect(result.success).toBe(true);
   });
 });

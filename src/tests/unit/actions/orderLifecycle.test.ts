@@ -705,7 +705,7 @@ describe('Order Lifecycle State Machine Tests', () => {
   describe('ownerAcceptOrder', () => {
     it('should transition confirmed → preparing', async () => {
       mocks.mockSingle
-        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'confirmed', lat: 24.79, lng: 85.01, total_amount: 400 }, error: null }) // SELECT lookup
+        .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'confirmed', lat: 24.79, lng: 85.01, total_amount: 400, created_at: new Date(Date.now() - 60_000).toISOString(), paid_at: null, payment_method: 'online' }, error: null }) // SELECT lookup
         .mockResolvedValueOnce({ data: { prep_time_minutes: 20 }, error: null }) // settings lookup
         .mockResolvedValueOnce({ data: { id: VALID_ORDER_ID, order_status: 'preparing' }, error: null }); // UPDATE result
 
@@ -754,6 +754,9 @@ describe('Order Lifecycle State Machine Tests', () => {
             total_amount: 400,
             distance_km: null,
             duration_seconds: null,
+            created_at: new Date(Date.now() - 60_000).toISOString(),
+            paid_at: null,
+            payment_method: 'online',
           },
           error: null,
         }) // SELECT lookup
