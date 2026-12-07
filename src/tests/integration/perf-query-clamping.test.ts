@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { getCancelledOrdersPageData } from '@/app/admin/cancelled-orders/page';
 import { loadHomeMenu, MENU_ITEM_PERF_COLUMNS } from '@/lib/homeMenu';
+import { OWNER_ORDER_COLUMNS, OWNER_ORDER_COLUMN_LIST } from '@/lib/ownerOrderColumns';
 import { supabase } from '@/lib/supabase';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
 
 const ALLOWED_MENU_COLUMNS = new Set([
   'id',
@@ -58,6 +60,30 @@ describe('perf-query-clamping integration (T1.3, T4.4)', () => {
     if (data) {
       expect(Array.isArray(data.categories)).toBe(true);
       expect(Array.isArray(data.items)).toBe(true);
+    }
+  });
+
+  it('Ticket 08: OWNER_ORDER_COLUMNS selects only rendered fields and excludes route_polyline', async () => {
+    const allowed = new Set<string>(OWNER_ORDER_COLUMN_LIST);
+    const requested = OWNER_ORDER_COLUMNS.split(',').map((c) => c.trim());
+    expect(requested).not.toContain('*');
+    expect(allowed.has('route_polyline')).toBe(false);
+    expect(allowed.has('delivery_code_encrypted')).toBe(false);
+
+    const res = await supabaseAdmin
+      .from('orders')
+      .select(OWNER_ORDER_COLUMNS)
+      .is('deleted_at', null)
+      .limit(5);
+    expect(res.error).toBeNull();
+    expect(res.data).toBeDefined();
+
+    for (const row of res.data ?? []) {
+      const keys = Object.keys(row);
+      expect(keys).not.toContain('route_polyline');
+      for (const key of keys) {
+        expect(allowed.has(key)).toBe(true);
+      }
     }
   });
 });
