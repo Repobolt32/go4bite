@@ -187,7 +187,7 @@ describe('updateOrderStatus stage-aware refund', () => {
     );
   });
 
-  it('issues a handback OTP and defers refund when stage-3 creates a return record with rider assigned', async () => {
+  it('issues a handback OTP and starts refund immediately when stage-3 creates a return record with rider assigned', async () => {
     const riderId = '11111111-2222-3333-4444-555555555555';
     const orderReturnInsert = vi.fn().mockResolvedValue({ error: null });
     mocks.mockFrom
@@ -217,7 +217,7 @@ describe('updateOrderStatus stage-aware refund', () => {
     expect(result.success).toBe(true);
     expect(orderReturnInsert).toHaveBeenCalled();
     expect(returnOtpMocks.mockEnsureReturnOtp).toHaveBeenCalledWith(VALID_ORDER);
-    expect(ownerMocks.mockInitiateRefund).not.toHaveBeenCalled();
+    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 200);
   });
 
   it('uses stored tax in exclusive mode and refunds total minus delivery (210, refunding food GST) for stage-3 without profile query', async () => {
@@ -293,7 +293,7 @@ describe('updateOrderStatus stage-aware refund', () => {
     expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 170);
   });
 
-  it('holds stage-3 refund with a held-refund warning and skips OTP when order_returns insert fails', async () => {
+  it('still starts stage-3 refund with a warning and skips OTP when order_returns insert fails', async () => {
     const riderId = '11111111-2222-3333-4444-555555555555';
     const orderReturnInsert = vi.fn().mockResolvedValue({ error: { message: 'db write error', code: 'XX000' } });
     mocks.mockFrom
@@ -321,8 +321,8 @@ describe('updateOrderStatus stage-aware refund', () => {
     const result = await updateOrderStatus(VALID_ORDER, 'cancelled', 'customer walk-off');
 
     expect(result.success).toBe(true);
-    expect(result.warning).toContain('held until the return is recorded');
-    expect(ownerMocks.mockInitiateRefund).not.toHaveBeenCalled();
+    expect(result.warning).toMatch(/return record failed/i);
+    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 200);
     expect(returnOtpMocks.mockEnsureReturnOtp).not.toHaveBeenCalled();
   });
 });

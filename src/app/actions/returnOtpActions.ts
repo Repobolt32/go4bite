@@ -64,7 +64,7 @@ export async function getOrderReturnOtp(orderId: string): Promise<ActionResult<{
   }
 }
 
-/** R-2/R-3: rider verifies the handover; stamps handed_back_at, never resolves. */
+/** Marks the return returned (status, who, when) on verified handback; never touches refunds. */
 export async function verifyReturnHandbackOtp(
   sessionToken: string, orderId: string, code: string
 ): Promise<ActionResult> {
@@ -116,9 +116,15 @@ export async function verifyReturnHandbackOtp(
       return { success: false, error: 'Wrong code — check with the restaurant' };
     }
 
+    const nowIso = new Date().toISOString();
     const { error: stampError } = await supabaseAdmin
       .from('order_returns')
-      .update({ handed_back_at: new Date().toISOString() })
+      .update({
+        status: 'returned',
+        confirmed_by: 'rider',
+        confirmed_at: nowIso,
+        handed_back_at: nowIso,
+      })
       .eq('order_id', orderId)
       .eq('status', 'pending')
       .is('handed_back_at', null);

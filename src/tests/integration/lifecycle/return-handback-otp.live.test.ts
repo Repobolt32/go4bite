@@ -7,6 +7,7 @@ import {
   forceCloseReturn,
 } from '@/app/actions/ownerActions';
 import { updateOrderStatus } from '@/app/actions/adminActions';
+import { settleWeeklyPayout } from '@/app/actions/settlementActions';
 import { loginRider, acceptOrder as riderAcceptOrder } from '@/app/actions/riderActions';
 import { getOrderReturnOtp, verifyReturnHandbackOtp } from '@/app/actions/returnOtpActions';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
@@ -45,6 +46,7 @@ vi.mock('next/headers', () => ({
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
+  unstable_cache: <T,>(fn: T) => fn,
 }));
 
 const TAG = `rhob${Date.now().toString(36)}`;
@@ -133,7 +135,13 @@ describe('return handback OTP (live)', () => {
       lng: 85.01,
     });
     expect(result.success).toBe(true);
-    return (result as { success: true; data: { id: string } }).data.id;
+    const id = (result as { success: true; data: { id: string } }).data.id;
+    // Backdate created_at past the 30s free-cancel window so ownerAcceptOrder succeeds.
+    await supabase
+      .from('orders')
+      .update({ created_at: new Date(Date.now() - 2 * 60_000).toISOString() })
+      .eq('id', id);
+    return id;
   }
 
   function wrongCode(): string {
@@ -269,16 +277,18 @@ describe('return handback OTP (live)', () => {
     expect(rotated?.otp_code_enc).toMatch(/^v1\./);
   }, 30000);
 
-  it('correct code stamps handed_back_at exactly once', async () => {
+  it('correct code marks the return returned (status, who, when) and stamps handed_back_at exactly once', async () => {
     const verified = await verifyReturnHandbackOtp(riderToken, orderId as string, otpCode);
     expect(verified.success).toBe(true);
 
     const { data: first } = await supabase
       .from('order_returns')
-      .select('status, handed_back_at')
+      .select('status, confirmed_by, confirmed_at, handed_back_at')
       .eq('order_id', orderId)
       .single();
-    expect(first?.status).toBe('pending');
+    expect(first?.status).toBe('returned');
+    expect(first?.confirmed_by).toBe('rider');
+    expect(first?.confirmed_at).toBeTruthy();
     expect(first?.handed_back_at).toBeTruthy();
     handedBackAt = first?.handed_back_at as string;
 
@@ -287,10 +297,43 @@ describe('return handback OTP (live)', () => {
 
     const { data: second } = await supabase
       .from('order_returns')
-      .select('handed_back_at')
+      .select('status, handed_back_at')
       .eq('order_id', orderId)
       .single();
+    expect(second?.status).toBe('returned');
     expect(second?.handed_back_at).toBe(handedBackAt);
+  }, 30000);
+
+  it('settlement after returned handback pays the return leg (plus cancelled leg)', async () => {
+    const { data: ret } = await supabase
+      .from('order_returns')
+      .select('return_leg_earning')
+      .eq('order_id', orderId)
+      .single();
+    const { data: ord } = await supabase
+      .from('orders')
+      .select('rider_earning')
+      .eq('id', orderId)
+      .single();
+
+    const istNow = new Date(Date.now() + 5.5 * 3600_000);
+    const day = istNow.getUTCDay();
+    const mondayOffset = day === 0 ? -6 : 1 - day;
+    const monday = new Date(istNow);
+    monday.setUTCDate(istNow.getUTCDate() + mondayOffset);
+    const sunday = new Date(monday);
+    sunday.setUTCDate(monday.getUTCDate() + 6);
+    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+
+    const settled = await settleWeeklyPayout({
+      riderId: riderId as string,
+      weekStart: fmt(monday),
+      weekEnd: fmt(sunday),
+      notes: `RHOB settle ${TAG}`,
+    });
+    expect(settled.success).toBe(true);
+    const expectedTotal = Number(ret?.return_leg_earning ?? 0) + Number(ord?.rider_earning ?? 0);
+    expect(Number((settled.data as { total_earnings?: number })?.total_earnings)).toBe(expectedTotal);
   }, 30000);
 
   it('forceCloseReturn refuses a fresh return and closes a stale one with a penalty', async () => {

@@ -156,21 +156,6 @@ export async function runRefundRecovery(): Promise<{ success: boolean; error?: s
         held++;
         continue;
       }
-      if (
-        (order as { cancellation_stage?: number | null }).cancellation_stage === 3 &&
-        (order as { rider_id?: string | null }).rider_id
-      ) {
-        const { data: returnRow, error: returnErr } = await supabaseAdmin
-          .from('order_returns')
-          .select('status')
-          .eq('order_id', order.id)
-          .maybeSingle();
-        const returnStatus = (returnRow as { status?: string | null } | null)?.status;
-        if (returnErr || (returnStatus !== 'returned' && returnStatus !== 'force_closed')) {
-          held++;
-          continue;
-        }
-      }
       if (!order.razorpay_payment_id) continue;
       const razorpay = await loadRazorpayClient(order.restaurant_id ?? null);
       if (!razorpay) {

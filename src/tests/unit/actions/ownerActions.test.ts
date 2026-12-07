@@ -2922,7 +2922,7 @@ describe('ownerActions', () => {
       expect(result.error).toBe('read failed');
     });
 
-    it('holds a stage-3 refund whose return row is still pending', async () => {
+    it('retries a failed stage-3 refund even while its return row is still pending', async () => {
       const staleOrder = {
         id: 'b2222222-2222-4222-8222-222222222222',
         razorpay_payment_id: 'pay_hold',
@@ -2936,31 +2936,58 @@ describe('ownerActions', () => {
         updated_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
       };
 
-      mocks.mockFrom
-        .mockReturnValueOnce({
-          select: mocks.mockSelect.mockReturnValueOnce({
-            eq: () => Promise.resolve({ data: [], error: null }),
-          }),
-        } as unknown as ReturnType<typeof mocks.mockFrom>)
-        .mockReturnValueOnce({
-          select: mocks.mockSelect.mockReturnValueOnce({
-            eq: () => ({ lt: () => Promise.resolve({ data: [staleOrder], error: null }) }),
-          }),
-        } as unknown as ReturnType<typeof mocks.mockFrom>)
-        .mockReturnValueOnce({
-          select: mocks.mockSelect.mockReturnValueOnce({
-            eq: () => ({
-              maybeSingle: () => Promise.resolve({ data: { status: 'pending' }, error: null }),
+      rzpFactory.getRazorpayClient.mockResolvedValue({ payments: razorpayMocks.payments });
+      razorpayMocks.payments.fetch.mockResolvedValueOnce({
+        amount: 24000,
+        amount_refunded: 0,
+        fee: 566,
+      });
+      razorpayMocks.payments.refund.mockResolvedValueOnce({ id: 'rfnd_pending_ret', status: 'processed' });
+
+      let orderSelectCalls = 0;
+      mocks.mockFrom.mockImplementation((table: string) => {
+        if (table === 'order_returns') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({ data: { status: 'pending' }, error: null }),
+              }),
             }),
+          } as unknown as ReturnType<typeof mocks.mockFrom>;
+        }
+        return {
+          select: vi.fn().mockImplementation(() => {
+            orderSelectCalls += 1;
+            return orderSelectCalls === 1
+              ? { eq: vi.fn().mockResolvedValue({ data: [], error: null }) }
+              : {
+                  eq: vi.fn().mockReturnValue({
+                    lt: vi.fn().mockResolvedValue({ data: [staleOrder], error: null }),
+                  }),
+                };
           }),
-        } as unknown as ReturnType<typeof mocks.mockFrom>);
+          update: vi.fn().mockReturnValue({
+            eq: vi.fn().mockImplementation(() => ({
+              eq: vi.fn().mockReturnValue({
+                select: vi.fn().mockReturnValue({
+                  single: vi.fn().mockResolvedValue({ data: { id: staleOrder.id }, error: null }),
+                }),
+              }),
+              then: (resolve: (v: unknown) => void) => resolve({ error: null, count: 1 }),
+            })),
+          }),
+        } as unknown as ReturnType<typeof mocks.mockFrom>;
+      });
 
       const { runRefundRecovery } = await import('@/lib/refundRecovery');
       const result = await runRefundRecovery();
 
       expect(result.success).toBe(true);
-      expect((result as { held?: number }).held).toBe(1);
-      expect(razorpayMocks.payments.refund).not.toHaveBeenCalled();
+      expect(result.autoRefunded).toBe(1);
+      expect(razorpayMocks.payments.refund).toHaveBeenCalledWith('pay_hold', {
+        amount: 19434,
+        speed: 'normal',
+      });
     });
 
     it('nets payment.fee from a returned stage-3 order refund in runRefundRecovery', async () => {

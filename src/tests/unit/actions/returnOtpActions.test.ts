@@ -111,7 +111,7 @@ describe('ensureReturnOtp / getOrderReturnOtp / verifyReturnHandbackOtp', () => 
     expect(onlyChain.upsert).not.toHaveBeenCalled();
   });
 
-  it('verifyReturnHandbackOtp stamps handed_back_at and does NOT resolve the return', async () => {
+  it('verifyReturnHandbackOtp marks the return returned with confirmed_by, confirmed_at, and handed_back_at', async () => {
     const { hashPickupOtp } = await import('@/lib/pickupOtp');
     const otpRow = { otp_code: hashPickupOtp('654321', ORDER), attempts: 0, locked_until: null, expires_at: new Date(Date.now() + 60_000).toISOString() };
     const retRow = { id: 'ret-1', rider_id: 'rider-1', status: 'pending', handed_back_at: null };
@@ -129,12 +129,14 @@ describe('ensureReturnOtp / getOrderReturnOtp / verifyReturnHandbackOtp', () => 
     });
     const res = await verifyReturnHandbackOtp('tok', ORDER, '654321');
     expect(res.success).toBe(true);
-    // The update must set handed_back_at but never status.
     expect(updateQ.update).toHaveBeenCalledWith(
-      expect.objectContaining({ handed_back_at: expect.any(String) })
+      expect.objectContaining({
+        status: 'returned',
+        confirmed_by: 'rider',
+        confirmed_at: expect.any(String),
+        handed_back_at: expect.any(String),
+      })
     );
-    const updateArg = (updateQ.update as vi.Mock).mock.calls[0][0] as Record<string, unknown>;
-    expect(updateArg.status).toBeUndefined();
   });
 
   it('rejects a wrong code and increments attempts', async () => {
