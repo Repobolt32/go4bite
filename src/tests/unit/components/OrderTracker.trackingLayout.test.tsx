@@ -21,7 +21,7 @@ vi.mock('@/app/actions/trackActions', () => ({
   getRiderLocationForOrder: mocks.mockGetRiderLocationForOrder,
 }));
 
-vi.mock('../../config/restaurant', () => ({
+vi.mock('../../../../config/restaurant', () => ({
   restaurant: { name: 'Resto', phone: '+919999988888' },
 }));
 
