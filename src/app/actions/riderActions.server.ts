@@ -34,6 +34,7 @@ import {
 } from '@/lib/pickupCode';
 import { ensureOrderRoutePolyline } from '@/lib/orderRoute';
 import { withTimeout } from '@/lib/withTimeout';
+import { resolveRiderProfileLock, RIDER_PROFILE_LOCK_ERROR } from '@/lib/cancellation';
 import { getCurrentMonthRange, getCurrentWeekRange } from '@/lib/weekRange';
 import type { OrderRecord } from '@/types/orders';
 
@@ -52,13 +53,18 @@ const DELIVERY_LOCATION_MAX_AGE_MS = 60_000;
 
 
 /**
- * Part C: true when the rider row (fetched with an `order_returns(id, status)`
- * embed) carries a pending handback. Embedding keeps the gate to the single
- * rider fetch already made by the caller — no extra round trip per poll.
+ * Ticket 11: lock gate evaluated from the single rider fetch (with embedded
+ * `order_returns(id, status, created_at)` and `outstanding_penalty_debt`).
  */
-function riderHasPendingReturn(rider: unknown): boolean {
-  const returns = (rider as { order_returns?: { status?: string | null }[] | null } | null)?.order_returns;
-  return Array.isArray(returns) && returns.some((r) => r?.status === 'pending');
+function isRiderLockedForOffers(rider: unknown): boolean {
+  const r = rider as {
+    outstanding_penalty_debt?: number | null;
+    order_returns?: { status?: string | null; created_at?: string | null }[] | null;
+  } | null;
+  return resolveRiderProfileLock({
+    outstandingPenaltyDebt: r?.outstanding_penalty_debt,
+    returns: r?.order_returns,
+  }).locked;
 }
 
 /** Part C: pending return legs assigned to the rider (for the return UI). */
@@ -358,7 +364,7 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
 
   const { data: rider } = await supabaseAdmin
     .from('riders')
-    .select('phone, is_online, order_returns(id, status)')
+    .select('phone, is_online, outstanding_penalty_debt, order_returns(id, status, created_at)')
     .eq('id', riderId)
     .single();
 
@@ -366,9 +372,9 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     return { success: false, error: 'Rider is offline' };
   }
 
-  // Part C: block new accepts while a food-return handback is pending.
-  if (riderHasPendingReturn(rider)) {
-    return { success: false, error: 'Returning an order - finish the handback first' };
+  // Ticket 11: refuse new accepts when penalty debt > 0 or a pending return exceeded SLA.
+  if (isRiderLockedForOffers(rider)) {
+    return { success: false, error: RIDER_PROFILE_LOCK_ERROR };
   }
 
   // Solo-only FCFS: enforce the 2-active-order cap. No batch creation here —
@@ -1232,11 +1238,22 @@ export async function getOffersForRider(
 
     const { data: riderRow, error: riderErr } = await (supabaseAdmin as unknown as {
       from: (t: string) => {
-        select: (cols: string) => { eq: (c: string, v: string) => { single: () => Promise<{ data: { is_online?: boolean | null; order_returns?: { status?: string | null }[] | null } | null; error: unknown }> } };
+        select: (cols: string) => {
+          eq: (c: string, v: string) => {
+            single: () => Promise<{
+              data: {
+                is_online?: boolean | null;
+                outstanding_penalty_debt?: number | null;
+                order_returns?: { status?: string | null; created_at?: string | null }[] | null;
+              } | null;
+              error: unknown;
+            }>;
+          };
+        };
       };
     })
       .from('riders')
-      .select('is_online, order_returns(id, status)')
+      .select('is_online, outstanding_penalty_debt, order_returns(id, status, created_at)')
       .eq('id', riderId)
       .single();
 
@@ -1249,8 +1266,8 @@ export async function getOffersForRider(
       return { success: true, data: [] };
     }
 
-    // Part C: no new offers while a food-return handback is pending.
-    if (riderHasPendingReturn(riderRow)) {
+    // Ticket 11: no new offers while rider profile is locked (debt > 0 or overdue pending return).
+    if (isRiderLockedForOffers(riderRow)) {
       return { success: true, data: [] };
     }
 

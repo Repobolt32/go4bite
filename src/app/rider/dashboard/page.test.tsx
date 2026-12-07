@@ -2,6 +2,7 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import RiderDashboardPage from './page';
 import { markOrderAsDeliveredRider, updateLocation } from '@/app/actions/riderActions';
+import { RETURN_FORCE_CLOSE_MINUTES } from '@/lib/cancellation';
 
 const mocks = vi.hoisted(() => ({
   getRiderActiveOrder: vi.fn(),
@@ -961,5 +962,61 @@ describe('RiderDashboardPage', () => {
     );
     expect(JSON.stringify(localStorage)).not.toContain('246810');
     expect(JSON.stringify(sessionStorage)).not.toContain('246810');
+  });
+
+  describe('profile lock banner (Ticket 11)', () => {
+    it('keeps rider logged in and renders a non-dismissible lock banner when outstandingPenaltyDebt > 0', async () => {
+      mocks.getRiderDashboardData.mockResolvedValue({
+        success: true,
+        stats: { ...defaultStats, outstandingPenaltyDebt: 140 },
+        activeOrders: [],
+        pendingReturns: [],
+        penaltyNotice: null,
+        authExpired: false,
+      });
+
+      render(<RiderDashboardPage />);
+      const banner = await screen.findByTestId('profile-lock-banner');
+      expect(banner.textContent).toMatch(/140/);
+      expect(banner.textContent).toMatch(/settle/i);
+      expect(screen.getByTestId('terminal-view')).toBeInTheDocument();
+
+      const viewEarningsBtn = screen.getByRole('button', { name: /view earnings/i });
+      fireEvent.click(viewEarningsBtn);
+      expect(await screen.findByTestId('earnings-view')).toBeInTheDocument();
+    });
+
+    it('renders profile-lock-banner when a pending return exceeds RETURN_FORCE_CLOSE_MINUTES', async () => {
+      const overdueIso = new Date(Date.now() - (RETURN_FORCE_CLOSE_MINUTES + 2) * 60_000).toISOString();
+      mocks.getRiderDashboardData.mockResolvedValue({
+        success: true,
+        stats: { ...defaultStats, outstandingPenaltyDebt: 0 },
+        activeOrders: [],
+        pendingReturns: [{ returnId: 'ret-1', orderId: 'ord-1', createdAt: overdueIso }],
+        penaltyNotice: null,
+        authExpired: false,
+      });
+
+      render(<RiderDashboardPage />);
+      const banner = await screen.findByTestId('profile-lock-banner');
+      expect(banner.textContent).toMatch(/overdue|return/i);
+    });
+
+    it('hides profile-lock-banner when unlocked (0 debt and pending return within SLA)', async () => {
+      const freshIso = new Date(Date.now() - 60_000).toISOString();
+      mocks.getRiderDashboardData.mockResolvedValue({
+        success: true,
+        stats: { ...defaultStats, outstandingPenaltyDebt: 0 },
+        activeOrders: [],
+        pendingReturns: [{ returnId: 'ret-1', orderId: 'ord-1', createdAt: freshIso }],
+        penaltyNotice: null,
+        authExpired: false,
+      });
+
+      render(<RiderDashboardPage />);
+      await screen.findByTestId('terminal-view');
+      await waitFor(() => expect(mocks.getRiderDashboardData).toHaveBeenCalled());
+      expect(screen.queryByTestId('profile-lock-banner')).not.toBeInTheDocument();
+    });
   });
 });

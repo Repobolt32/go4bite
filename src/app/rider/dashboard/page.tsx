@@ -26,6 +26,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { readDashCache, writeDashCache, clearDashCache } from '@/lib/riderDashCache';
 import { hideRiderSplash } from '@/lib/capacitorSplash';
 import { withTimeout } from '@/lib/withTimeout';
+import { resolveRiderProfileLock } from '@/lib/cancellation';
 
 interface RiderSession {
   id: string;
@@ -42,6 +43,7 @@ interface RiderStats {
   todayDistanceKm: number;
   weekEarnings?: number;
   weekDeliveries?: number;
+  outstandingPenaltyDebt?: number;
 }
 
 interface ActiveOrder {
@@ -520,6 +522,40 @@ export default function RiderDashboardPage() {
           </button>
         </div>
       </header>
+
+      {(() => {
+        const profileLock = resolveRiderProfileLock({
+          outstandingPenaltyDebt: stats?.outstandingPenaltyDebt,
+          returns: pendingReturns,
+        });
+        if (!profileLock.locked) return null;
+        return (
+          <div
+            data-testid="profile-lock-banner"
+            role="alert"
+            className="mb-6 bg-[#252525] border border-[#E23744]/50 border-l-4 border-l-[#E23744] rounded-2xl p-4 flex items-start gap-3"
+          >
+            <AlertCircle className="w-5 h-5 text-[#E23744] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-white">
+                Account Locked — New Orders Paused
+              </p>
+              <p className="text-xs text-[#D4D4D4] mt-1">
+                {profileLock.reason === 'debt'
+                  ? `You have an outstanding penalty debt of ₹${profileLock.outstandingPenaltyDebt.toFixed(0)}. Settle your penalty debt or return pending food before taking new orders.`
+                  : 'You have an overdue food-return handback. Return the food to the restaurant before taking new orders.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('earnings')}
+                className="mt-2.5 inline-flex items-center px-3 py-1.5 rounded-lg bg-[#E23744] text-white text-xs font-semibold hover:bg-[#c82d39] transition-colors"
+              >
+                View Earnings
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {penaltyNotice && penaltyNotice.total > 0 && !penaltyDismissed && (
         <div
