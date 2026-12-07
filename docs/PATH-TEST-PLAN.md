@@ -15,8 +15,8 @@ desktop failure-path plan; Part B from the clone-verification session.
 
 ## How to run (agent instructions)
 
-Repo: `E:\desktop\go4bite\go4bite-code` · Test project ref: `klvrllsgmcgzohogcwxq`
-(creds in `.env.e2e`, git-ignored).
+Repo: `E:\desktop\go4bite\go4bite-code` · Supabase target: whatever `NEXT_PUBLIC_SUPABASE_URL`
+in `.env` resolves to (shared with local dev; `.env.e2e` adds E2E-only keys, not a separate project).
 
 - Env vars do NOT persist between shell calls — re-hydrate in the SAME invocation:
   `Get-Content .env.e2e | ForEach-Object { if ($_ -match '^([^#][^=]+)=(.+)$') { Set-Item -Path "env:$($matches[1])" -Value $matches[2] } }`

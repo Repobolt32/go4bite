@@ -720,7 +720,7 @@ npm run verify:static
 npm run build
 ```
 
-E2E (`rider-gps-refresh.spec.ts`) needs a configured test Supabase; do not claim it ran otherwise.
+E2E (`rider-gps-refresh.spec.ts`) needs a configured Supabase target; do not claim it ran otherwise.
 
 ### Post-fix manual retests
 

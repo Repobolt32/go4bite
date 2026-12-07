@@ -82,7 +82,7 @@ Any checkable claim — versions, CLIs, APIs, repos, prices, benchmarks, doc con
 `.github/workflows/ci.yml` = enforcement:
 
 - `quality` every PR/push — `npm ci`, lint, `verify:static`, unit, build (placeholder env). Required check in branch protection.
-- `smoke` PR when `vars.E2E_ENABLED=true` — dedicated test Supabase only, never prod.
+- `smoke` PR when `vars.E2E_ENABLED=true`; `full-e2e` on `workflow_dispatch` only. Both run against the project configured by the repo secrets (this clone's Supabase), so specs must create and clean up only their own rows.
 - `integration` nightly when `vars.INTEGRATION_ENABLED=true` — fail if suite silently skipped (DB unconfigured).
 
 Green local ≠ gate unless CI enforces. Never merge with red `quality`/`smoke`.

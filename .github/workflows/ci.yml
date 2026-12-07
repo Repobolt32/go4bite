@@ -88,11 +88,11 @@ jobs:
 
   full-e2e:
     name: Playwright full suite (on demand)
-    # The full local suite takes ~30-45 min and mutates a real test database.
+    # The full suite takes ~30-45 min and mutates the configured database.
     # Dispatch it explicitly; it is not part of the PR gate.
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
