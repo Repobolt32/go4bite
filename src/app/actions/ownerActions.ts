@@ -27,7 +27,7 @@ import {
   RETURN_FORCE_CLOSE_MINUTES,
   isReleasedForOwner,
 } from '@/lib/cancellation';
-import type { Database } from '@/types/database.types';
+import { OWNER_ORDER_COLUMNS, type OwnerOrderRow } from '@/lib/ownerOrderColumns';
 import { envInt } from '@/lib/envNumber';
 import { executeRefund } from '@/lib/refundExecution';
 import { runRefundRecovery } from '@/lib/refundRecovery';
@@ -1506,19 +1506,27 @@ export async function updatePrepTime(minutes: number) {
   return { success: true };
 }
 
-export async function getOrdersForOwner(statusFilter?: string, query?: string) {
+export async function getOrdersForOwner(
+  statusFilter?: string,
+  query?: string,
+  updatedSince?: string,
+): Promise<{ success: boolean; data?: OwnerOrderRow[]; error?: string }> {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
 
   let queryBuilder = supabaseAdmin
     .from('orders')
-    .select('*')
+    .select(OWNER_ORDER_COLUMNS)
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .limit(50);
 
   if (statusFilter) {
     queryBuilder = queryBuilder.eq('order_status', statusFilter);
+  }
+
+  if (updatedSince && Number.isFinite(Date.parse(updatedSince))) {
+    queryBuilder = queryBuilder.gte('updated_at', updatedSince);
   }
 
   // Owner-dashboard search (?q=): same filter the page applies to
@@ -1533,7 +1541,8 @@ export async function getOrdersForOwner(statusFilter?: string, query?: string) {
 
   // Confirmed orders stay hidden until the shared release predicate says the
   // customer's free-cancel window is over (issue #40).
-  const rows = (data || []).filter(
+  const typedData = (data ?? []) as unknown as OwnerOrderRow[];
+  const rows = typedData.filter(
     (order) => order.order_status !== 'confirmed' || isReleasedForOwner(order),
   );
   return { success: true, data: rows };
@@ -1541,7 +1550,7 @@ export async function getOrdersForOwner(statusFilter?: string, query?: string) {
 
 export async function getConfirmedOrders(): Promise<{
   success: boolean;
-  data?: Database['public']['Tables']['orders']['Row'][];
+  data?: OwnerOrderRow[];
   error?: string;
   freeWindowSeconds?: number;
 }> {
@@ -1550,7 +1559,7 @@ export async function getConfirmedOrders(): Promise<{
 
   const { data } = await supabaseAdmin
     .from('orders')
-    .select('*')
+    .select(OWNER_ORDER_COLUMNS)
     .is('deleted_at', null)
     .eq('order_status', 'confirmed')
     .order('created_at', { ascending: true });
@@ -1558,7 +1567,8 @@ export async function getConfirmedOrders(): Promise<{
   // Same release rule as the owner list — the bell/ring and the Accept
   // button become available at the same moment (issue #40).
   const nowMs = Date.now();
-  const rows = (data || []).filter((order) => isReleasedForOwner(order, nowMs));
+  const typedData = (data ?? []) as unknown as OwnerOrderRow[];
+  const rows = typedData.filter((order) => isReleasedForOwner(order, nowMs));
 
   return { success: true, data: rows, freeWindowSeconds: CANCEL_FREE_WINDOW_SECONDS };
 }
