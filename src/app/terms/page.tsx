@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
+import { restaurant } from '../../../config/restaurant';
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
   description: 'Terms of service for ordering food online.',
 };
 
-const restaurantName = process.env.NEXT_PUBLIC_RESTO_NAME || 'this restaurant';
-const contactPhone = process.env.NEXT_PUBLIC_RESTO_PHONE || '';
+const contactPhone = restaurant.phone;
+const telHref = contactPhone ? `tel:${contactPhone.replace(/\s/g, '')}` : null;
 
 export default function TermsPage() {
   return (
@@ -18,7 +19,7 @@ export default function TermsPage() {
         </header>
 
         <p>
-          These terms apply to orders placed with {restaurantName} through this website. By placing
+          These terms apply to orders placed with {restaurant.name} through this website. By placing
           an order you agree to these terms.
         </p>
 
@@ -59,8 +60,16 @@ export default function TermsPage() {
         <section className="space-y-2">
           <h2 className="text-lg font-bold text-gray-900">Contact</h2>
           <p>
-            Questions about an order? Contact {restaurantName}
-            {contactPhone ? ` at ${contactPhone}` : ''}.
+            Questions about an order? Contact {restaurant.name}
+            {contactPhone && telHref ? (
+              <>
+                {' at '}
+                <a href={telHref} className="text-blue-700 underline">
+                  {contactPhone}
+                </a>
+              </>
+            ) : null}
+            .
           </p>
         </section>
       </article>

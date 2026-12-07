@@ -54,10 +54,11 @@ async function mockCheckoutGeolocation(page: Page): Promise<void> {
 }
 
 test.beforeAll(async () => {
+  // Only riders created by earlier runs of THIS spec (its own username tag).
   const { data: existingRiders } = await supabase
     .from('riders')
     .select('id')
-    .ilike('phone', '9992%');
+    .ilike('username', 'E2E_DCODE_%');
   if (existingRiders && existingRiders.length > 0) {
     await supabase
       .from('riders')

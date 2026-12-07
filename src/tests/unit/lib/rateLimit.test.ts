@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { rateLimit, _store } from '@/lib/rateLimit';
+import { rateLimit, _store, resetRateLimits } from '@/lib/rateLimit';
 
 describe('rateLimit TTL eviction (BUG-003)', () => {
   beforeEach(() => {
@@ -62,5 +62,26 @@ describe('rateLimit TTL eviction (BUG-003)', () => {
     expect(_store.size).toBeLessThanOrEqual(10_000);
     expect(_store.has('flood_0')).toBe(false);
     expect(_store.has('flood_10499')).toBe(true);
+  });
+});
+
+describe('resetRateLimits', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetRateLimits();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('clears every bucket so a previously limited key is allowed again', () => {
+    for (let i = 0; i < 5; i++) rateLimit('webhook', 5);
+    expect(rateLimit('webhook', 5).allowed).toBe(false);
+
+    resetRateLimits();
+
+    expect(_store.size).toBe(0);
+    expect(rateLimit('webhook', 5).allowed).toBe(true);
   });
 });

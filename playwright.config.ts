@@ -20,14 +20,16 @@ dotenv.config({ path: path.resolve(__dirname, '.env.e2e') });
  */
 export default defineConfig({
   testDir: './tests',
-  /* Run tests in files in parallel */
-  fullyParallel: true,
+  /* Every worker shares one dev server (and its in-memory rate-limit buckets),
+     so concurrent workers race each other. Serial matches CI. */
+  fullyParallel: false,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
+  /* One worker everywhere: the suite shares a single dev server and its
+     process-wide rate-limit buckets. */
+  workers: 1,
   /* Timeout for each test in milliseconds */
   timeout: 60000,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
@@ -53,9 +55,17 @@ export default defineConfig({
   /* Configure projects for major browsers */
   projects: [
     {
+      // Suite-start reset for the shared in-memory rate limiter. Runs once,
+      // before any spec can accumulate counts in a bucket.
+      name: 'e2e-rate-limit-reset',
+      testDir: './src/tests/e2e',
+      testMatch: '**/rate-limit-reset.setup.ts',
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
       name: 'chromium',
       testDir: './tests',
-      dependencies: ['e2e-serial-global'],
+      dependencies: ['e2e-rate-limit-reset', 'e2e-serial-global'],
       use: { ...devices['Desktop Chrome'] },
     },
     {
@@ -64,6 +74,7 @@ export default defineConfig({
       // Specs that mutate shared global DB rows live in 'e2e-serial-global'
       // (workers:1) — running them here races other workers' checkouts.
       testIgnore: [
+        'rate-limit-reset.setup.ts',
         'failure-path-sweep.spec.ts',
         'offer-scenarios.spec.ts',
         'discount-offer.spec.ts',
@@ -72,7 +83,7 @@ export default defineConfig({
       ],
       // Run global-state mutators alone first; by the time this project
       // starts, their try/finally restores have already run.
-      dependencies: ['e2e-serial-global'],
+      dependencies: ['e2e-rate-limit-reset', 'e2e-serial-global'],
       use: { ...devices['Desktop Chrome'] },
     },
     {
@@ -90,6 +101,7 @@ export default defineConfig({
       ],
       fullyParallel: false,
       workers: 1,
+      dependencies: ['e2e-rate-limit-reset'],
       use: { ...devices['Desktop Chrome'] },
     },
   ],

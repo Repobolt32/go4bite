@@ -24,6 +24,20 @@ async function main() {
   await client.connect();
   console.log('Connected to PostgreSQL');
 
+  // Keep the same migration ledger shape the Supabase CLI uses, so
+  // `supabase migration list` / `db push` stay in sync.
+  await client.query('CREATE SCHEMA IF NOT EXISTS supabase_migrations');
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
+      version TEXT NOT NULL PRIMARY KEY,
+      name TEXT,
+      statements TEXT[]
+    )
+  `);
+  const recordedResult = await client.query('SELECT version FROM supabase_migrations.schema_migrations');
+  const recorded = new Set(recordedResult.rows.map((row) => row.version));
+  console.log(`${recorded.size} migration(s) already recorded; unrecorded files will run.`);
+
   const files = [
   'supabase/migrations/20260914000000_batch_rpc_guards.sql',
   'supabase/migrations/20260915000000_rider_token_version.sql',
@@ -118,15 +132,45 @@ async function main() {
   'supabase/migrations/20261206000002_orders_paid_at.sql',
 ];
 
-  // Drop old settle_rider_week if return type differed
-  await client.query(`DROP FUNCTION IF EXISTS public.settle_rider_week(uuid,date,date,integer,numeric,numeric,numeric,text);`);
+  // CREATE OR REPLACE cannot change a return type, so 20260919000009 needs the
+  // old signature dropped first. Only do that on the run that executes it —
+  // otherwise a re-run would drop the live function and then skip its migration.
+  if (!recorded.has('20260919000009')) {
+    await client.query(`DROP FUNCTION IF EXISTS public.settle_rider_week(uuid,date,date,integer,numeric,numeric,numeric,text);`);
+  }
 
   for (const relPath of files) {
+    const fileName = path.basename(relPath);
+    const version = fileName.split('_')[0];
+    const name = fileName.replace(/^\d+_/, '').replace(/\.sql$/, '');
+
+    if (recorded.has(version)) {
+      console.log(`Skipping ${relPath} (already recorded)`);
+      continue;
+    }
+
     const fullPath = path.resolve(process.cwd(), relPath);
     console.log(`Executing ${relPath}...`);
     const sql = fs.readFileSync(fullPath, 'utf8');
-    await client.query(sql);
-    console.log(`Successfully executed ${relPath}`);
+
+    // Schema change + ledger row commit together: a failed run can never
+    // leave applied-but-unrecorded history behind again.
+    await client.query('BEGIN');
+    try {
+      await client.query(sql);
+      await client.query(
+        `INSERT INTO supabase_migrations.schema_migrations (version, name, statements)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (version) DO NOTHING`,
+        [version, name, [sql]]
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    }
+    recorded.add(version);
+    console.log(`Successfully executed and recorded ${relPath}`);
   }
 
   // Gap 3 cleanup: drop old 11-arg batch overloads if they linger (pre-simplified rule)
@@ -134,15 +178,23 @@ async function main() {
   await client.query(`DROP FUNCTION IF EXISTS public.join_batch_held_pair(uuid,uuid,uuid,uuid,text,jsonb,numeric,numeric,numeric,numeric,text)`);
   console.log('Old batch overloads dropped (if existed).');
 
-  // Ensure resto coordinates exist on app_settings
-  await client.query(`
-    INSERT INTO public.app_settings (id, resto_lat, resto_lng)
-    VALUES ('global', 24.797471691999753, 85.0100327655486)
-    ON CONFLICT (id) DO UPDATE
-      SET resto_lat = COALESCE(public.app_settings.resto_lat, EXCLUDED.resto_lat),
-          resto_lng = COALESCE(public.app_settings.resto_lng, EXCLUDED.resto_lng);
-  `);
-  console.log('app_settings coordinate row confirmed.');
+  // Per-clone data belongs in docs/clone-config.sql; never bake coordinates
+  // into the runner. Only seed when the clone's env supplies them.
+  const restoLat = process.env.NEXT_PUBLIC_RESTO_LAT;
+  const restoLng = process.env.NEXT_PUBLIC_RESTO_LNG;
+  if (restoLat && restoLng) {
+    await client.query(
+      `INSERT INTO public.app_settings (id, resto_lat, resto_lng)
+       VALUES ('global', $1, $2)
+       ON CONFLICT (id) DO UPDATE
+         SET resto_lat = COALESCE(public.app_settings.resto_lat, EXCLUDED.resto_lat),
+             resto_lng = COALESCE(public.app_settings.resto_lng, EXCLUDED.resto_lng)`,
+      [Number(restoLat), Number(restoLng)]
+    );
+    console.log('app_settings coordinate row confirmed from NEXT_PUBLIC_RESTO_LAT/LNG.');
+  } else {
+    console.log('Skipping app_settings coordinate seed (NEXT_PUBLIC_RESTO_LAT/LNG unset).');
+  }
 
   await client.end();
   console.log('Done!');

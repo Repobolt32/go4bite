@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { mintAdminToken } from './authTokens';
+import { resetE2ERateLimits } from './e2eRateLimit';
 
 /**
  * Phase 6b security (manual_testing.md Part 2: C-SEC-01..05).
@@ -21,6 +22,12 @@ const anon: SupabaseClient = createClient(supabaseUrl, process.env.NEXT_PUBLIC_S
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
 test.describe.serial('e2e security / anon lockdown', () => {
+  // C-SEC-05 saturates the shared login bucket; clear it so later specs can
+  // authenticate.
+  test.afterAll(async () => {
+    await resetE2ERateLimits();
+  });
+
   test('C-SEC-01 anon client denied on privileged tables', async () => {
     const tables = ['orders', 'payments', 'owner_credentials', 'riders'] as const;
     for (const table of tables) {

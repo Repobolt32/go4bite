@@ -112,10 +112,11 @@ async function readOrder(orderId: string) {
 }
 
 test.beforeAll(async () => {
+  // Only riders created by earlier runs of THIS spec (its own username tag).
   const { data: existingRiders } = await supabase
     .from('riders')
     .select('id')
-    .or(`phone.ilike.9998%,phone.ilike.9999%`);
+    .ilike('username', 'E2E_ORDERINT_%');
   for (const r of existingRiders ?? []) {
     await supabase.from('riders').delete().eq('id', r.id);
   }

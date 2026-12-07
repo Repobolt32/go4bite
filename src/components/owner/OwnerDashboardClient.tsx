@@ -296,7 +296,7 @@ export default function OwnerDashboardClient({
       pendingOrderIdsRef.current.delete(orderId);
       setUpdating(null);
     }
-  }, [push]);
+  }, []);
 
   const handleConfirmDeliveryOverride = useCallback(async (orderId: string) => {
     const reason = window.prompt('Delivery override — why is the rider path not possible?\n(e.g. "rider stuck at door, GPS stale")');

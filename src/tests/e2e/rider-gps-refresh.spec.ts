@@ -98,7 +98,11 @@ async function orderStatus(orderId: string): Promise<string | undefined> {
 }
 
 test.beforeAll(async () => {
-  const { data: existingRiders } = await supabase.from('riders').select('id').ilike('phone', '9996%');
+  // Only riders created by earlier runs of THIS spec (its own username tag).
+  const { data: existingRiders } = await supabase
+    .from('riders')
+    .select('id')
+    .ilike('username', 'E2E_GPS_%');
   if (existingRiders && existingRiders.length > 0) {
     await supabase.from('riders').delete().in('id', existingRiders.map((r: { id: string }) => r.id));
   }

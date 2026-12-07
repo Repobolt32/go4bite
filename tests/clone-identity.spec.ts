@@ -85,10 +85,12 @@ test.describe('clone identity: brand surfaces', () => {
   });
 
   test('terms and privacy show clone brand, phone wired only when configured', async ({ page }) => {
+    // The brand appears in both the intro and the contact paragraph; .first()
+    // keeps the strict-mode locator unambiguous.
     await page.goto('/terms');
-    await expect(page.getByText(new RegExp(escapeRegex(BRAND)))).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText(new RegExp(escapeRegex(BRAND))).first()).toBeVisible({ timeout: 30000 });
     await page.goto('/privacy');
-    await expect(page.getByText(new RegExp(escapeRegex(BRAND)))).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText(new RegExp(escapeRegex(BRAND))).first()).toBeVisible({ timeout: 30000 });
 
     const telLinks = page.locator('a[href^="tel:"]');
     if (RESTO_PHONE) {
@@ -101,31 +103,36 @@ test.describe('clone identity: brand surfaces', () => {
 
 test.describe('clone identity: menu', () => {
   test('home renders the clone DB menu, not template leftovers', async ({ page }) => {
-    const { data: dbItems } = await supabase
-      .from('menu_items')
-      .select('name')
-      .eq('is_available', true)
-      .limit(20);
+    const { data: dbItems } = await supabase.from('menu_items').select('name').eq('is_available', true);
     expect(dbItems?.length ?? 0).toBeGreaterThan(0);
 
     await page.goto('/');
-    await page.waitForSelector('button[aria-label^="Add"]', { timeout: 30000 });
+    await page.waitForSelector('nav[aria-label="Customer navigation"]', { timeout: 30000 });
 
-    const domNames = await page
-      .locator('button[aria-label^="Add "]')
-      .evaluateAll((els) =>
-        els
-          .map((el) => (el.getAttribute('aria-label') || '').replace(/^Add /, '').replace(/ to cart$/, ''))
-          .filter(Boolean),
-      );
+    // The Home tab shows only featured dishes; the full menu is the Menu tab.
+    await page
+      .locator('nav[aria-label="Customer navigation"]')
+      .getByRole('button', { name: 'Menu' })
+      .click();
+    await expect(page.locator('section[aria-label="Menu"]')).toBeVisible({ timeout: 15000 });
+    await page.waitForSelector('button[aria-label$=" to cart"]', { timeout: 30000 });
+
+    const domNames = await page.locator('button[aria-label$=" to cart"]').evaluateAll((els) =>
+      els
+        .map((el) => (el.getAttribute('aria-label') || '').replace(/^Add /, '').replace(/ to cart$/, ''))
+        .filter(Boolean),
+    );
     expect(domNames.length).toBeGreaterThan(0);
+
+    const dbNames = new Set(dbItems!.map((item) => item.name));
+    // The real template-leftover check: nothing rendered may be absent from
+    // the clone's own DB.
+    const strays = domNames.filter((name) => !dbNames.has(name));
+    expect(strays, `menu items not in the clone DB: ${strays.join(', ')}`).toEqual([]);
 
     const domSet = new Set(domNames);
     const missing = dbItems!.filter((item) => !domSet.has(item.name));
-    // Every available clone DB item must be reachable in the UI (allow hero
-    // pagination for long menus: require the majority, not necessarily all).
-    expect(missing.length).toBeLessThanOrEqual(Math.floor(dbItems!.length * 0.5));
-    expect(domSet.has(dbItems![0].name)).toBe(true);
+    expect(missing.map((item) => item.name)).toEqual([]);
   });
 });
 
