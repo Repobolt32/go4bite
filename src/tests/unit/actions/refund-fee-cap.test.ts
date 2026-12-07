@@ -104,6 +104,7 @@ vi.mock('@/lib/license', () => ({
 
 import { executeRefund } from '@/lib/refundExecution';
 import { recoverStuckRefunds } from '@/app/actions/ownerActions';
+import { revalidatePath } from 'next/cache';
 
 type QueryResult = { data?: unknown; error?: { message: string; code?: string } | null; count?: number };
 
@@ -296,6 +297,7 @@ describe('executeRefund — failed gross refunds stay retryable (BUG-10 correcte
     const refunded = updates.find((u) => u.payment_status === 'refunded');
     expect(refunded).toBeDefined();
     expect(refunded).toHaveProperty('refunded_amount', 635);
+    expect(revalidatePath).toHaveBeenCalledWith('/admin/cancelled-orders');
   });
 
   it('R-9 recovered — verify shows full refund landed, update payload contains refunded_amount equal to provider lifetime amount', async () => {

@@ -2,6 +2,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import type { OrderRecord } from '@/types/orders';
 
+const routerMocks = vi.hoisted(() => ({ refresh: vi.fn() }));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: routerMocks.refresh }),
+}));
+
 vi.mock('framer-motion', () => ({
   motion: {
     div: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
@@ -62,6 +68,42 @@ function makeCancelledOrder(overrides: Partial<OrderRecord> & { id: string }): O
     ...overrides,
   } as unknown as OrderRecord;
 }
+
+describe('CancelledOrdersClient — live refresh', () => {
+  const order = makeCancelledOrder({ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' });
+
+  it('refreshes about every 20 seconds while the tab is visible', () => {
+    vi.useFakeTimers();
+    try {
+      render(<CancelledOrdersClient initialOrders={[order]} />);
+
+      vi.advanceTimersByTime(19999);
+      expect(routerMocks.refresh).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(routerMocks.refresh).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(20000);
+      expect(routerMocks.refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not refresh while the tab is hidden', () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      render(<CancelledOrdersClient initialOrders={[order]} />);
+
+      vi.advanceTimersByTime(60000);
+      expect(routerMocks.refresh).not.toHaveBeenCalled();
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('CancelledOrdersClient — return controls (plan Step 4)', () => {
   const orderId = 'dddddddd-dddd-4ddd-dddd-dddddddddddd';

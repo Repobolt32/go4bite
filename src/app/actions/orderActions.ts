@@ -1403,6 +1403,7 @@ export async function cancelOrder(orderId: string, reason?: string) {
     }
     const refundWarning = warnings.length > 0 ? warnings.join(' ') : undefined;
 
+    revalidatePath('/admin/cancelled-orders');
     logger.log(`[cancelOrder] SUCCESS: Order ${orderId} successfully cancelled by customer.`);
     return {
       success: true,
@@ -1580,6 +1581,7 @@ export async function updateRefundStatus(orderId: string, status: 'pending' | 'r
       return { success: false, error: updateError?.message || 'Failed to update refund status' };
     }
 
+    revalidatePath('/admin/cancelled-orders');
     logger.log(`[updateRefundStatus] SUCCESS: Refund status updated for order ${orderId} to ${status}.`);
     return {
       success: true,

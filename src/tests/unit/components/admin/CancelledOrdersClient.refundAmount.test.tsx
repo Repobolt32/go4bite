@@ -4,6 +4,10 @@ import React from 'react';
 import CancelledOrdersClient from '@/components/admin/CancelledOrdersClient';
 import type { OrderRecord } from '@/types/orders';
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+
 vi.mock('@/app/actions/orderActions', () => ({
   updateRefundStatus: vi.fn(),
 }));

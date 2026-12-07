@@ -117,6 +117,7 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
       if (!reconcileError) {
         revalidatePath('/admin/orders');
         revalidatePath('/admin/reports');
+        revalidatePath('/admin/cancelled-orders');
         return { success: true, data: { status: 'refunded', amount_refunded: alreadyRefundedPaise } };
       }
       logger.error('[executeRefund] Provider amount already refunded but DB update failed:', reconcileError);
@@ -159,6 +160,7 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
       );
       revalidatePath('/admin/orders');
       revalidatePath('/admin/reports');
+      revalidatePath('/admin/cancelled-orders');
       return { success: true, data: refund };
     }
 
@@ -178,6 +180,7 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
 
     revalidatePath('/admin/orders');
     revalidatePath('/admin/reports');
+    revalidatePath('/admin/cancelled-orders');
     return { success: true, data: refund };
   } catch (err) {
     // A thrown refund() is NOT proof of no-refund. Verify provider state.
@@ -205,6 +208,7 @@ export async function executeRefund(orderId: string, amountOverride?: number): P
           logger.log(`[executeRefund] Provider recorded the requested ${newlyRefunded} paise for order ${orderId} — recovering.`);
           revalidatePath('/admin/orders');
           revalidatePath('/admin/reports');
+          revalidatePath('/admin/cancelled-orders');
           return { success: true, data: { status: 'refunded', amount_refunded: amountRefunded } };
         }
         logger.error('[executeRefund] Provider refunded but DB update failed:', refundError);
