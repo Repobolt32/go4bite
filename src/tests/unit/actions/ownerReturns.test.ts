@@ -81,7 +81,7 @@ describe('confirmFoodReturn (Part C)', () => {
     expect(mocks.from).toHaveBeenCalledTimes(1);
   });
 
-  it('triggers the deferred refund when the owner confirms the food return', async () => {
+  it('records the return only and never calls executeRefund when the owner confirms', async () => {
     const captured: Record<string, unknown>[] = [];
     mocks.from
       .mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending' }))
@@ -90,7 +90,7 @@ describe('confirmFoodReturn (Part C)', () => {
     const res = await confirmFoodReturn(ORDER);
 
     expect(res.success).toBe(true);
-    expect(refundMocks.executeRefund).toHaveBeenCalledWith(ORDER);
+    expect(refundMocks.executeRefund).not.toHaveBeenCalled();
   });
 
   it('does not refund when the return was already closed (no-op path)', async () => {
@@ -102,16 +102,18 @@ describe('confirmFoodReturn (Part C)', () => {
     expect(refundMocks.executeRefund).not.toHaveBeenCalled();
   });
 
-  it('tolerates "no payment to refund" for COD orders', async () => {
+  it('records a penalty when requested and never triggers a provider refund', async () => {
     const captured: Record<string, unknown>[] = [];
     mocks.from
-      .mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending' }))
+      .mockReturnValueOnce(readQuery({ id: 'ret1', status: 'pending', rider_id: null }))
+      .mockReturnValueOnce(readQuery({ cancellation_refund_amount: 200 }))
       .mockReturnValueOnce(updateQuery(captured));
-    refundMocks.executeRefund.mockResolvedValueOnce({ success: false, error: 'No payment to refund' });
 
-    const res = await confirmFoodReturn(ORDER);
+    const res = await confirmFoodReturn(ORDER, { withPenalty: true, penaltyReason: 'Food wasted' });
 
     expect(res.success).toBe(true);
+    expect(captured[0]).toEqual(expect.objectContaining({ status: 'returned', penalty_amount: 200 }));
+    expect(refundMocks.executeRefund).not.toHaveBeenCalled();
   });
 });
 
@@ -142,7 +144,7 @@ describe('forceCloseReturn (Part C)', () => {
     expect(captured[0]).toEqual(expect.objectContaining({ status: 'force_closed', confirmed_by: 'owner_force' }));
   });
 
-  it('releases the deferred refund after force-closing a stale return', async () => {
+  it('never calls executeRefund when force-closing a stale return', async () => {
     const captured: Record<string, unknown>[] = [];
     const ridersCaptured: Record<string, unknown>[] = [];
     const oldIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
@@ -156,6 +158,6 @@ describe('forceCloseReturn (Part C)', () => {
     const res = await forceCloseReturn(ORDER, { reason: 'Rider did not return food' });
 
     expect(res.success).toBe(true);
-    expect(refundMocks.executeRefund).toHaveBeenCalledWith(ORDER);
+    expect(refundMocks.executeRefund).not.toHaveBeenCalled();
   });
 });

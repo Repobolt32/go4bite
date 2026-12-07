@@ -229,6 +229,7 @@ export async function updateOrderStatus(
   }
 
   if (status === 'cancelled' && cancelStage !== null) {
+    const cancelWarnings: string[] = [];
     const paymentMethod = (order as { payment_method?: string | null }).payment_method;
     const hadCapturedMoney =
       paymentMethod !== 'cod' &&
@@ -247,21 +248,12 @@ export async function updateOrderStatus(
           logger.error('[updateOrderStatus] Failed to flag requires_refund:', flagError);
         }
       }
-      const deferRefund = cancelStage === 3 && Boolean((order as { rider_id?: string | null }).rider_id);
-      if (deferRefund) {
-        logger.log(`[updateOrderStatus] stage-3 refund deferred until food return: order=${orderId}`);
-      } else {
-        const refundRes = await initiateRefund(orderId, refundAmount);
-        if (!refundRes.success) {
-          logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
-          revalidatePath('/admin/orders');
-          revalidatePath('/admin/reports');
-          revalidatePath('/admin/cancelled-orders');
-          return {
-            success: true,
-            warning: `Order cancelled and refund flagged for retry: ${refundRes.error}. The recovery sweep will retry automatically.`,
-          };
-        }
+      const refundRes = await initiateRefund(orderId, refundAmount);
+      if (!refundRes.success) {
+        logger.error('Refund initiation failed during admin cancellation:', refundRes.error);
+        cancelWarnings.push(
+          `Order cancelled and refund flagged for retry: ${refundRes.error}. The recovery sweep will retry automatically.`,
+        );
       }
     } else {
       logger.log(
@@ -270,8 +262,7 @@ export async function updateOrderStatus(
     }
 
     // Part C: a stage-3 cancellation (order already dispatched) requires the
-    // rider to bring the food back. Create the return record so the rider is
-    // blocked from new offers until the owner confirms the handback.
+    // rider to bring the food back. Refund still starts immediately on cancel.
     if (cancelStage === 3 && (order as { rider_id?: string | null }).rider_id) {
       const distanceKm = Number((order as { distance_km?: number | null }).distance_km ?? 0);
       const payoutConfig = await getRiderPayoutConfig();
@@ -291,15 +282,20 @@ export async function updateOrderStatus(
       });
       if (returnError && returnError.code !== '23505') {
         logger.error('Return record creation failed during stage-3 cancellation:', returnError);
-        revalidatePath('/admin/orders');
-        revalidatePath('/admin/cancelled-orders');
-        return {
-          success: true,
-          warning: `Order cancelled, but the return record failed: ${returnError.message}. The refund is held until the return is recorded — record it manually or use the admin refund override.`,
-        };
+        cancelWarnings.push(
+          `Order cancelled, but the return record failed: ${returnError.message}. Please record the return manually.`,
+        );
+      } else {
+        const otpRes = await ensureReturnOtp(orderId);
+        if (!otpRes.success) logger.warn('[stage3] return OTP not issued:', otpRes.error);
       }
-      const otpRes = await ensureReturnOtp(orderId);
-      if (!otpRes.success) logger.warn('[stage3] return OTP not issued:', otpRes.error);
+    }
+
+    if (cancelWarnings.length > 0) {
+      revalidatePath('/admin/orders');
+      revalidatePath('/admin/reports');
+      revalidatePath('/admin/cancelled-orders');
+      return { success: true, warning: cancelWarnings.join(' ') };
     }
   }
 

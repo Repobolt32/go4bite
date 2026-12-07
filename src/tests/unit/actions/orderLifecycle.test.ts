@@ -358,7 +358,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 210);
     });
 
-    it('allows customer cancel from out_for_delivery, creates a stage-3 return record, and defers refund', async () => {
+    it('allows customer cancel from out_for_delivery, creates a stage-3 return record, and starts refund immediately', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({
           data: {
@@ -401,7 +401,7 @@ describe('Order Lifecycle State Machine Tests', () => {
           cancellation_refund_amount: 200,
         }),
       );
-      expect(refundMocks.executeRefund).not.toHaveBeenCalled();
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 200);
       expect(mocks.mockInsert).toHaveBeenCalledWith(
         expect.objectContaining({
           order_id: VALID_ORDER_ID,
@@ -411,7 +411,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       );
     });
 
-    it('GST-22: allows customer cancel from out_for_delivery on exclusive order and defers stage-3 refund (210, GST refunded)', async () => {
+    it('GST-22: allows customer cancel from out_for_delivery on exclusive order and starts stage-3 refund immediately (210, GST refunded)', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({
           data: {
@@ -457,7 +457,7 @@ describe('Order Lifecycle State Machine Tests', () => {
           cancellation_refund_amount: 210,
         }),
       );
-      expect(refundMocks.executeRefund).not.toHaveBeenCalled();
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 210);
       expect(mocks.mockInsert).toHaveBeenCalledWith(
         expect.objectContaining({
           order_id: VALID_ORDER_ID,
@@ -563,7 +563,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(mocks.mockInsert).not.toHaveBeenCalled();
     });
 
-    it('holds stage-3 refund with a warning when order_returns insert fails', async () => {
+    it('still starts stage-3 refund with a warning when order_returns insert fails', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({
           data: {
@@ -601,9 +601,8 @@ describe('Order Lifecycle State Machine Tests', () => {
       const result = await cancelOrder(VALID_ORDER_ID, 'Rider too far');
 
       expect(result.success).toBe(true);
-      expect(refundMocks.executeRefund).not.toHaveBeenCalled();
-      expect(result.warning).toMatch(/return record failed: insert failed/i);
-      expect(result.warning).toMatch(/refund is held/i);
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 200);
+      expect(result.warning).toMatch(/return/i);
     });
 
     it('stores the stage-computed amount even when payment lands after the read', async () => {

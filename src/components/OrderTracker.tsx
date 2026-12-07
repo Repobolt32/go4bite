@@ -211,9 +211,7 @@ export default function OrderTracker({
           previewRetainedParts.length > 1
             ? `${previewRetainedParts.slice(0, -1).join(', ')} and ${previewRetainedParts[previewRetainedParts.length - 1]}`
             : previewRetainedParts[0]
-        } ${previewRetainedParts.length > 1 ? 'are' : 'is'} retained.${
-          cancelPreview?.stage === 3 ? ' The refund is paid after the food reaches the restaurant.' : ''
-        }`;
+        } ${previewRetainedParts.length > 1 ? 'are' : 'is'} retained.`;
   const cancelledRefundText = !isOnlinePay
     ? null
     : effectiveRefundAmount != null && effectiveRefundAmount > 0
