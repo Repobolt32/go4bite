@@ -190,3 +190,71 @@ export function computeOrderCancellation(input: OrderCancellationInput): OrderCa
 
   return { stage, refundAmount: refund.refundAmount };
 }
+
+/** Stable server refusal when a rider has penalty debt or an overdue pending return. */
+export const RIDER_PROFILE_LOCK_ERROR =
+  'Account locked: settle your penalty debt or return the food before taking new orders.';
+
+export interface RiderReturnLockInput {
+  status?: string | null;
+  created_at?: string | null;
+  createdAt?: string | null;
+}
+
+export interface RiderProfileLockStatus {
+  locked: boolean;
+  reason: 'debt' | 'overdue_return' | null;
+  outstandingPenaltyDebt: number;
+  overdueReturnCount: number;
+}
+
+/** True when a pending food-return handback is strictly past `slaMinutes`. */
+export function isReturnOverdue(
+  createdAt: string | null | undefined,
+  nowMs: number = Date.now(),
+  slaMinutes: number = RETURN_FORCE_CLOSE_MINUTES,
+): boolean {
+  if (!createdAt) return false;
+  const createdMs = Date.parse(createdAt);
+  if (!Number.isFinite(createdMs)) return false;
+  return nowMs - createdMs > slaMinutes * 60_000;
+}
+
+/** Resolve Ticket 11 profile lock from `outstanding_penalty_debt` and `order_returns`. */
+export function resolveRiderProfileLock(
+  input: {
+    outstandingPenaltyDebt?: number | null;
+    returns?: RiderReturnLockInput[] | null;
+  },
+  nowMs: number = Date.now(),
+): RiderProfileLockStatus {
+  const debt = round2(Math.max(0, Number(input.outstandingPenaltyDebt ?? 0)));
+  const overdueReturns = (input.returns ?? []).filter(
+    (r) =>
+      (r.status == null || r.status === 'pending') &&
+      isReturnOverdue(r.created_at ?? r.createdAt, nowMs),
+  );
+
+  if (debt > 0) {
+    return {
+      locked: true,
+      reason: 'debt',
+      outstandingPenaltyDebt: debt,
+      overdueReturnCount: overdueReturns.length,
+    };
+  }
+  if (overdueReturns.length > 0) {
+    return {
+      locked: true,
+      reason: 'overdue_return',
+      outstandingPenaltyDebt: 0,
+      overdueReturnCount: overdueReturns.length,
+    };
+  }
+  return {
+    locked: false,
+    reason: null,
+    outstandingPenaltyDebt: 0,
+    overdueReturnCount: 0,
+  };
+}
