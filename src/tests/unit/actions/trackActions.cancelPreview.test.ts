@@ -82,35 +82,45 @@ describe('getCancelPreview', () => {
     });
   }
 
-  it('returns the exact stage-2 refund, zero kept delivery fee, and food GST', async () => {
+  it('returns the exact stage-2 refund (keeping delivery fee, refunding food GST) and itemised breakdown', async () => {
     stubDb();
     const res = await getCancelPreview(ORDER_ID);
     expect(res.success).toBe(true);
     if (!res.success) return;
     expect(res.data).toEqual({
       stage: 2,
-      refundAmount: 545,
-      keptDeliveryFee: 0,
+      refundAmount: 500,
+      keptDeliveryFee: 45,
       foodGst: 23.81,
       cancellationFee: 0,
       totalAmount: 545,
       gatewayFee: 0,
+      itemsSubtotal: 500,
+      discountAmount: 0,
+      deliveryFee: 45,
+      taxEnabled: true,
+      taxRate: 5,
     });
   });
 
-  it('returns a stage-3 preview that retains delivery fee and food GST', async () => {
+  it('returns a stage-3 preview that retains delivery fee and refunds food GST', async () => {
     stubDb({ order_status: 'out_for_delivery' });
     const res = await getCancelPreview(ORDER_ID);
     expect(res.success).toBe(true);
     if (!res.success) return;
     expect(res.data).toEqual({
       stage: 3,
-      refundAmount: 476.19,
+      refundAmount: 500,
       keptDeliveryFee: 45,
       foodGst: 23.81,
       cancellationFee: 0,
       totalAmount: 545,
       gatewayFee: 0,
+      itemsSubtotal: 500,
+      discountAmount: 0,
+      deliveryFee: 45,
+      taxEnabled: true,
+      taxRate: 5,
     });
   });
 
@@ -140,7 +150,7 @@ describe('getCancelPreview', () => {
     expect(res.success).toBe(false);
   });
 
-  it('uses stored tax in exclusive mode and refunds total minus fee for stage 2 without querying profile', async () => {
+  it('uses stored tax in exclusive mode and keeps delivery fee for stage 2 without querying profile', async () => {
     stubDb({
       items: [{ name: 'Thali', quantity: 1, price: 200 }],
       total_amount: 250,
@@ -153,18 +163,23 @@ describe('getCancelPreview', () => {
     if (!res.success) return;
     expect(res.data).toEqual({
       stage: 2,
-      refundAmount: 250,
-      keptDeliveryFee: 0,
+      refundAmount: 210,
+      keptDeliveryFee: 40,
       foodGst: 10,
       cancellationFee: 0,
       totalAmount: 250,
       gatewayFee: 0,
+      itemsSubtotal: 200,
+      discountAmount: 0,
+      deliveryFee: 40,
+      taxEnabled: true,
+      taxRate: 5,
     });
     const profileCalls = mocks.from.mock.calls.filter((t: string) => t[0] === 'restaurant_profile');
     expect(profileCalls.length).toBe(0);
   });
 
-  it('uses stored tax in exclusive mode and keeps delivery fee for stage 3 without querying profile', async () => {
+  it('uses stored tax in exclusive mode and keeps delivery fee (refunding GST) for stage 3 without querying profile', async () => {
     stubDb({
       items: [{ name: 'Thali', quantity: 1, price: 200 }],
       total_amount: 250,
@@ -178,27 +193,59 @@ describe('getCancelPreview', () => {
     if (!res.success) return;
     expect(res.data).toEqual({
       stage: 3,
-      refundAmount: 200,
+      refundAmount: 210,
       keptDeliveryFee: 40,
       foodGst: 10,
       cancellationFee: 0,
       totalAmount: 250,
       gatewayFee: 0,
+      itemsSubtotal: 200,
+      discountAmount: 0,
+      deliveryFee: 40,
+      taxEnabled: true,
+      taxRate: 5,
     });
     const profileCalls = mocks.from.mock.calls.filter((t: string) => t[0] === 'restaurant_profile');
     expect(profileCalls.length).toBe(0);
   });
 
-  it('preview subtracts the configured fee (stage 2)', async () => {
+  it('hides GST in preview when tax is off (tax_amount = 0)', async () => {
+    stubDb({
+      items: [{ name: 'Thali', quantity: 1, price: 200 }],
+      total_amount: 240,
+      delivery_fee: 40,
+      tax_amount: 0,
+      tax_rate: 0,
+    });
+    const res = await getCancelPreview(ORDER_ID);
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data).toEqual({
+      stage: 2,
+      refundAmount: 200,
+      keptDeliveryFee: 40,
+      foodGst: 0,
+      cancellationFee: 0,
+      totalAmount: 240,
+      gatewayFee: 0,
+      itemsSubtotal: 200,
+      discountAmount: 0,
+      deliveryFee: 40,
+      taxEnabled: false,
+      taxRate: 0,
+    });
+  });
+
+  it('preview subtracts the configured fee and delivery fee (stage 2)', async () => {
     stubDb(undefined, { cancellation_fee: 45 });
     const res = await getCancelPreview(ORDER_ID);
     expect(res).toMatchObject({
       success: true,
-      data: { stage: 2, refundAmount: 500, keptDeliveryFee: 0, foodGst: 23.81, cancellationFee: 45, totalAmount: 545 },
+      data: { stage: 2, refundAmount: 455, keptDeliveryFee: 45, foodGst: 23.81, cancellationFee: 45, totalAmount: 545 },
     });
   });
 
-  it('shows the provider gateway fee and nets it from the display refund (stage 2)', async () => {
+  it('shows the provider gateway fee and nets it once from the display refund (stage 2)', async () => {
     stubDb({ razorpay_payment_id: 'pay_preview' });
     stubProviderPayment({ amount: 54500, amount_refunded: 0, fee: 1498 });
 
@@ -208,12 +255,17 @@ describe('getCancelPreview', () => {
       success: true,
       data: {
         stage: 2,
-        refundAmount: 530.02,
-        keptDeliveryFee: 0,
+        refundAmount: 485.02,
+        keptDeliveryFee: 45,
         foodGst: 23.81,
         cancellationFee: 0,
         totalAmount: 545,
         gatewayFee: 14.98,
+        itemsSubtotal: 500,
+        discountAmount: 0,
+        deliveryFee: 45,
+        taxEnabled: true,
+        taxRate: 5,
       },
     });
   });
@@ -243,7 +295,7 @@ describe('getCancelPreview', () => {
 
     expect(res).toMatchObject({
       success: true,
-      data: { stage: 2, refundAmount: 545, gatewayFee: 0 },
+      data: { stage: 2, refundAmount: 500, gatewayFee: 0 },
     });
   });
 
@@ -255,7 +307,7 @@ describe('getCancelPreview', () => {
 
     expect(res).toMatchObject({
       success: true,
-      data: { stage: 2, refundAmount: 545, gatewayFee: 0 },
+      data: { stage: 2, refundAmount: 500, gatewayFee: 0 },
     });
   });
 

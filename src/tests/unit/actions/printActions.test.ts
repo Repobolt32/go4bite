@@ -123,7 +123,7 @@ describe('getOrderForPrint', () => {
     expect(res.data?.orderNo).toBe('#00000000');
   });
 
-  it('parses items when stored as JSON string', async () => {
+  it('parses items when stored as JSON string and suppresses gstin when tax is disabled', async () => {
     mockTables(
       { ...orderRow, items: JSON.stringify(orderRow.items) as never },
       { ...profileRow, tax_enabled: false }
@@ -132,6 +132,7 @@ describe('getOrderForPrint', () => {
     expect(res.success).toBe(true);
     expect(res.data?.items[0].name).toBe('Chicken Chilli Dry');
     expect(res.data?.restaurant.taxEnabled).toBe(false);
+    expect(res.data?.restaurant.gstin).toBe('');
   });
 
   it('survives missing profile row with empty restaurant defaults', async () => {

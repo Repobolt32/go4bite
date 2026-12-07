@@ -12,6 +12,7 @@ import { CANCEL_FREE_WINDOW_SECONDS, computeCancellationRefund, resolveCancelSta
 import { loadCancellationFee } from '@/lib/orderSettings';
 import { loadRazorpayClient } from '@/lib/refundExecution';
 import { resolveStageRefundAmountPaise } from '@/lib/refundAmount';
+import { round2 } from '@/lib/billMath';
 import { headers } from 'next/headers';
 import { getClientIp } from '@/lib/clientIp';
 import { decryptDeliveryCode } from '@/lib/deliveryCode';
@@ -140,30 +141,42 @@ async function buildCancelPreview(
     taxMode = 'exclusive';
     taxEnabled = true;
     gstRate = storedTaxRate > 0 ? storedTaxRate : 5;
+  } else if (order.tax_amount != null) {
+    // Explicit zero tax stamped at checkout (tax was off): never show a GST line.
+    taxMode = 'exclusive';
+    taxEnabled = false;
+    gstRate = 0;
   } else {
     taxMode = 'inclusive';
-    if (stage >= 2 && order.restaurant_id) {
+    if (order.restaurant_id) {
       const { data: profile } = await supabaseAdmin
         .from('restaurant_profile')
         .select('tax_enabled, gst_rate')
         .eq('restaurant_id', order.restaurant_id)
         .maybeSingle();
       taxEnabled = Boolean((profile as { tax_enabled?: boolean | null } | null)?.tax_enabled);
-      gstRate = Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0);
+      gstRate = taxEnabled
+        ? Number((profile as { gst_rate?: number | null } | null)?.gst_rate ?? 0) || 5
+        : 0;
     }
   }
 
-  const itemsSubtotal = (order.items ?? []).reduce(
-    (sum, item) => sum + Number(item?.price ?? 0) * Number(item?.quantity ?? 0),
-    0
+  const itemsSubtotal = round2(
+    (order.items ?? []).reduce(
+      (sum, item) => sum + Number(item?.price ?? 0) * Number(item?.quantity ?? 0),
+      0
+    )
   );
+  const discountAmount = round2(Number(order.discount_amount ?? 0));
+  const deliveryFee = round2(Number(order.delivery_fee ?? 0));
+  const totalAmount = round2(Number(order.total_amount ?? 0));
 
   const refund = computeCancellationRefund({
     stage,
     itemsSubtotal,
-    discountAmount: Number(order.discount_amount ?? 0),
-    deliveryFee: Number(order.delivery_fee ?? 0),
-    totalAmount: Number(order.total_amount ?? 0),
+    discountAmount,
+    deliveryFee,
+    totalAmount,
     taxEnabled,
     gstRate,
     taxMode,
@@ -197,10 +210,15 @@ async function buildCancelPreview(
     stage,
     refundAmount,
     keptDeliveryFee: refund.keptDeliveryFee,
-    foodGst: refund.foodGst,
+    foodGst: taxEnabled ? refund.foodGst : 0,
     cancellationFee: refund.cancellationFee,
-    totalAmount: Number(order.total_amount ?? 0),
+    totalAmount,
     gatewayFee,
+    itemsSubtotal,
+    discountAmount,
+    deliveryFee,
+    taxEnabled,
+    taxRate: taxEnabled ? gstRate : 0,
   };
 }
 
