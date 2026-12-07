@@ -47,7 +47,7 @@ function buildBill(printer, dto, width = 48) {
   const cityLine = [r.city, r.pincode].filter(Boolean).join(' - ');
   if (cityLine) printer.println(cityLine);
   if (r.phone) printer.println(`Ph: ${r.phone}`);
-  if (r.gstin) printer.println(`GSTIN: ${r.gstin}`);
+  if (taxed && r.gstin) printer.println(`GSTIN: ${r.gstin}`);
   if (r.fssaiLicense) printer.println(`FSSAI: ${r.fssaiLicense}`);
   printer.println(taxed ? 'TAX INVOICE' : 'RECEIPT');
   printer.drawLine();

@@ -91,7 +91,7 @@ describe('updateOrderStatus stage-aware refund', () => {
     ownerMocks.mockInitiateRefund.mockResolvedValue({ success: true });
   });
 
-  it('refunds total minus delivery fee and food GST (190.48) for a stage-3 cancel with no rider', async () => {
+  it('refunds total minus delivery fee (200) and refunds food GST for a stage-3 cancel with no rider', async () => {
     mocks.mockFrom
       .mockReturnValueOnce(
         orderRead({
@@ -116,7 +116,7 @@ describe('updateOrderStatus stage-aware refund', () => {
     const result = await updateOrderStatus(VALID_ORDER, 'cancelled', 'customer walk-off');
 
     expect(result.success).toBe(true);
-    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 190.48);
+    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 200);
   });
 
   it('never calls the refund path for a COD cancel (no money collected)', async () => {
@@ -183,7 +183,7 @@ describe('updateOrderStatus stage-aware refund', () => {
     await updateOrderStatus(VALID_ORDER, 'cancelled', 'customer walk-off');
 
     expect(captured).toEqual(
-      expect.objectContaining({ cancellation_stage: 3, cancellation_refund_amount: 190.48 }),
+      expect.objectContaining({ cancellation_stage: 3, cancellation_refund_amount: 200 }),
     );
   });
 
@@ -220,7 +220,7 @@ describe('updateOrderStatus stage-aware refund', () => {
     expect(ownerMocks.mockInitiateRefund).not.toHaveBeenCalled();
   });
 
-  it('uses stored tax in exclusive mode and refunds total minus delivery and food GST (200) for stage-3 without profile query', async () => {
+  it('uses stored tax in exclusive mode and refunds total minus delivery (210, refunding food GST) for stage-3 without profile query', async () => {
     mocks.mockFrom
       .mockReturnValueOnce(
         orderRead({
@@ -246,10 +246,10 @@ describe('updateOrderStatus stage-aware refund', () => {
     const result = await updateOrderStatus(VALID_ORDER, 'cancelled', 'customer walk-off');
 
     expect(result.success).toBe(true);
-    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 200);
+    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 210);
   });
 
-  it('applies flat cancellation fee for stage-2 (preparing + rider) and refunds immediately', async () => {
+  it('applies flat cancellation fee and delivery fee for stage-2 (preparing + rider) and refunds immediately', async () => {
     const riderId = '11111111-2222-3333-4444-555555555555';
     let captured: Record<string, unknown> | null = null;
     mocks.mockFrom
@@ -288,9 +288,9 @@ describe('updateOrderStatus stage-aware refund', () => {
 
     expect(result.success).toBe(true);
     expect(captured).toEqual(
-      expect.objectContaining({ cancellation_stage: 2, cancellation_refund_amount: 210 }),
+      expect.objectContaining({ cancellation_stage: 2, cancellation_refund_amount: 170 }),
     );
-    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 210);
+    expect(ownerMocks.mockInitiateRefund).toHaveBeenCalledWith(VALID_ORDER, 170);
   });
 
   it('holds stage-3 refund with a held-refund warning and skips OTP when order_returns insert fails', async () => {

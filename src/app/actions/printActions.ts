@@ -113,7 +113,7 @@ export async function getOrderForPrint(orderId: string) {
         state: profile?.state ?? '',
         pincode: profile?.pincode ?? '',
         phone: profile?.phone ?? '',
-        gstin: profile?.gstin ?? '',
+        gstin: (profile?.tax_enabled ?? false) ? (profile?.gstin ?? '') : '',
         fssaiLicense: profile?.fssai_license ?? '',
         gstRate: Number(profile?.gst_rate ?? 5),
         billFooter: profile?.bill_footer ?? '',

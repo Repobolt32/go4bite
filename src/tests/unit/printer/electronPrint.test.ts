@@ -219,20 +219,24 @@ describe('buildBill', () => {
     expect(pending.calls).not.toContain('println:Paid Online');
   });
 
-  it('prints a plain RECEIPT with no tax rows when taxEnabled is false', () => {
+  it('prints a plain RECEIPT with no tax rows and no GSTIN when taxEnabled is false', () => {
     const p = makePrinterStub();
     buildBill(p, { ...dto, taxAmount: undefined, restaurant: { ...dto.restaurant, taxEnabled: false } });
     expect(p.calls).toContain('println:RECEIPT');
     expect(p.calls.some((c) => c.includes('CGST'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('SGST'))).toBe(false);
     expect(p.calls.some((c) => c.includes('Taxable Value'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('GSTIN'))).toBe(false);
   });
 
-  it('prints a plain RECEIPT with no tax rows for legacy orders with taxAmount = 0 even if profile taxEnabled is true (GST-19)', () => {
+  it('prints a plain RECEIPT with no tax rows and no GSTIN for legacy orders with taxAmount = 0 even if profile taxEnabled is true (GST-19)', () => {
     const p = makePrinterStub();
     buildBill(p, { ...dto, taxAmount: 0, taxRate: 0, totalAmount: 499 });
     expect(p.calls).toContain('println:RECEIPT');
     expect(p.calls.some((c) => c.includes('CGST'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('SGST'))).toBe(false);
     expect(p.calls.some((c) => c.includes('Taxable Value'))).toBe(false);
+    expect(p.calls.some((c) => c.includes('GSTIN'))).toBe(false);
     expect(p.calls.some((c) => c.includes('GRAND TOTAL') && c.includes('Rs. 499.00'))).toBe(true);
   });
 

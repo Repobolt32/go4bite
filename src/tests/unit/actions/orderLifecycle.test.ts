@@ -398,7 +398,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
           cancellation_stage: 3,
-          cancellation_refund_amount: 190.48,
+          cancellation_refund_amount: 200,
         }),
       );
       expect(refundMocks.executeRefund).not.toHaveBeenCalled();
@@ -411,7 +411,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       );
     });
 
-    it('GST-22: allows customer cancel from out_for_delivery on exclusive order and defers stage-3 refund (200)', async () => {
+    it('GST-22: allows customer cancel from out_for_delivery on exclusive order and defers stage-3 refund (210, GST refunded)', async () => {
       mocks.mockSingle
         .mockResolvedValueOnce({
           data: {
@@ -454,7 +454,7 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
           cancellation_stage: 3,
-          cancellation_refund_amount: 200,
+          cancellation_refund_amount: 210,
         }),
       );
       expect(refundMocks.executeRefund).not.toHaveBeenCalled();
@@ -465,6 +465,55 @@ describe('Order Lifecycle State Machine Tests', () => {
           status: 'pending',
         }),
       );
+    });
+
+    it('retains delivery fee on stage-2 customer cancel (rider assigned, not picked up) while refunding food GST', async () => {
+      mocks.mockSingle
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'ready',
+            payment_status: 'paid',
+            payment_method: 'online',
+            customer_phone: CUSTOMER_PHONE,
+            rider_id: VALID_RIDER_ID,
+            created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+            total_amount: 250,
+            items: [{ price: 200, quantity: 1 }],
+            delivery_fee: 40,
+            discount_amount: 0,
+            restaurant_id: 't1',
+            distance_km: 3,
+            batch_id: null,
+            tax_amount: 10,
+            tax_rate: 5,
+          },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: {
+            id: VALID_ORDER_ID,
+            order_status: 'cancelled',
+            payment_status: 'requires_refund',
+            cancelled_by: 'customer',
+          },
+          error: null,
+        });
+      mocks.mockMaybeSingle.mockResolvedValueOnce({
+        data: { cancellation_fee: 0 },
+        error: null,
+      });
+
+      const result = await cancelOrder(VALID_ORDER_ID, 'Too slow');
+
+      expect(result.success).toBe(true);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cancellation_stage: 2,
+          cancellation_refund_amount: 210,
+        }),
+      );
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 210);
     });
 
     it('allows customer cancel from out_for_delivery with no rider (owner delivery) and refunds immediately', async () => {
@@ -507,10 +556,10 @@ describe('Order Lifecycle State Machine Tests', () => {
       expect(mocks.mockUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
           cancellation_stage: 3,
-          cancellation_refund_amount: 190.48,
+          cancellation_refund_amount: 200,
         }),
       );
-      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 190.48);
+      expect(refundMocks.executeRefund).toHaveBeenCalledWith(VALID_ORDER_ID, 200);
       expect(mocks.mockInsert).not.toHaveBeenCalled();
     });
 

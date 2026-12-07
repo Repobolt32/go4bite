@@ -23,7 +23,7 @@ describe('computeOrderCancellation', () => {
     expect(result.refundAmount).toBe(240);
   });
 
-  it('returns total minus fee for stage 2', () => {
+  it('returns total minus delivery fee for stage 2', () => {
     const result = computeOrderCancellation({
       ...base,
       orderStatus: 'ready',
@@ -34,10 +34,10 @@ describe('computeOrderCancellation', () => {
     });
 
     expect(result.stage).toBe(2);
-    expect(result.refundAmount).toBe(240);
+    expect(result.refundAmount).toBe(200);
   });
 
-  it('returns total minus delivery fee and food GST for stage 3', () => {
+  it('returns total minus delivery fee and refunds food GST for stage 3', () => {
     const result = computeOrderCancellation({
       ...base,
       orderStatus: 'out_for_delivery',
@@ -48,10 +48,10 @@ describe('computeOrderCancellation', () => {
     });
 
     expect(result.stage).toBe(3);
-    expect(result.refundAmount).toBe(190.48);
+    expect(result.refundAmount).toBe(200);
   });
 
-  it('passes the caller fee through to the ladder (stage 2 minus fee)', () => {
+  it('passes the caller fee through to the ladder (stage 2 minus fee minus delivery)', () => {
     const result = computeOrderCancellation({
       ...base,
       orderStatus: 'preparing',
@@ -63,6 +63,6 @@ describe('computeOrderCancellation', () => {
     });
 
     expect(result.stage).toBe(2);
-    expect(result.refundAmount).toBe(210);
+    expect(result.refundAmount).toBe(170);
   });
 });

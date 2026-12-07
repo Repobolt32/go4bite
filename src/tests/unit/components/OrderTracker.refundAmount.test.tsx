@@ -78,7 +78,7 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /^Cancel Order$/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Cancel Order$/i })[0]);
 
     expect(screen.getByText(/Refund if you cancel now/i)).toBeDefined();
     expect(screen.getAllByText(/₹545/).length).toBeGreaterThan(0);
@@ -104,7 +104,7 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /^Cancel Order$/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Cancel Order$/i })[0]);
     fireEvent.click(screen.getByRole('button', { name: /Yes, Cancel Order/i }));
 
     expect(await screen.findByText(/Refund: ₹545/i)).toBeDefined();
@@ -222,5 +222,106 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
       />
     );
     expect(screen.getByText(/₹45 cancellation fee is retained/i)).toBeInTheDocument();
+  });
+
+  it('stage-2 preview includes the retained delivery fee when keptDeliveryFee > 0', () => {
+    render(
+      <OrderTracker
+        orderId="order-1"
+        initialStatus="preparing"
+        initialRiderPhone="9876543210"
+        initialPaymentMethod="online"
+        createdAt={new Date(Date.now() - 10 * 60_000).toISOString()}
+        cancelPreview={{
+          ...preview,
+          refundAmount: 500,
+          keptDeliveryFee: 45,
+          itemsSubtotal: 500,
+          discountAmount: 0,
+          deliveryFee: 45,
+          taxEnabled: true,
+          taxRate: 5,
+        }}
+        onCancel={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/You will get ₹500 back/i)).toBeInTheDocument();
+    expect(screen.getByText(/₹45 delivery fee is retained/i)).toBeInTheDocument();
+  });
+
+  it('itemises Sub Total, GST (when tax is on), Delivery fee, Order total, retained lines, and Refund to you', () => {
+    render(
+      <OrderTracker
+        orderId="order-1"
+        initialStatus="out_for_delivery"
+        initialPaymentMethod="online"
+        orderLat={24.8}
+        orderLng={85.02}
+        onCancel={vi.fn()}
+        cancelPreview={{
+          stage: 3,
+          refundAmount: 440.02,
+          keptDeliveryFee: 45,
+          foodGst: 23.81,
+          cancellationFee: 45,
+          totalAmount: 545,
+          gatewayFee: 14.98,
+          itemsSubtotal: 500,
+          discountAmount: 0,
+          deliveryFee: 45,
+          taxEnabled: true,
+          taxRate: 5,
+        }}
+      />
+    );
+
+    expect(screen.getByText(/Cancelling retains the delivery fee; food GST is refunded/i)).toBeInTheDocument();
+    expect(screen.queryByText(/retains the delivery fee and food GST/i)).toBeNull();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^Cancel Order$/i })[0]);
+    const confirmBox = screen.getByTestId('cancel-refund-confirm');
+    expect(confirmBox).toHaveTextContent(/Sub Total/i);
+    expect(confirmBox).toHaveTextContent(/GST \(5%\)/i);
+    expect(confirmBox).toHaveTextContent(/₹23\.81/);
+    expect(confirmBox).toHaveTextContent(/Delivery fee/i);
+    expect(confirmBox).toHaveTextContent(/Order total/i);
+    expect(confirmBox).toHaveTextContent(/Refund to you/i);
+    expect(confirmBox).toHaveTextContent(/₹440\.02/);
+  });
+
+  it('hides the GST line in the itemised cancel preview when tax is off', () => {
+    render(
+      <OrderTracker
+        orderId="order-1"
+        initialStatus="preparing"
+        initialPaymentMethod="online"
+        orderLat={24.8}
+        orderLng={85.02}
+        onCancel={vi.fn()}
+        cancelPreview={{
+          stage: 2,
+          refundAmount: 200,
+          keptDeliveryFee: 40,
+          foodGst: 0,
+          cancellationFee: 0,
+          totalAmount: 240,
+          gatewayFee: 0,
+          itemsSubtotal: 200,
+          discountAmount: 0,
+          deliveryFee: 40,
+          taxEnabled: false,
+          taxRate: 0,
+        }}
+      />
+    );
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^Cancel Order$/i })[0]);
+    const confirmBox = screen.getByTestId('cancel-refund-confirm');
+    expect(confirmBox).toHaveTextContent(/Sub Total/i);
+    expect(confirmBox).toHaveTextContent(/Delivery fee/i);
+    expect(confirmBox).toHaveTextContent(/Order total/i);
+    expect(confirmBox).toHaveTextContent(/Refund to you/i);
+    expect(confirmBox).not.toHaveTextContent(/GST/i);
   });
 });

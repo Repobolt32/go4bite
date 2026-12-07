@@ -196,7 +196,7 @@ export default function OrderTracker({
         cancelPreview.cancellationFee > 0
           ? `${formatINR(cancelPreview.cancellationFee)} cancellation fee`
           : null,
-        cancelPreview.stage === 3 && cancelPreview.keptDeliveryFee > 0
+        cancelPreview.keptDeliveryFee > 0
           ? `${formatINR(cancelPreview.keptDeliveryFee)} delivery fee`
           : null,
         cancelPreview.gatewayFee > 0
@@ -822,17 +822,69 @@ export default function OrderTracker({
                     <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">
                       {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
                         ? 'Please provide an optional reason for cancellation:'
-                        : 'This is a late cancellation. Any refund may be partial — delivery fees and GST can be retained.'}
+                        : 'This is a late cancellation. Cancellation and delivery fees may be retained; food GST is refunded.'}
                     </p>
                     {cancelPreview && (previewRefundText || previewRetainedText) && (
                       <div
                         data-testid="cancel-refund-confirm"
-                        className="rounded-xl border border-red-100 bg-white px-4 py-3"
+                        className="rounded-xl border border-red-100 bg-white px-4 py-3 space-y-2"
                       >
                         <p className="text-[10px] font-black uppercase tracking-widest text-slate-700">
                           Refund if you cancel now:{' '}
-                          <span className="text-red-600">{formatINR(cancelPreview.refundAmount)}</span>
+                          <span className="text-emerald-700">{formatINR(cancelPreview.refundAmount)}</span>
                         </p>
+                        {cancelPreview.itemsSubtotal != null && (
+                          <div className="space-y-1 border-t border-slate-100 pt-2 text-[11px] font-sans font-semibold text-slate-600">
+                            <div className="flex justify-between">
+                              <span>Sub Total</span>
+                              <span className="tabular-nums">{formatINR(cancelPreview.itemsSubtotal)}</span>
+                            </div>
+                            {(cancelPreview.discountAmount ?? 0) > 0 && (
+                              <div className="flex justify-between text-emerald-700">
+                                <span>Discount</span>
+                                <span className="tabular-nums">-{formatINR(cancelPreview.discountAmount ?? 0)}</span>
+                              </div>
+                            )}
+                            {cancelPreview.taxEnabled && cancelPreview.foodGst > 0 && (
+                              <div className="flex justify-between">
+                                <span>GST ({cancelPreview.taxRate || 5}%)</span>
+                                <span className="tabular-nums">{formatINR(cancelPreview.foodGst)}</span>
+                              </div>
+                            )}
+                            {cancelPreview.deliveryFee != null && (
+                              <div className="flex justify-between">
+                                <span>Delivery fee</span>
+                                <span className="tabular-nums">{formatINR(cancelPreview.deliveryFee)}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between font-bold text-slate-800 border-t border-slate-100 pt-1">
+                              <span>Order total</span>
+                              <span className="tabular-nums">{formatINR(cancelPreview.totalAmount)}</span>
+                            </div>
+                            {cancelPreview.cancellationFee > 0 && (
+                              <div className="flex justify-between text-red-700">
+                                <span>Cancellation fee retained</span>
+                                <span className="tabular-nums">-{formatINR(cancelPreview.cancellationFee)}</span>
+                              </div>
+                            )}
+                            {cancelPreview.keptDeliveryFee > 0 && (
+                              <div className="flex justify-between text-red-700">
+                                <span>Delivery fee retained</span>
+                                <span className="tabular-nums">-{formatINR(cancelPreview.keptDeliveryFee)}</span>
+                              </div>
+                            )}
+                            {cancelPreview.gatewayFee > 0 && (
+                              <div className="flex justify-between text-red-700">
+                                <span>Payment gateway fee</span>
+                                <span className="tabular-nums">-{formatINR(cancelPreview.gatewayFee)}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between font-black text-emerald-700 border-t border-slate-200 pt-1.5 text-xs">
+                              <span>Refund to you</span>
+                              <span className="tabular-nums">{formatINR(cancelPreview.refundAmount)}</span>
+                            </div>
+                          </div>
+                        )}
                         {previewRetainedText && (
                           <p className="text-[10px] font-bold text-slate-500 mt-1 leading-relaxed">
                             {previewRetainedText}
@@ -914,12 +966,11 @@ export default function OrderTracker({
                         {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
                           ? 'You can self-cancel within this window for a full refund.'
                           : status === 'out_for_delivery'
-                            // F4A stage-3: delivery fee AND food GST are retained (bill.base only refunded)
-                            ? 'Your rider is on the way. Cancelling retains the delivery fee and food GST. The rider will return your food.'
+                            ? 'Your rider is on the way. Cancelling retains the delivery fee; food GST is refunded. The rider will return your food.'
                             // F4A stage-1/2: be explicit about what is kept.
                             // riderPhone present ≈ rider assigned ≈ stage 2 (delivery fee retained).
                             : riderPhone
-                              ? 'A rider is assigned. Cancelling now retains the delivery fee; your food amount will be refunded.'
+                              ? 'A rider is assigned. Cancelling now retains the delivery fee; your food amount and GST will be refunded.'
                               : 'Your order is being prepared. A full refund (minus any cancellation fee) will be processed.'}
                       </p>
                       {cancelPreview && (previewRefundText || previewRetainedText) && (

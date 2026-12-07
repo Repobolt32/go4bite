@@ -85,6 +85,12 @@ export interface CancelRefundPreview extends CancellationRefund {
    * Display-only: execution deducts it; the stored entitlement stays gross.
    */
   gatewayFee: number;
+  /** Itemised bill lines for the cancel sheet (populated by getCancelPreview). */
+  itemsSubtotal?: number;
+  discountAmount?: number;
+  deliveryFee?: number;
+  taxEnabled?: boolean;
+  taxRate?: number;
 }
 
 export function computeCancellationRefund(input: CancellationRefundInput): CancellationRefund {
@@ -116,12 +122,15 @@ export function computeCancellationRefund(input: CancellationRefundInput): Cance
   if (input.stage === 0) {
     return { refundAmount: total, keptDeliveryFee: 0, foodGst, cancellationFee: 0 };
   }
-  if (input.stage === 1 || input.stage === 2) {
+  if (input.stage === 1) {
     return { refundAmount: afterFee, keptDeliveryFee: 0, foodGst, cancellationFee: appliedFee };
   }
+  // Stages 2 and 3 (rider assigned, before or after pickup): retain the
+  // configured cancellation fee and the delivery/ride fee; food GST is always
+  // refunded (credit note reduces taxable value and tax).
   const keptDeliveryFee = round2(Math.min(delivery, afterFee));
   return {
-    refundAmount: Math.max(0, round2(afterFee - keptDeliveryFee - foodGst)),
+    refundAmount: Math.max(0, round2(afterFee - keptDeliveryFee)),
     keptDeliveryFee,
     foodGst,
     cancellationFee: appliedFee,
