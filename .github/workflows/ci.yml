@@ -51,7 +51,8 @@ jobs:
   smoke:
     name: Playwright smoke
     if: ${{ vars.E2E_ENABLED == 'true' }}
-    runs-on: ubuntu-latest
+    # ubuntu-latest now resolves to 26.04, which Playwright 1.59 has no build for.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -91,7 +92,8 @@ jobs:
     # The full suite takes ~30-45 min and mutates the configured database.
     # Dispatch it explicitly; it is not part of the PR gate.
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
+    # ubuntu-latest now resolves to 26.04, which Playwright 1.59 has no build for.
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
