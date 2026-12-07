@@ -506,7 +506,11 @@ export default function OrderTracker({
   const isOutForDelivery = status === 'out_for_delivery';
 
   return (
-    <div className="glass-panel p-6 sm:p-10 rounded-glass flex flex-col gap-8 sm:gap-12 relative overflow-hidden">
+    <div
+      className={`glass-panel rounded-glass flex flex-col relative overflow-hidden ${
+        isPostAssignment ? 'p-4 sm:p-6 gap-4 sm:gap-5' : 'p-6 sm:p-10 gap-8 sm:gap-12'
+      }`}
+    >
       {/* Background Decorator */}
       <div className="absolute -top-24 -right-24 w-64 h-64 bg-primary/5 rounded-full blur-[80px] pointer-events-none" />
 
@@ -703,9 +707,9 @@ export default function OrderTracker({
           ) : null}
 
           {isPostAssignment ? (
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-4">
               {/* Rider Identity Header (Ready & Out-for-Delivery) */}
-              <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-4 pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-12 h-12 rounded-full bg-slate-900 text-white font-black text-sm flex items-center justify-center shrink-0">
                     {getRiderInitials(riderName)}
@@ -916,7 +920,7 @@ export default function OrderTracker({
                         <p className="text-xs font-medium text-slate-600 mt-1">
                           {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
                             ? `Are you absolutely sure you want to cancel? (${timeLeft}s) — Please provide an optional reason for cancellation:`
-                            : 'Are you absolutely sure you want to cancel? Cancellation and delivery fees may be retained; food GST is refunded.'}
+                            : 'Are you absolutely sure you want to cancel? Late cancellation — refund may be partial. Cancellation and delivery fees may be retained; food GST is refunded.'}
                         </p>
                       </div>
                       <button
