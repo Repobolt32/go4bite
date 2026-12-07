@@ -38,6 +38,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     ".gemini/**",
     ".agent/**",
+    ".agents/**",
     ".agent_backup/**",
     "claude-kit/**",
     ".opencode/**",

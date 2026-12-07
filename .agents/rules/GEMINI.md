@@ -1,1 +1,1 @@
-`@GEMINI.md`
+`@CLAUDE.md`
