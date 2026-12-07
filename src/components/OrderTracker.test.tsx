@@ -321,20 +321,21 @@ describe('OrderTracker', () => {
 
   it('renders the delivery handover code card only when initialDeliveryCode is present during out_for_delivery', () => {
     const { rerender } = render(
-      <OrderTracker orderId="123" initialStatus="confirmed" initialDeliveryCode="246810" />,
+      <OrderTracker orderId="123" initialStatus="confirmed" initialDeliveryCode="2468" />,
     );
 
     expect(screen.queryByText(/Share this code with your rider at handover/i)).not.toBeInTheDocument();
-    expect(screen.queryByText('246810')).not.toBeInTheDocument();
+    expect(screen.queryByText('2468')).not.toBeInTheDocument();
 
     rerender(<OrderTracker orderId="123" initialStatus="out_for_delivery" initialDeliveryCode={null} />);
     expect(screen.queryByText(/Share this code with your rider at handover/i)).not.toBeInTheDocument();
 
-    rerender(<OrderTracker orderId="123" initialStatus="out_for_delivery" initialDeliveryCode="246810" />);
+    rerender(<OrderTracker orderId="123" initialStatus="out_for_delivery" initialDeliveryCode="2468" />);
     expect(screen.getByText(/Share this code with your rider at handover/i)).toBeInTheDocument();
-    expect(screen.getByText('246810')).toBeInTheDocument();
+    expect(screen.getByText('2468')).toBeInTheDocument();
+    expect(screen.getByText(/4-digit delivery code/i)).toBeInTheDocument();
 
-    rerender(<OrderTracker orderId="123" initialStatus="delivered" initialDeliveryCode="246810" />);
+    rerender(<OrderTracker orderId="123" initialStatus="delivered" initialDeliveryCode="2468" />);
     expect(screen.queryByText(/Share this code with your rider at handover/i)).not.toBeInTheDocument();
   });
 });

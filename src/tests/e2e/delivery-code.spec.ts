@@ -101,7 +101,7 @@ test.afterAll(async () => {
 });
 
 test.describe.serial('Delivery handover code end-to-end', () => {
-  test('reveals the 6-digit code only during out_for_delivery, rejects a wrong code, and delivers on the right code', async ({
+  test('reveals the 4-digit code only during out_for_delivery, rejects a wrong code, and delivers on the right code', async ({
     page,
     context,
   }) => {
@@ -198,7 +198,7 @@ test.describe.serial('Delivery handover code end-to-end', () => {
       )
       .toBe('out_for_delivery');
 
-    // 4. Customer tracker now reveals the 6-digit delivery code
+    // 4. Customer tracker now reveals the 4-digit delivery code
     await page.goto(`/track/order/${orderId}`);
     await expect(page.locator('[data-testid="order-status-heading"]')).toContainText(/out for delivery/i, {
       timeout: 20000,
@@ -206,7 +206,7 @@ test.describe.serial('Delivery handover code end-to-end', () => {
     const codeCard = page.locator('[data-testid="delivery-handover-code-card"]');
     await expect(codeCard).toBeVisible({ timeout: 15000 });
     const deliveryCode = ((await page.locator('[data-testid="delivery-handover-code-value"]').textContent()) || '').trim();
-    expect(deliveryCode).toMatch(/^\d{6}$/);
+    expect(deliveryCode).toMatch(/^\d{4}$/);
 
     // 5. Rider delivers at customer pin: wrong code fails with attempts message, right code succeeds
     await page.goto('/rider/dashboard');
@@ -220,7 +220,7 @@ test.describe.serial('Delivery handover code end-to-end', () => {
     const codeInput = dialog.getByLabel(/customer delivery code/i);
     await expect(codeInput).toBeVisible();
 
-    const wrongCode = deliveryCode === '000000' ? '111111' : '000000';
+    const wrongCode = deliveryCode === '0000' ? '1111' : '0000';
     await codeInput.fill(wrongCode);
     await dialog.getByRole('button', { name: /Yes, Delivered/ }).click();
     await expect(dialog).toContainText(/4 attempts remaining/i, { timeout: 15000 });

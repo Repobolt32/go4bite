@@ -130,15 +130,15 @@ describe('VC-4.2: rider path cannot bypass delivery handover code', () => {
     process.env = { ...prevEnv };
   });
 
-  it('refuses a code-required order when no valid 6-digit code is given without calling any RPC', async () => {
-    for (const badCode of [undefined, '', '123', '12345a', '1234567']) {
+  it('refuses a code-required order when no valid 4-digit code is given without calling any RPC', async () => {
+    for (const badCode of [undefined, '', '123', '12345', '12345a', '1234567']) {
       vi.clearAllMocks();
       installPermissiveDb();
 
       const res = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, badCode);
 
       expect(res.success).toBe(false);
-      expect(res.error).toBe('Enter the 6-digit delivery code from the customer.');
+      expect(res.error).toBe('Enter the 4-digit delivery code from the customer.');
       expect(mocks.mockRpc).not.toHaveBeenCalled();
     }
   });
@@ -150,7 +150,7 @@ describe('VC-4.2: rider path cannot bypass delivery handover code', () => {
       error: null,
     });
 
-    const res = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '999999');
+    const res = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '9999');
 
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/3 attempts remaining/i);
@@ -158,10 +158,29 @@ describe('VC-4.2: rider path cannot bypass delivery handover code', () => {
     expect(mocks.mockRpc).toHaveBeenCalledWith('verify_delivery_code', {
       p_order_id: ORDER_ID,
       p_rider_id: RIDER_ID,
-      p_code_hash: hashDeliveryCode('999999', ORDER_ID),
+      p_code_hash: hashDeliveryCode('9999', ORDER_ID),
     });
     expect(mocks.mockRpc).not.toHaveBeenCalledWith('deliver_order', expect.anything());
-    expect(JSON.stringify(mocks.loggerWarn.mock.calls)).not.toContain('999999');
+    expect(JSON.stringify(mocks.loggerWarn.mock.calls)).not.toContain('9999');
+  });
+
+  it('accepts a 6-digit legacy handover code so in-flight orders stay deliverable', async () => {
+    installPermissiveDb();
+    mocks.mockRpc
+      .mockResolvedValueOnce({
+        data: [{ status: 'ok', attempts_remaining: 0, locked_until: null }],
+        error: null,
+      })
+      .mockResolvedValueOnce({ error: null });
+
+    const res = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '654321');
+
+    expect(res).toEqual({ success: true });
+    expect(mocks.mockRpc).toHaveBeenNthCalledWith(1, 'verify_delivery_code', {
+      p_order_id: ORDER_ID,
+      p_rider_id: RIDER_ID,
+      p_code_hash: hashDeliveryCode('654321', ORDER_ID),
+    });
   });
 
   it('refuses locked or unavailable verification without calling deliver_order', async () => {
@@ -171,7 +190,7 @@ describe('VC-4.2: rider path cannot bypass delivery handover code', () => {
       error: null,
     });
 
-    const lockedRes = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '123456');
+    const lockedRes = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '1234');
     expect(lockedRes.success).toBe(false);
     expect(lockedRes.error).toMatch(/15 minutes/i);
     expect(mocks.mockRpc).not.toHaveBeenCalledWith('deliver_order', expect.anything());
@@ -183,7 +202,7 @@ describe('VC-4.2: rider path cannot bypass delivery handover code', () => {
       error: null,
     });
 
-    const naRes = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '123456');
+    const naRes = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '1234');
     expect(naRes.success).toBe(false);
     expect(mocks.mockRpc).not.toHaveBeenCalledWith('deliver_order', expect.anything());
   });
@@ -197,13 +216,13 @@ describe('VC-4.2: rider path cannot bypass delivery handover code', () => {
       })
       .mockResolvedValueOnce({ error: null });
 
-    const res = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '246810');
+    const res = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '2468');
 
     expect(res).toEqual({ success: true });
     expect(mocks.mockRpc).toHaveBeenNthCalledWith(1, 'verify_delivery_code', {
       p_order_id: ORDER_ID,
       p_rider_id: RIDER_ID,
-      p_code_hash: hashDeliveryCode('246810', ORDER_ID),
+      p_code_hash: hashDeliveryCode('2468', ORDER_ID),
     });
     expect(mocks.mockRpc).toHaveBeenNthCalledWith(2, 'deliver_order', {
       p_order_id: ORDER_ID,
@@ -220,7 +239,7 @@ describe('VC-4.2: rider path cannot bypass delivery handover code', () => {
         location_updated_at: new Date(FIXED_NOW.getTime() - 90_000).toISOString(),
       },
     });
-    const staleRes = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '246810');
+    const staleRes = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '2468');
     expect(staleRes.success).toBe(false);
     expect(mocks.mockRpc).not.toHaveBeenCalled();
 
@@ -232,7 +251,7 @@ describe('VC-4.2: rider path cannot bypass delivery handover code', () => {
         location_updated_at: new Date(FIXED_NOW.getTime() - 5_000).toISOString(),
       },
     });
-    const farRes = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '246810');
+    const farRes = await markOrderAsDeliveredRider('valid_token', ORDER_ID, RIDER_ID, '2468');
     expect(farRes.success).toBe(false);
     expect(mocks.mockRpc).not.toHaveBeenCalled();
   });

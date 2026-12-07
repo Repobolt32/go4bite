@@ -159,7 +159,7 @@ describe('DeliveryConfirmationModal', () => {
   describe('delivery handover code input', () => {
     const codeRequiredOrder = { ...mockOrder, delivery_code_required: true };
 
-    it('renders an accessible numeric 6-digit input when delivery_code_required is true and passes the code to onConfirm', async () => {
+    it('renders an accessible numeric code input and passes the 4-digit code to onConfirm', async () => {
       const onConfirm = vi.fn().mockResolvedValue({ success: true });
       const onClose = vi.fn();
 
@@ -175,14 +175,34 @@ describe('DeliveryConfirmationModal', () => {
       const input = screen.getByLabelText(/customer delivery code/i) as HTMLInputElement;
       expect(input).toHaveAttribute('inputmode', 'numeric');
       expect(input).toHaveAttribute('autocomplete', 'one-time-code');
-      expect(input).toHaveAttribute('maxlength', '6');
+      expect(input).toHaveAttribute('placeholder', '0000');
+      expect(screen.getByText(/4-digit code shown on their tracking page/i)).toBeInTheDocument();
 
-      fireEvent.change(input, { target: { value: '24a68b109' } });
-      expect(input.value).toBe('246810');
+      fireEvent.change(input, { target: { value: '24a68' } });
+      expect(input.value).toBe('2468');
 
       fireEvent.click(screen.getByRole('button', { name: 'Yes, Delivered' }));
-      expect(onConfirm).toHaveBeenCalledWith('246810');
+      expect(onConfirm).toHaveBeenCalledWith('2468');
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    });
+
+    it('accepts a 6-digit legacy handover code so in-flight orders stay deliverable', async () => {
+      const onConfirm = vi.fn().mockResolvedValue({ success: true });
+      render(
+        <DeliveryConfirmationModal
+          order={codeRequiredOrder}
+          isOpen={true}
+          onClose={vi.fn()}
+          onConfirm={onConfirm}
+        />
+      );
+
+      fireEvent.change(screen.getByLabelText(/customer delivery code/i), {
+        target: { value: '246810' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, Delivered' }));
+
+      await waitFor(() => expect(onConfirm).toHaveBeenCalledWith('246810'));
     });
 
     it('stays open and shows server attempt error on wrong code without touching storage', async () => {
@@ -206,7 +226,7 @@ describe('DeliveryConfirmationModal', () => {
       );
 
       const input = screen.getByLabelText(/customer delivery code/i);
-      fireEvent.change(input, { target: { value: '999999' } });
+      fireEvent.change(input, { target: { value: '9999' } });
       fireEvent.click(screen.getByRole('button', { name: 'Yes, Delivered' }));
 
       expect(await screen.findByText(/4 attempts remaining/i)).toBeInTheDocument();
@@ -217,7 +237,7 @@ describe('DeliveryConfirmationModal', () => {
       setSessionSpy.mockRestore();
     });
 
-    it('refuses submission with fewer than 6 digits before calling onConfirm', () => {
+    it('refuses submission with fewer than 4 digits before calling onConfirm', () => {
       const onConfirm = vi.fn().mockResolvedValue({ success: true });
       render(
         <DeliveryConfirmationModal
@@ -232,7 +252,27 @@ describe('DeliveryConfirmationModal', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Yes, Delivered' }));
 
       expect(onConfirm).not.toHaveBeenCalled();
-      expect(screen.getByText(/6-digit delivery code/i)).toBeInTheDocument();
+      expect(screen.getByText(/4-digit delivery code/i)).toBeInTheDocument();
+    });
+
+    it('does not render the customer handover code even when the order row carries it', () => {
+      const leakyOrder = {
+        ...codeRequiredOrder,
+        delivery_code: '7391',
+        delivery_code_hash: 'a'.repeat(64),
+        delivery_code_encrypted: 'v1.iv.tag.cipher',
+      };
+      render(
+        <DeliveryConfirmationModal
+          order={leakyOrder}
+          isOpen={true}
+          onClose={vi.fn()}
+          onConfirm={vi.fn()}
+        />
+      );
+
+      expect(screen.queryByText('7391')).not.toBeInTheDocument();
+      expect(screen.queryByText(/delivery_code/)).not.toBeInTheDocument();
     });
 
     it('does not render the code input when delivery_code_required is false', () => {

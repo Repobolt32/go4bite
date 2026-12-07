@@ -143,9 +143,11 @@ describe.skipIf(!isDBConfigured)('VC-4.1: delivery handover proof (DB)', () => {
     return phone;
   }
 
-  async function seedHandoverOrder(overrides: Record<string, unknown> = {}) {
+  async function seedHandoverOrder(
+    overrides: Record<string, unknown> = {},
+    code = '2468',
+  ) {
     const id = randomUUID();
-    const code = '246810';
     const hash = testHash(code, id);
     const { data, error } = await admin
       .from('orders')
@@ -216,7 +218,7 @@ describe.skipIf(!isDBConfigured)('VC-4.1: delivery handover proof (DB)', () => {
 
   it('create_order_with_items honors supplied id, stores delivery code fields, generates id when omitted, and keeps idempotency replay immutable', async () => {
     const suppliedId = randomUUID();
-    const expectedHash = testHash('012345', suppliedId);
+    const expectedHash = testHash('0123', suppliedId);
     const idempKey = `${TAG}-idemp-${Date.now()}`;
 
     const first = await admin.rpc(
@@ -254,7 +256,7 @@ describe.skipIf(!isDBConfigured)('VC-4.1: delivery handover proof (DB)', () => {
         id: replayId,
         idempotency_key: idempKey,
         delivery_code_required: true,
-        delivery_code_hash: testHash('999999', replayId),
+        delivery_code_hash: testHash('9999', replayId),
         delivery_code_encrypted: 'v1.iv2.tag2.ct2',
       }),
     );
@@ -290,7 +292,7 @@ describe.skipIf(!isDBConfigured)('VC-4.1: delivery handover proof (DB)', () => {
 
   it('verify_delivery_code enforces 5 attempts, 15-minute lockout, recovery after expiry, and already_verified', async () => {
     const { id, code, hash } = await seedHandoverOrder();
-    const wrongHash = testHash('999999', id);
+    const wrongHash = testHash('9999', id);
 
     // Wrong rider / wrong status -> not_available without writing
     const wrongRider = await admin.rpc('verify_delivery_code', {
@@ -534,7 +536,7 @@ describe.skipIf(!isDBConfigured)('VC-4.1: delivery handover proof (DB)', () => {
       });
 
       const { id: riderOrderId, code } = await seedHandoverOrder();
-      const wrongRes = await markOrderAsDeliveredRider('tok', riderOrderId, riderId, '000000');
+      const wrongRes = await markOrderAsDeliveredRider('tok', riderOrderId, riderId, '0000');
       expect(wrongRes.success).toBe(false);
       expect(wrongRes.error).toMatch(/4 attempts remaining/i);
 
@@ -548,6 +550,20 @@ describe.skipIf(!isDBConfigured)('VC-4.1: delivery handover proof (DB)', () => {
         .single();
       expect(deliveredRow?.order_status).toBe('delivered');
       expect(deliveredRow?.delivery_code_verified_at).toBeTruthy();
+
+      // A 6-digit handover code minted before the 4-digit rollout stays
+      // verifiable, so orders in flight at deploy are not locked out.
+      const legacy = await seedHandoverOrder({}, '654321');
+      const legacyRes = await markOrderAsDeliveredRider('tok', legacy.id, riderId, legacy.code);
+      expect(legacyRes).toEqual({ success: true });
+
+      const { data: legacyRow } = await admin
+        .from('orders')
+        .select('order_status, delivery_code_verified_at')
+        .eq('id', legacy.id)
+        .single();
+      expect(legacyRow?.order_status).toBe('delivered');
+      expect(legacyRow?.delivery_code_verified_at).toBeTruthy();
 
       // Owner override on an unverified code-required order settles atomically
       const { id: overrideOrderId } = await seedHandoverOrder();

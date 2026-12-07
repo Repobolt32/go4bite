@@ -25,7 +25,8 @@ describe('PickupCodeEntry', () => {
   it('renders an entry box and never the code itself', () => {
     render(<PickupCodeEntry {...PROPS} />);
     expect(screen.getByLabelText('Pickup code')).toBeInTheDocument();
-    expect(screen.queryByText(/^\d{6}$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d{4,6}$/)).not.toBeInTheDocument();
+    expect(screen.getByText(/4-digit code shown on their screen/i)).toBeInTheDocument();
   });
 
   it('disables the input until the order is ready', () => {
@@ -42,14 +43,29 @@ describe('PickupCodeEntry', () => {
     } as never);
 
     render(<PickupCodeEntry {...PROPS} onPickupVerified={onVerified} />);
-    fireEvent.change(screen.getByLabelText('Pickup code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('Pickup code'), { target: { value: '2468' } });
     fireEvent.click(screen.getByRole('button', { name: /confirm pickup/i }));
 
     await waitFor(() => {
-      expect(verifyRiderPickupCode).toHaveBeenCalledWith('tok', 'order-1', 'rider-1', '123456');
+      expect(verifyRiderPickupCode).toHaveBeenCalledWith('tok', 'order-1', 'rider-1', '2468');
       expect(onVerified).toHaveBeenCalled();
       expect(routerMocks.refresh).toHaveBeenCalled();
     });
+  });
+
+  it('accepts a 6-digit legacy pickup code so in-flight orders stay dispatchable', async () => {
+    vi.mocked(verifyRiderPickupCode).mockResolvedValue({
+      success: true,
+      data: { orderIds: ['order-1'] },
+    } as never);
+
+    render(<PickupCodeEntry {...PROPS} />);
+    fireEvent.change(screen.getByLabelText('Pickup code'), { target: { value: '246810' } });
+    fireEvent.click(screen.getByRole('button', { name: /confirm pickup/i }));
+
+    await waitFor(() =>
+      expect(verifyRiderPickupCode).toHaveBeenCalledWith('tok', 'order-1', 'rider-1', '246810'),
+    );
   });
 
   it('shows the server error and does not refresh on a wrong code', async () => {
@@ -59,7 +75,7 @@ describe('PickupCodeEntry', () => {
     } as never);
 
     render(<PickupCodeEntry {...PROPS} />);
-    fireEvent.change(screen.getByLabelText('Pickup code'), { target: { value: '000000' } });
+    fireEvent.change(screen.getByLabelText('Pickup code'), { target: { value: '0000' } });
     fireEvent.click(screen.getByRole('button', { name: /confirm pickup/i }));
 
     await waitFor(() => {

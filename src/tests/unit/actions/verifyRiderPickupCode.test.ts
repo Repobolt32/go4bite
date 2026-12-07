@@ -39,7 +39,7 @@ vi.mock('@/lib/validation', () => ({
 import { verifyRiderPickupCode } from '@/app/actions/riderActions.server';
 import { hashPickupOtp } from '@/lib/pickupOtp';
 
-const CODE = '123456';
+const CODE = '1234';
 
 function orderChain(row: unknown) {
   const chain: Record<string, unknown> = {};
@@ -76,6 +76,15 @@ beforeEach(() => {
 });
 
 describe('verifyRiderPickupCode', () => {
+  it('rejects a code that is neither the current 4-digit nor legacy 6-digit format before touching the DB', async () => {
+    for (const bad of ['', '123', '12345', '1234567', '123a']) {
+      const res = await verifyRiderPickupCode('rider-tok', ORDER, RIDER, bad);
+      expect(res.success).toBe(false);
+      expect(res.error).toBe('Enter the 4-digit pickup code');
+    }
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
   it('rejects a session that does not match the rider', async () => {
     const res = await verifyRiderPickupCode('rider-tok', ORDER, OTHER_RIDER, CODE);
     expect(res.success).toBe(false);
@@ -115,7 +124,7 @@ describe('verifyRiderPickupCode', () => {
   it('increments attempts and reports the remaining count on a wrong code', async () => {
     installDb(
       { rider_id: RIDER, order_status: 'ready', pickup_otp_verified_at: null },
-      { code_hash: hashPickupOtp('999999', ORDER), closed_at: null, attempts: 0, locked_until: null },
+      { code_hash: hashPickupOtp('9999', ORDER), closed_at: null, attempts: 0, locked_until: null },
     );
     mocks.rpc.mockResolvedValueOnce({
       data: [{ attempts: 1, locked_until: null }],
@@ -157,6 +166,21 @@ describe('verifyRiderPickupCode', () => {
     );
 
     const res = await verifyRiderPickupCode('rider-tok', ORDER, RIDER, CODE);
+    expect(res.success).toBe(true);
+    expect(res.data?.orderIds).toEqual([ORDER]);
+    expect(mocks.rpc).toHaveBeenCalledWith('verify_pickup_code', {
+      p_order_id: ORDER,
+      p_rider_id: RIDER,
+    });
+  });
+
+  it('verifies a 6-digit legacy pickup code so in-flight orders are not locked out', async () => {
+    installDb(
+      { rider_id: RIDER, order_status: 'ready', pickup_otp_verified_at: null },
+      { code_hash: hashPickupOtp('654321', ORDER), closed_at: null, attempts: 0, locked_until: null },
+    );
+
+    const res = await verifyRiderPickupCode('rider-tok', ORDER, RIDER, '654321');
     expect(res.success).toBe(true);
     expect(res.data?.orderIds).toEqual([ORDER]);
     expect(mocks.rpc).toHaveBeenCalledWith('verify_pickup_code', {

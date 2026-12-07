@@ -117,9 +117,9 @@ describe('buildKOT', () => {
 describe('buildKOT pickup code', () => {
   it('prints the pickup code prominently before the cut', () => {
     const p = makePrinterStub();
-    buildKOT(p, { ...dto, pickupCode: '482913' });
-    expect(p.calls).toContain('println:PICKUP CODE: 482913');
-    const code = p.calls.indexOf('println:PICKUP CODE: 482913');
+    buildKOT(p, { ...dto, pickupCode: '4829' });
+    expect(p.calls).toContain('println:PICKUP CODE: 4829');
+    const code = p.calls.indexOf('println:PICKUP CODE: 4829');
     const before = p.calls.slice(0, code);
     expect(before.lastIndexOf('alignCenter')).toBeGreaterThan(before.lastIndexOf('alignLeft'));
     expect(before).toContain('bold:true');
@@ -141,10 +141,10 @@ describe('buildKOT pickup code', () => {
 describe('buildBill pickup code', () => {
   it('prints the pickup code between the payment line and the footer', () => {
     const p = makePrinterStub();
-    buildBill(p, { ...dto, pickupCode: '482913' });
-    expect(p.calls).toContain('println:PICKUP CODE: 482913');
+    buildBill(p, { ...dto, pickupCode: '4829' });
+    expect(p.calls).toContain('println:PICKUP CODE: 4829');
     const pay = p.calls.indexOf('println:Paid Online');
-    const code = p.calls.indexOf('println:PICKUP CODE: 482913');
+    const code = p.calls.indexOf('println:PICKUP CODE: 4829');
     const before = p.calls.slice(0, code);
     expect(before.lastIndexOf('alignCenter')).toBeGreaterThan(before.lastIndexOf('alignLeft'));
     expect(before.lastIndexOf('bold:true')).toBeGreaterThan(before.lastIndexOf('bold:false'));
@@ -164,6 +164,23 @@ describe('buildBill pickup code', () => {
     const p = makePrinterStub();
     buildBill(p, dto);
     expect(p.calls.some((c) => c.includes('PICKUP CODE'))).toBe(false);
+  });
+});
+
+describe('customer handover code is never printed', () => {
+  it('ignores handover-code fields if a print DTO ever carries them', () => {
+    const p = makePrinterStub();
+    const leakyDto = {
+      ...dto,
+      deliveryCode: '7391',
+      delivery_code: '7391',
+      delivery_code_hash: 'f'.repeat(64),
+      delivery_code_encrypted: 'v1.iv.tag.cipher',
+    };
+    buildKOT(p, leakyDto);
+    buildBill(p, leakyDto);
+    expect(p.calls.some((c) => c.includes('7391'))).toBe(false);
+    expect(p.calls.some((c) => /delivery.code/i.test(c))).toBe(false);
   });
 });
 

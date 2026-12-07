@@ -147,9 +147,9 @@ test.describe.serial('Order lifecycle hardening', () => {
     await ownerCard.getByRole('button', { name: /Accept/ }).click();
     await expect(ownerCard.getByText('Pickup Code')).toBeVisible({ timeout: 20000 });
     const ownerCode = (
-      await ownerCard.locator('p').filter({ hasText: /^\d{6}$/ }).first().innerText()
+      await ownerCard.locator('p').filter({ hasText: /^\d{4}$/ }).first().innerText()
     ).trim();
-    expect(ownerCode).toMatch(/^\d{6}$/);
+    expect(ownerCode).toMatch(/^\d{4}$/);
 
     await ownerCard.getByRole('button', { name: /Food Ready/ }).click();
     await expect.poll(async () => {
@@ -167,7 +167,8 @@ test.describe.serial('Order lifecycle hardening', () => {
     await expect(input).toBeEnabled({ timeout: 30000 });
     await expect(page.getByText(ownerCode, { exact: false })).toHaveCount(0);
 
-    await input.fill('000000');
+    const wrongPickupCode = ownerCode === '0000' ? '1111' : '0000';
+    await input.fill(wrongPickupCode);
     await page.getByRole('button', { name: /confirm pickup/i }).click();
     await expect(
       page.getByTestId('pickup-code-entry').getByRole('alert'),

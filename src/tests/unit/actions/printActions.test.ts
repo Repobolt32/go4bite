@@ -66,7 +66,7 @@ function mockTables(
 beforeEach(() => {
   authMocks.verifyAdminSession.mockReset().mockResolvedValue({ success: true });
   credsMocks.getDeploymentTenantId.mockReset().mockResolvedValue(TENANT);
-  otpMocks.decryptPickupOtp.mockReset().mockReturnValue('482913');
+  otpMocks.decryptPickupOtp.mockReset().mockReturnValue('4829');
   db.from.mockReset();
 });
 
@@ -148,7 +148,7 @@ describe('getOrderForPrint', () => {
     mockTables(orderRow, profileRow, { code_enc: 'enc', closed_at: null });
     const res = await getOrderForPrint(ORDER_ID);
     expect(res.success).toBe(true);
-    expect(res.data?.pickupCode).toBe('482913');
+    expect(res.data?.pickupCode).toBe('4829');
     expect(otpMocks.decryptPickupOtp).toHaveBeenCalledWith('enc');
   });
 
@@ -156,8 +156,33 @@ describe('getOrderForPrint', () => {
     mockTables({ ...orderRow, order_status: 'ready' }, profileRow, { code_enc: 'enc', closed_at: null });
     const res = await getOrderForPrint(ORDER_ID);
     expect(res.success).toBe(true);
-    expect(res.data?.pickupCode).toBe('482913');
+    expect(res.data?.pickupCode).toBe('4829');
     expect(otpMocks.decryptPickupOtp).toHaveBeenCalledWith('enc');
+  });
+
+  it('never carries the customer handover code into the print payload', async () => {
+    const handoverCode = '7391';
+    const deliveryCodeHash = 'f'.repeat(64);
+    const deliveryCodeEncrypted = 'v1.legacyiv.legacytag.legacycipher';
+    const permissiveOrder = {
+      ...orderRow,
+      delivery_code_required: true,
+      delivery_code_hash: deliveryCodeHash,
+      delivery_code_encrypted: deliveryCodeEncrypted,
+      delivery_code: handoverCode,
+    };
+    mockTables(permissiveOrder, profileRow, { code_enc: 'enc', closed_at: null });
+
+    const res = await getOrderForPrint(ORDER_ID);
+
+    expect(res.success).toBe(true);
+    const payload = JSON.stringify(res.data);
+    expect(payload).not.toContain(handoverCode);
+    expect(payload).not.toContain(deliveryCodeHash);
+    expect(payload).not.toContain(deliveryCodeEncrypted);
+    expect(payload).not.toContain('delivery_code');
+    // The rider pickup code is the only code a bill or KOT may carry.
+    expect(res.data?.pickupCode).toBe('4829');
   });
 
   it('omits the code when it cannot be decrypted', async () => {

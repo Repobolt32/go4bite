@@ -689,7 +689,7 @@ export default function OrderTracker({
                 {initialDeliveryCode}
               </p>
               <p className="text-xs font-medium text-slate-500">
-                Give this 6-digit delivery code to your rider only when they hand over your order.
+                Give this 4-digit delivery code to your rider only when they hand over your order.
               </p>
             </motion.div>
           )}
