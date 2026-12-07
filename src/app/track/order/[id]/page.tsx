@@ -353,7 +353,7 @@ export default function SingleOrderPage() {
           <section className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-100 shadow-sm text-center flex flex-col items-center">
             <div
               data-testid="tracker-step-delivered"
-              data-step-status="completed"
+              data-step-status="current"
               className="w-16 h-16 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md mb-4"
             >
               <Check size={30} strokeWidth={2.5} aria-hidden="true" />
