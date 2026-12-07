@@ -36,6 +36,7 @@ const preview = {
   foodGst: 23.81,
   cancellationFee: 0,
   totalAmount: 545,
+  gatewayFee: 0,
 };
 
 describe('OrderTracker — exact cancellation refund amounts', () => {
@@ -169,16 +170,35 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
         onCancel={vi.fn()}
         cancelPreview={{
           stage: 3,
-          refundAmount: 455,
+          refundAmount: 416.21,
           keptDeliveryFee: 45,
           foodGst: 23.81,
           cancellationFee: 45,
           totalAmount: 545,
+          gatewayFee: 14.98,
         }}
       />
     );
-    expect(screen.getByText(/₹45 cancellation fee and ₹45 delivery fee are retained/i)).toBeInTheDocument();
-    expect(screen.getByText(/payment gateway charges/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/₹45 cancellation fee, ₹45 delivery fee and ₹14\.98 payment gateway fee are retained/i),
+    ).toBeInTheDocument();
+  });
+
+  it('stage-2 preview shows the provider gateway fee and the net refund', () => {
+    render(
+      <OrderTracker
+        orderId="order-1"
+        initialStatus="preparing"
+        initialRiderPhone="9876543210"
+        initialPaymentMethod="online"
+        createdAt={new Date(Date.now() - 10 * 60_000).toISOString()}
+        cancelPreview={{ ...preview, refundAmount: 530.02, gatewayFee: 14.98 }}
+        onCancel={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/You will get ₹530\.02 back/i)).toBeInTheDocument();
+    expect(screen.getByText(/₹14\.98 payment gateway fee is retained/i)).toBeInTheDocument();
   });
 
   it('stage-2 preview with a configured fee mentions only the cancellation fee', () => {
@@ -197,6 +217,7 @@ describe('OrderTracker — exact cancellation refund amounts', () => {
           foodGst: 23.81,
           cancellationFee: 45,
           totalAmount: 545,
+          gatewayFee: 0,
         }}
       />
     );

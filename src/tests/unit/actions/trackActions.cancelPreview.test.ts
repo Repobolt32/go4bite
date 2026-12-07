@@ -20,6 +20,12 @@ vi.mock('@/lib/rateLimit', () => ({
   rateLimit: mocks.rateLimit,
 }));
 
+const refundMocks = vi.hoisted(() => ({ loadRazorpayClient: vi.fn() }));
+
+vi.mock('@/lib/refundExecution', () => ({
+  loadRazorpayClient: refundMocks.loadRazorpayClient,
+}));
+
 import { getCancelPreview } from '@/app/actions/trackActions';
 
 const ORDER_ID = 'ce829371-28e3-4095-be54-7cbd25aa3ce7';
@@ -63,7 +69,18 @@ describe('getCancelPreview', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.rateLimit.mockReturnValue({ allowed: true, remaining: 9 });
+    refundMocks.loadRazorpayClient.mockResolvedValue(null);
   });
+
+  function stubProviderPayment(payment: Record<string, unknown> | null) {
+    refundMocks.loadRazorpayClient.mockResolvedValue({
+      payments: {
+        fetch: payment
+          ? vi.fn().mockResolvedValue(payment)
+          : vi.fn().mockRejectedValue(new Error('provider unavailable')),
+      },
+    });
+  }
 
   it('returns the exact stage-2 refund, zero kept delivery fee, and food GST', async () => {
     stubDb();
@@ -77,6 +94,7 @@ describe('getCancelPreview', () => {
       foodGst: 23.81,
       cancellationFee: 0,
       totalAmount: 545,
+      gatewayFee: 0,
     });
   });
 
@@ -92,6 +110,7 @@ describe('getCancelPreview', () => {
       foodGst: 23.81,
       cancellationFee: 0,
       totalAmount: 545,
+      gatewayFee: 0,
     });
   });
 
@@ -139,6 +158,7 @@ describe('getCancelPreview', () => {
       foodGst: 10,
       cancellationFee: 0,
       totalAmount: 250,
+      gatewayFee: 0,
     });
     const profileCalls = mocks.from.mock.calls.filter((t: string) => t[0] === 'restaurant_profile');
     expect(profileCalls.length).toBe(0);
@@ -163,6 +183,7 @@ describe('getCancelPreview', () => {
       foodGst: 10,
       cancellationFee: 0,
       totalAmount: 250,
+      gatewayFee: 0,
     });
     const profileCalls = mocks.from.mock.calls.filter((t: string) => t[0] === 'restaurant_profile');
     expect(profileCalls.length).toBe(0);
@@ -175,5 +196,75 @@ describe('getCancelPreview', () => {
       success: true,
       data: { stage: 2, refundAmount: 500, keptDeliveryFee: 0, foodGst: 23.81, cancellationFee: 45, totalAmount: 545 },
     });
+  });
+
+  it('shows the provider gateway fee and nets it from the display refund (stage 2)', async () => {
+    stubDb({ razorpay_payment_id: 'pay_preview' });
+    stubProviderPayment({ amount: 54500, amount_refunded: 0, fee: 1498 });
+
+    const res = await getCancelPreview(ORDER_ID);
+
+    expect(res).toEqual({
+      success: true,
+      data: {
+        stage: 2,
+        refundAmount: 530.02,
+        keptDeliveryFee: 0,
+        foodGst: 23.81,
+        cancellationFee: 0,
+        totalAmount: 545,
+        gatewayFee: 14.98,
+      },
+    });
+  });
+
+  it('does not deduct a gateway fee at stage 0 (inside the free-cancel window)', async () => {
+    stubDb({
+      razorpay_payment_id: 'pay_preview',
+      created_at: new Date().toISOString(),
+      rider_id: null,
+    });
+    stubProviderPayment({ amount: 54500, amount_refunded: 0, fee: 1498 });
+
+    const res = await getCancelPreview(ORDER_ID);
+
+    expect(res).toMatchObject({
+      success: true,
+      data: { stage: 0, refundAmount: 545, gatewayFee: 0 },
+    });
+    expect(refundMocks.loadRazorpayClient).not.toHaveBeenCalled();
+  });
+
+  it('shows the gross refund when the provider fee is missing or the fetch fails', async () => {
+    stubDb({ razorpay_payment_id: 'pay_preview' });
+    stubProviderPayment(null);
+
+    const res = await getCancelPreview(ORDER_ID);
+
+    expect(res).toMatchObject({
+      success: true,
+      data: { stage: 2, refundAmount: 545, gatewayFee: 0 },
+    });
+  });
+
+  it('treats a zero provider fee as no deduction', async () => {
+    stubDb({ razorpay_payment_id: 'pay_preview' });
+    stubProviderPayment({ amount: 54500, amount_refunded: 0, fee: 0 });
+
+    const res = await getCancelPreview(ORDER_ID);
+
+    expect(res).toMatchObject({
+      success: true,
+      data: { stage: 2, refundAmount: 545, gatewayFee: 0 },
+    });
+  });
+
+  it('does not query the provider for a COD order — COD has no gateway fee', async () => {
+    stubDb({ payment_method: 'cod', razorpay_payment_id: 'pay_preview' });
+
+    const res = await getCancelPreview(ORDER_ID);
+
+    expect(res).toEqual({ success: true, data: null });
+    expect(refundMocks.loadRazorpayClient).not.toHaveBeenCalled();
   });
 });

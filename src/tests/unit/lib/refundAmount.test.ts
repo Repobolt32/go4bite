@@ -91,28 +91,36 @@ describe('resolveRefundAmountPaise', () => {
   });
 });
 
-describe('resolveStageRefundAmountPaise (stage-3 gateway-fee netting)', () => {
-  it('nets the provider fee from a stored stage-3 refund', () => {
+describe('resolveStageRefundAmountPaise (stages 1-3 gateway-fee netting)', () => {
+  it.each([1, 2, 3] as const)('nets the provider fee at stage %i', (cancellationStage) => {
     expect(resolveStageRefundAmountPaise({
       storedRefundRupees: 635,
       paymentAmountPaise: 63500,
       providerFeePaise: 1498,
-      cancellationStage: 3,
+      cancellationStage,
     })).toBe(62002);
   });
 
-  it('does not net at stages 0-2', () => {
-    for (const cancellationStage of [0, 1, 2]) {
-      expect(resolveStageRefundAmountPaise({
-        storedRefundRupees: 635,
-        paymentAmountPaise: 63500,
-        providerFeePaise: 1498,
-        cancellationStage,
-      })).toBe(63500);
-    }
+  it('refunds the full total at stage 0 — inside the free-cancel window', () => {
+    expect(resolveStageRefundAmountPaise({
+      storedRefundRupees: 635,
+      paymentAmountPaise: 63500,
+      providerFeePaise: 1498,
+      cancellationStage: 0,
+    })).toBe(63500);
   });
 
-  it('keeps the legacy full-residual path for null stored amounts (stages 0-2)', () => {
+  it('never nets a fee for COD orders (no captured payment)', () => {
+    expect(resolveStageRefundAmountPaise({
+      storedRefundRupees: 635,
+      paymentAmountPaise: 63500,
+      providerFeePaise: 1498,
+      cancellationStage: 2,
+      paymentMethod: 'cod',
+    })).toBe(63500);
+  });
+
+  it('keeps the legacy full-residual path for null stored amounts', () => {
     expect(resolveStageRefundAmountPaise({
       storedRefundRupees: null,
       paymentAmountPaise: 63500,
@@ -120,7 +128,18 @@ describe('resolveStageRefundAmountPaise (stage-3 gateway-fee netting)', () => {
     })).toBe(63500);
   });
 
-  it('clamps to zero when the fee exceeds the residual', () => {
+  it('treats a missing, zero, or invalid provider fee as zero', () => {
+    for (const providerFeePaise of [undefined, 0, Number.NaN, -500]) {
+      expect(resolveStageRefundAmountPaise({
+        storedRefundRupees: 635,
+        paymentAmountPaise: 63500,
+        providerFeePaise,
+        cancellationStage: 1,
+      })).toBe(63500);
+    }
+  });
+
+  it('clamps to zero when the fee exceeds the residual — never negative', () => {
     expect(resolveStageRefundAmountPaise({
       storedRefundRupees: 20,
       paymentAmountPaise: 2000,
@@ -129,19 +148,22 @@ describe('resolveStageRefundAmountPaise (stage-3 gateway-fee netting)', () => {
     })).toBe(0);
   });
 
-  it('accounts for prior partial refunds and ignores invalid providerFeePaise', () => {
+  it('deducts the fee exactly once when part of the net entitlement already landed', () => {
+    // Gross entitlement 63500, fee 1498 → net 62002. A previous refund of
+    // 60000 already had the fee taken out, so only 2002 remains — not 3500.
+    expect(resolveStageRefundAmountPaise({
+      storedRefundRupees: 635,
+      paymentAmountPaise: 63500,
+      alreadyRefundedPaise: 60000,
+      providerFeePaise: 1498,
+      cancellationStage: 1,
+    })).toBe(2002);
     expect(resolveStageRefundAmountPaise({
       storedRefundRupees: 635,
       paymentAmountPaise: 63500,
       alreadyRefundedPaise: 62002,
       providerFeePaise: 1498,
-      cancellationStage: 3,
+      cancellationStage: 2,
     })).toBe(0);
-    expect(resolveStageRefundAmountPaise({
-      storedRefundRupees: 635,
-      paymentAmountPaise: 63500,
-      providerFeePaise: Number.NaN,
-      cancellationStage: 3,
-    })).toBe(63500);
   });
 });

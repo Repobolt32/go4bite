@@ -40,6 +40,7 @@ const preview = {
   foodGst: 23.81,
   cancellationFee: 0,
   totalAmount: 545,
+  gatewayFee: 0,
 };
 
 describe('OrderTracker — Visible Cancel Button (CAN-1..10)', () => {

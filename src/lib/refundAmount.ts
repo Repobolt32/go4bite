@@ -52,18 +52,28 @@ export function resolveRefundAmountPaise(input: RefundAmountInput): number {
 }
 
 export interface StageRefundAmountInput extends RefundAmountInput {
+  /** Provider's real fee (MDR plus tax) in paise, as reported by Razorpay. */
   providerFeePaise?: number;
   cancellationStage?: number | null;
+  /** COD orders have no captured payment, so they never carry a gateway fee. */
+  paymentMethod?: string | null;
 }
+
+const GATEWAY_FEE_STAGES = new Set([1, 2, 3]);
 
 /**
  * Stage-aware refund amount: identical to resolveRefundAmountPaise except
- * that a stage-3 (dispatched) refund nets the payment gateway fee the
- * restaurant absorbs (verified retained by Razorpay on full refunds).
+ * that stages 1-3 net the provider's real fee (MDR plus tax, in paise) that
+ * the restaurant absorbs. Stage 0 refunds the full total. Fee is deducted
+ * from the gross entitlement exactly once — prior refunds are already net,
+ * so subtracting `alreadyRefundedPaise` after the fee cannot double-charge.
  */
 export function resolveStageRefundAmountPaise(input: StageRefundAmountInput): number {
   const baseAmount = resolveRefundAmountPaise(input);
-  if (input.cancellationStage !== 3 || baseAmount <= 0) return baseAmount;
+  if (baseAmount <= 0) return baseAmount;
+  if (input.paymentMethod === 'cod') return baseAmount;
+  const stage = Number(input.cancellationStage);
+  if (!Number.isInteger(stage) || !GATEWAY_FEE_STAGES.has(stage)) return baseAmount;
   const rawFee = Number(input.providerFeePaise ?? 0);
   const feePaise = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 0;
   return Math.max(0, baseAmount - feePaise);

@@ -47,6 +47,11 @@ export interface CancellationRefund {
 export interface CancelRefundPreview extends CancellationRefund {
   stage: CancelStage;
   totalAmount: number;
+  /**
+   * Provider gateway fee (MDR plus tax) retained from the refund, in rupees.
+   * Display-only: execution deducts it; the stored entitlement stays gross.
+   */
+  gatewayFee: number;
 }
 
 export function computeCancellationRefund(input: CancellationRefundInput): CancellationRefund {
