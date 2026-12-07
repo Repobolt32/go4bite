@@ -9,12 +9,25 @@ import OrderTracker from '@/components/OrderTracker';
 import TrackerSheet from '@/components/TrackerSheet';
 import type { OrderRecord } from '@/types/orders';
 import type { CancelRefundPreview } from '@/lib/cancellation';
-import { ReceiptText, ChevronLeft } from 'lucide-react';
+import { ReceiptText, ChevronLeft, Check, Phone } from 'lucide-react';
 import Link from 'next/link';
 import { logger } from '@/lib/logger';
 import { formatFriendlyId } from '@/lib/formatFriendlyId';
 import { TRACKER_MUTED_TEXT } from '@/lib/trackerTextStyles';
 import DishRatingPrompt from '@/components/DishRatingPrompt';
+import { restaurant } from '../../../../../config/restaurant';
+
+function formatDeliveredTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  });
+}
 
 export default function SingleOrderPage() {
   const params = useParams();
@@ -28,6 +41,14 @@ export default function SingleOrderPage() {
   const [serverNow, setServerNow] = useState<string | null>(null);
   const [riderLocation, setRiderLocation] = useState<RiderLocationResult | null>(null);
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
+  const [riderName, setRiderName] = useState<string | null>(null);
+  const [showDeliveredBill, setShowDeliveredBill] = useState(false);
+  const [showDeliveredRating, setShowDeliveredRating] = useState(false);
+  const [showDeliveredHelp, setShowDeliveredHelp] = useState(false);
+  const [deliveredHelpInput, setDeliveredHelpInput] = useState('');
+  const [deliveredHelpSending, setDeliveredHelpSending] = useState(false);
+  const [deliveredHelpSent, setDeliveredHelpSent] = useState(false);
+  const [deliveredHelpError, setDeliveredHelpError] = useState<string | null>(null);
   const [freeWindowSeconds, setFreeWindowSeconds] = useState<number>(30);
   const [deliveryCode, setDeliveryCode] = useState<string | null>(null);
   const [cancelPreview, setCancelPreview] = useState<CancelRefundPreview | null>(null);
@@ -85,6 +106,7 @@ export default function SingleOrderPage() {
           orderStatusRef.current = result.order.order_status;
           setServerNow(result.serverNow);
           setRiderLocation(result.riderLocation);
+          setRiderName(result.riderName ?? null);
           setEtaMinutes(result.order.eta_minutes ?? null);
           setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
           setDeliveryCode(result.deliveryCode ?? null);
@@ -180,6 +202,7 @@ export default function SingleOrderPage() {
             setViewer(result.viewer);
             setServerNow(result.serverNow);
             setRiderLocation(result.riderLocation);
+            setRiderName(result.riderName ?? null);
             setEtaMinutes(result.order.eta_minutes ?? null);
             setFreeWindowSeconds(result.freeWindowSeconds ?? 30);
             setDeliveryCode(result.deliveryCode ?? null);
@@ -290,6 +313,228 @@ export default function SingleOrderPage() {
   const taxAmount = Number(order.tax_amount ?? 0);
   const taxRate = Number(order.tax_rate ?? 0);
 
+  if (order.order_status === 'delivered') {
+    const deliveredAtLabel = formatDeliveredTime(order.delivered_at);
+    const totalItemCount = (order.items || []).reduce((sum, i) => sum + (i.quantity || 1), 0);
+
+    return (
+      <div className="customer-type min-h-[100dvh] bg-gray-50 flex flex-col">
+        <Header
+          variant="light"
+          rightSlot={
+            <span className="flex items-center gap-2">
+              <span
+                data-testid="order-status-heading"
+                className="whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700 uppercase tracking-widest shadow-sm sm:text-sm"
+              >
+                delivered
+              </span>
+              <span className="text-xs font-bold text-slate-700">
+                {formatFriendlyId(order.friendly_id, order.id)}
+              </span>
+            </span>
+          }
+        />
+
+        <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-20 pb-10 flex flex-col gap-5">
+          {viewer !== 'link' && (
+            <div>
+              <Link
+                href={`/track/${order.customer_phone}`}
+                className={`inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 shadow-sm border border-slate-100 ${TRACKER_MUTED_TEXT} font-bold hover:text-primary transition-colors`}
+              >
+                <ChevronLeft size={18} />
+                Back to List
+              </Link>
+            </div>
+          )}
+
+          {/* Delivered Hero Card */}
+          <section className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-100 shadow-sm text-center flex flex-col items-center">
+            <div
+              data-testid="tracker-step-delivered"
+              data-step-status="completed"
+              className="w-16 h-16 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md mb-4"
+            >
+              <Check size={30} strokeWidth={2.5} aria-hidden="true" />
+            </div>
+            <h1 className="font-heading text-3xl font-bold text-slate-900">Delivered</h1>
+            {deliveredAtLabel && (
+              <p className="text-sm font-semibold text-slate-800 mt-1">
+                Delivered at {deliveredAtLabel}
+              </p>
+            )}
+            {riderName && (
+              <p className="text-xs font-medium text-slate-600 mt-1">
+                Delivered by {riderName}
+              </p>
+            )}
+          </section>
+
+          {/* Delivered Order Summary + Expandable Bill */}
+          <section className="rounded-3xl bg-white p-6 border border-slate-100 shadow-sm">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xs font-black uppercase tracking-widest text-slate-600">
+                Order Summary
+              </h2>
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                {totalItemCount} {totalItemCount === 1 ? 'Item' : 'Items'}
+              </span>
+            </div>
+
+            <div className="space-y-3 mb-5">
+              {order.items.map((item, idx) => (
+                <div key={idx} className="flex items-center justify-between text-sm">
+                  <span className="font-medium text-slate-900">
+                    {item.name} × {item.quantity}
+                  </span>
+                  <span className="font-bold text-slate-900 tabular-nums ml-4">
+                    Rs {(item.price_at_order || item.price || 0) * item.quantity}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-4 border-t border-dashed border-slate-200 flex items-end justify-between">
+              <div>
+                <p className="text-base font-bold text-slate-900">Total paid</p>
+                <button
+                  type="button"
+                  aria-expanded={showDeliveredBill}
+                  onClick={() => setShowDeliveredBill((prev) => !prev)}
+                  className="text-xs font-black uppercase tracking-widest text-[#E23744] underline underline-offset-4 mt-1"
+                >
+                  {showDeliveredBill ? 'Hide Bill' : 'View Bill'}
+                </button>
+              </div>
+              <span className="text-2xl font-black text-slate-900 tabular-nums">
+                Rs {order.total_amount}
+              </span>
+            </div>
+
+            {showDeliveredBill && (
+              <div className="mt-4 pt-4 border-t border-slate-100 space-y-2 text-sm text-slate-600">
+                <div className="flex justify-between">
+                  <span>Subtotal</span>
+                  <span className="tabular-nums font-semibold">Rs {itemsSubtotal}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Delivery Fee</span>
+                  <span className="tabular-nums font-semibold">
+                    {order.distance_km != null ? `Rs ${deliveryFee}` : 'Included'}
+                  </span>
+                </div>
+                {discountAmount > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Discount</span>
+                    <span className="tabular-nums font-semibold">-Rs {discountAmount}</span>
+                  </div>
+                )}
+                {taxAmount > 0 && (
+                  <div className="flex justify-between" data-testid="tracking-gst-row">
+                    <span>GST ({taxRate}%)</span>
+                    <span className="tabular-nums font-semibold">Rs {taxAmount.toFixed(2)}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Actions: Rate Your Order + Need Help? */}
+          <div className="mt-auto flex flex-col gap-3">
+            {viewer !== 'link' && (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={showDeliveredRating}
+                  onClick={() => setShowDeliveredRating((prev) => !prev)}
+                  className="w-full py-3.5 rounded-2xl bg-[#E23744] text-white text-xs font-black uppercase tracking-widest hover:bg-[#c82d39] transition-colors shadow-sm"
+                >
+                  Rate Your Order
+                </button>
+                {showDeliveredRating && (
+                  <DishRatingPrompt
+                    orderId={order.id}
+                    items={order.items
+                      .filter((i): i is typeof i & { id: string } => typeof i.id === 'string')
+                      .map((i) => ({ id: i.id, name: i.name }))}
+                  />
+                )}
+              </>
+            )}
+
+            <button
+              type="button"
+              aria-expanded={showDeliveredHelp}
+              onClick={() => setShowDeliveredHelp((prev) => !prev)}
+              className="w-full py-3.5 rounded-2xl bg-white border border-slate-200 text-slate-900 text-xs font-black uppercase tracking-widest hover:bg-slate-50 transition-colors"
+            >
+              Need Help?
+            </button>
+
+            {showDeliveredHelp && (
+              <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+                {deliveredHelpSent || order.customer_help_message ? (
+                  <p className="text-xs font-semibold text-emerald-700">
+                    Help request sent: &ldquo;{order.customer_help_message || deliveredHelpInput}&rdquo;
+                  </p>
+                ) : (
+                  <>
+                    <label htmlFor="delivered-help-input" className="sr-only">
+                      Describe the issue with your order
+                    </label>
+                    <textarea
+                      id="delivered-help-input"
+                      rows={2}
+                      placeholder="Describe the issue with your order..."
+                      value={deliveredHelpInput}
+                      onChange={(e) => setDeliveredHelpInput(e.target.value)}
+                      className="w-full p-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#E23744]"
+                    />
+                    {deliveredHelpError && (
+                      <p className="text-xs font-semibold text-red-600">{deliveredHelpError}</p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={deliveredHelpSending || !deliveredHelpInput.trim()}
+                      onClick={async () => {
+                        setDeliveredHelpSending(true);
+                        setDeliveredHelpError(null);
+                        try {
+                          const res = await handleSendHelp(deliveredHelpInput);
+                          if (res.success) {
+                            setDeliveredHelpSent(true);
+                          } else {
+                            setDeliveredHelpError(res.error || 'Failed to send help message.');
+                          }
+                        } catch {
+                          setDeliveredHelpError('Failed to send help message.');
+                        } finally {
+                          setDeliveredHelpSending(false);
+                        }
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                    >
+                      {deliveredHelpSending ? 'Sending...' : 'Send Help Request'}
+                    </button>
+                  </>
+                )}
+                {restaurant.phone && (
+                  <a
+                    href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
+                    className="flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                  >
+                    <Phone size={14} aria-hidden="true" /> Call Restaurant
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="customer-type relative min-h-[100dvh] bg-gray-50 flex flex-col">
       {/* Fixed full-screen delivery map background — the sheet slides above it */}
@@ -349,6 +594,7 @@ export default function SingleOrderPage() {
             orderId={order.id}
             initialStatus={order.order_status || 'created'}
             initialRiderPhone={order.rider_phone}
+            riderName={riderName}
             initialRapidoBookedAt={order.rapido_booked_at}
             etaMinutesProp={etaMinutes}
             riderIdProp={riderLocation && riderLocation.success ? riderLocation.riderId : null}

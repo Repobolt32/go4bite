@@ -445,12 +445,22 @@ export async function getRiderLocationForOrder(
   };
 }
 
+function formatRiderDisplayName(fullName?: string | null): string | null {
+  if (!fullName || typeof fullName !== 'string') return null;
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0];
+  return `${parts[0]} ${parts[1][0].toUpperCase()}.`;
+}
+
 export type OrderTrackingDataResult =
   | {
       success: true;
       order: OrderRecord;
       serverNow: string;
       riderLocation: RiderLocationResult | null;
+      /** Formatted rider display name ("Ravi K.") when assigned. */
+      riderName?: string | null;
       /** Env-derived free-cancel window (seconds) so the UI countdown matches the server. */
       freeWindowSeconds: number;
       deliveryCode: string | null;
@@ -543,26 +553,31 @@ export async function getOrderTrackingData(
   const serverNow = await dbServerNow();
 
   let riderLocation: RiderLocationResult | null = null;
-  if (
-    orderRecord.rider_id &&
-    orderRecord.order_status !== 'delivered' &&
-    orderRecord.order_status !== 'cancelled'
-  ) {
+  let riderName: string | null = null;
+  if (orderRecord.rider_id) {
     const { data: rider } = await supabaseAdmin
       .from('riders')
-      .select('current_location, location_updated_at')
+      .select('name, current_location, location_updated_at')
       .eq('id', orderRecord.rider_id)
       .single();
 
-    const rawTs = (rider as { location_updated_at?: string | null })?.location_updated_at;
-    const locationTs = safeIso(rawTs);
+    const r = rider as {
+      name?: string | null;
+      current_location?: { lat: number; lng: number } | null;
+      location_updated_at?: string | null;
+    } | null;
 
-    riderLocation = {
-      success: true,
-      riderId: orderRecord.rider_id,
-      location: (rider?.current_location as { lat: number; lng: number }) || null,
-      locationTs,
-    };
+    riderName = formatRiderDisplayName(r?.name);
+
+    if (orderRecord.order_status !== 'delivered' && orderRecord.order_status !== 'cancelled') {
+      const locationTs = safeIso(r?.location_updated_at);
+      riderLocation = {
+        success: true,
+        riderId: orderRecord.rider_id,
+        location: r?.current_location || null,
+        locationTs,
+      };
+    }
   }
 
   return {
@@ -570,6 +585,7 @@ export async function getOrderTrackingData(
     order: orderRecord,
     serverNow,
     riderLocation,
+    riderName,
     freeWindowSeconds: CANCEL_FREE_WINDOW_SECONDS,
     deliveryCode,
     viewer,

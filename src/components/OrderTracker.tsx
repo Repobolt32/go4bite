@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
-import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Bike } from 'lucide-react';
+import { CheckCircle2, ChefHat, Truck, Package, AlertCircle, Wifi, Phone, Map, Clock, UtensilsCrossed, Bike, Check, X } from 'lucide-react';
 import { getRiderLocationForOrder } from '@/app/actions/trackActions';
 import dynamic from 'next/dynamic';
 
@@ -60,12 +60,22 @@ const FREE_CANCEL_STATUSES = ['created', 'confirmed'];
 // ADR-0001 D3: fix age above which the tracker shows its recalibrating state.
 const RECALIBRATING_FIX_AGE_MS = 90_000;
 
+function getRiderInitials(name?: string | null): string {
+  if (!name) return 'DR';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'DR';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 export default function OrderTracker({
   orderId,
   initialStatus,
   initialRiderPhone,
+  riderName = null,
   initialRapidoBookedAt,
   etaMinutesProp = null,
+  riderIdProp = null,
   routePolyline = null,
   orderLat,
   orderLng,
@@ -95,6 +105,7 @@ export default function OrderTracker({
   orderId: string;
   initialStatus: string;
   initialRiderPhone?: string | null;
+  riderName?: string | null;
   initialRapidoBookedAt?: string | null;
   etaMinutesProp?: number | null;
   riderIdProp?: string | null;
@@ -485,7 +496,14 @@ export default function OrderTracker({
     </div>
   );
 
-  const currentStepIndex = steps.findIndex((s) => s.id === status);
+  const currentStepIndex = Math.max(0, steps.findIndex((s) => s.id === status));
+  const progressPct = (currentStepIndex / (steps.length - 1)) * 100;
+  const isPostAssignment =
+    !isRapidoDelivery &&
+    (status === 'ready' ||
+      status === 'out_for_delivery' ||
+      (status === 'preparing' && Boolean(riderIdProp || riderPhone || riderName)));
+  const isOutForDelivery = status === 'out_for_delivery';
 
   return (
     <div className="glass-panel p-6 sm:p-10 rounded-glass flex flex-col gap-8 sm:gap-12 relative overflow-hidden">
@@ -636,27 +654,22 @@ export default function OrderTracker({
         <div className="relative">
           {/* ETA Display Box */}
           {status === 'out_for_delivery' && etaMinutesProp != null && !isRapidoDelivery && (
-            <motion.div
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mb-12 p-6 bg-white rounded-3xl border border-slate-100 shadow-xl shadow-slate-200/50 flex items-center justify-between relative overflow-hidden"
-            >
-              <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full blur-[40px] -mr-16 -mt-16 pointer-events-none" />
-              <div className="flex items-center gap-4 z-10">
-                <div className="w-12 h-12 bg-primary/10 text-primary rounded-2xl flex items-center justify-center shadow-inner">
-                  <Clock size={24} />
+            <div className="mb-6 p-4 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-slate-900 text-white rounded-xl flex items-center justify-center">
+                  <Clock size={18} />
                 </div>
                 <div>
-                  <h4 className={`text-xs font-black ${TRACKER_MUTED_TEXT} uppercase tracking-widest mb-1`}>Estimated Arrival</h4>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-black text-slate-800 tracking-tighter">
+                  <h4 className={`text-[11px] font-black ${TRACKER_MUTED_TEXT} uppercase tracking-widest`}>Estimated Arrival</h4>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-2xl font-black text-slate-900 tracking-tighter">
                       {etaMinutesProp > 0 ? etaMinutesProp : 'Soon'}
                     </span>
                     {etaMinutesProp > 0 && <span className="text-xs font-bold text-slate-500 uppercase">Mins</span>}
                   </div>
                 </div>
               </div>
-            </motion.div>
+            </div>
           )}
 
           {/* Rapido delivery card — no in-app rider; link lives in WhatsApp */}
@@ -678,184 +691,294 @@ export default function OrderTracker({
             </motion.div>
           )}
 
-          {/* Customer Delivery Handover Code — revealed only when out for delivery */}
-          {status === 'out_for_delivery' && initialDeliveryCode && (
-            <motion.div
-              initial={{ opacity: 0, y: -12 }}
-              animate={{ opacity: 1, y: 0 }}
-              data-testid="delivery-handover-code-card"
-              className="mb-8 p-6 bg-white rounded-3xl border border-primary/20 shadow-xl shadow-slate-200/50 text-center"
-            >
-              <h4 className="text-xs font-black text-primary uppercase tracking-widest mb-2">
-                Share this code with your rider at handover
-              </h4>
-              <p
-                data-testid="delivery-handover-code-value"
-                className="text-4xl font-black font-mono tracking-[0.35em] text-slate-900 my-2"
-              >
-                {initialDeliveryCode}
-              </p>
-              <p className="text-xs font-medium text-slate-500">
-                Give this 4-digit delivery code to your rider only when they hand over your order.
-              </p>
-            </motion.div>
-          )}
-
           {/* Live map — full-screen background layer behind the sheet.
               `undefined` portal node = standalone render (unit tests); explicit
               null = page hasn't mounted the bg node yet, skip one frame. */}
           {mapPortalNode === undefined ? (
-            <div className="relative mt-8 h-[300px] w-full overflow-hidden rounded-3xl border border-slate-100 bg-slate-900">
+            <div className="relative mb-6 h-[300px] w-full overflow-hidden rounded-3xl border border-slate-100 bg-slate-900">
               {mapLayerContent}
             </div>
           ) : mapPortalNode ? (
             createPortal(mapLayerContent, mapPortalNode)
           ) : null}
 
-          {/* Steps — line hugs the icon column now that the map lives in the bg layer */}
-          <div className="relative">
-            <div className="absolute left-[23px] top-6 bottom-6 w-[2px] bg-slate-100">
-              <motion.div
-                initial={{ height: 0 }}
-                animate={{ height: `${(currentStepIndex / (steps.length - 1)) * 100}%` }}
-                className="w-full bg-primary shadow-[0_0_15px_rgba(225,29,72,0.4)]"
-              />
-            </div>
-            <div className="relative z-10 space-y-12">
-              {steps.map((step, index) => {
-                const stepStatus = getStepStatus(step.id, index);
-                const isCompleted = stepStatus === 'completed';
-                const isActive = stepStatus === 'current';
-                const stepStyle = TRACKER_STEP_STYLES[stepStatus];
-
-                return (
-                  <div
-                    key={step.id}
-                    data-testid={`tracker-step-${step.id}`}
-                    data-step-status={isCompleted ? 'completed' : isActive ? 'current' : 'pending'}
-                    className="flex items-start gap-4 sm:gap-8 relative z-10"
-                  >
-                    <motion.div
-                      animate={{
-                        backgroundColor: isCompleted || isActive ? 'var(--color-primary)' : 'rgba(241, 245, 249, 1)',
-                        scale: isActive ? 1.15 : 1,
-                        borderColor: isActive ? 'rgba(225, 29, 72, 0.2)' : 'transparent',
-                      }}
-                      transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg border-2 ${stepStyle.icon}`}
-                    >
-                      {step.icon}
-
-                      {isActive && status !== 'delivered' && (
-                        <motion.div
-                          animate={{ scale: [1, 1.6, 1], opacity: [0.5, 0, 0.5] }}
-                          transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
-                          className="absolute inset-0 bg-primary/30 rounded-2xl -z-10"
-                        />
-                      )}
-                    </motion.div>
-
-                    <div className="flex-1 pb-2">
-                      <div className="flex items-center gap-4 mb-2">
-                        <h3
-                          className={`uppercase tracking-[0.15em] text-sm font-mono transition-colors duration-500 ${stepStyle.label}`}
-                        >
-                          {step.label}
-                        </h3>
-                        {isActive && <div className="status-glow bg-primary top-1" />}
-                      </div>
-                      <p
-                        className={`text-xs leading-relaxed transition-colors duration-500 ${stepStyle.description}`}
-                      >
-                        {step.id === 'delivered' && status === 'out_for_delivery'
-                          ? 'Rider is arriving shortly...'
-                          : step.description}
-                      </p>
-                    </div>
+          {isPostAssignment ? (
+            <div className="flex flex-col gap-6">
+              {/* Rider Identity Header (Ready & Out-for-Delivery) */}
+              <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-100">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-full bg-slate-900 text-white font-black text-sm flex items-center justify-center shrink-0">
+                    {getRiderInitials(riderName)}
                   </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Rider Contact — only when out for delivery */}
-          {status === 'out_for_delivery' && !isRapidoDelivery && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mt-12 p-6 bg-primary/5 rounded-[2rem] border border-primary/10 flex flex-col gap-6"
-            >
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-primary rounded-2xl flex items-center justify-center text-white shadow-lg shadow-primary/20">
-                  <Truck size={24} />
+                  <div className="min-w-0">
+                    <h3 className="font-heading text-lg font-bold text-slate-900 truncate">
+                      {riderName || 'Delivery Partner'}
+                    </h3>
+                    <p className="text-xs font-medium text-slate-600">
+                      {isOutForDelivery ? 'Rider is arriving shortly...' : 'Assigned to your order'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="text-sm font-black uppercase tracking-widest text-slate-800">Rider On the Way</h4>
-                  <p className={`text-[9px] font-bold ${TRACKER_MUTED_TEXT_ON_TINT} uppercase tracking-tight`}>Your food is coming!</p>
+                {riderPhone && (
+                  <a
+                    href={`tel:${riderPhone}`}
+                    aria-label="Call Rider"
+                    className="w-11 h-11 rounded-full bg-[#E23744] text-white flex items-center justify-center shrink-0 shadow-md hover:bg-[#c82d39] transition-colors"
+                  >
+                    <Phone size={18} aria-hidden="true" />
+                    <span className="sr-only">Call Rider</span>
+                  </a>
+                )}
+              </div>
+
+              {/* Compact 3-stage line: Confirmed -> On the way · NOW -> Delivered */}
+              <div
+                data-testid="compact-stage-progress"
+                className="flex items-start justify-between gap-2 px-1"
+              >
+                <div
+                  data-testid="tracker-step-confirmed"
+                  data-step-status="completed"
+                  className="flex flex-col items-center gap-2 text-center"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                    <Check size={20} strokeWidth={2.5} aria-hidden="true" />
+                  </div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-900">
+                    Confirmed
+                  </span>
+                </div>
+
+                <div className="flex-1 h-0.5 mt-5 rounded-full bg-emerald-500" />
+
+                <div
+                  data-testid="tracker-step-out_for_delivery"
+                  data-step-status={isOutForDelivery ? 'current' : 'pending'}
+                  className="flex flex-col items-center gap-2 text-center"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-[#E23744] text-white flex items-center justify-center shadow-sm">
+                    <Bike size={20} aria-hidden="true" />
+                  </div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#E23744]">
+                    On the way · NOW
+                  </span>
+                </div>
+
+                <div className="flex-1 h-0.5 mt-5 rounded-full bg-slate-200" />
+
+                <div
+                  data-testid="tracker-step-delivered"
+                  data-step-status="pending"
+                  className="flex flex-col items-center gap-2 text-center"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-white border-2 border-slate-300 text-slate-600 flex items-center justify-center">
+                    <Package size={18} aria-hidden="true" />
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    Delivered
+                  </span>
                 </div>
               </div>
 
-              {riderPhone && (
-                <a
-                  href={`tel:${riderPhone}`}
-                  className="flex items-center justify-center gap-2 px-6 py-4 bg-white border border-slate-200 text-slate-800 rounded-2xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all font-mono"
+              {/* Delivery code card: placeholder before pickup, 4 digit boxes at out_for_delivery */}
+              {isOutForDelivery ? (
+                initialDeliveryCode ? (
+                  <div
+                    data-testid="delivery-handover-code-card"
+                    className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm text-center"
+                  >
+                    <h4 className="text-[11px] font-black text-slate-600 uppercase tracking-widest mb-3">
+                      Share this code with your rider at handover
+                    </h4>
+                    <span className="sr-only">{initialDeliveryCode}</span>
+                    <div
+                      data-testid="delivery-handover-code-value"
+                      aria-hidden="true"
+                      className="flex items-center justify-center gap-2.5 my-3"
+                    >
+                      {initialDeliveryCode
+                        .trim()
+                        .slice(0, 4)
+                        .split('')
+                        .map((digit, idx) => (
+                          <span
+                            key={idx}
+                            data-testid={`delivery-code-digit-${idx}`}
+                            className="w-12 h-14 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center text-2xl font-black font-mono text-slate-900"
+                          >
+                            {digit}
+                          </span>
+                        ))}
+                    </div>
+                    <p className="text-xs font-medium text-slate-500 mt-2">
+                      Give this 4-digit delivery code to your rider only when they hand over your order.
+                    </p>
+                  </div>
+                ) : null
+              ) : (
+                <div
+                  data-testid="delivery-code-placeholder"
+                  className="p-4 bg-white rounded-2xl border border-slate-200"
                 >
-                  <Phone size={16} /> Call Rider
-                </a>
+                  <p className="text-[11px] font-black uppercase tracking-widest text-slate-600 mb-1">
+                    Delivery Code
+                  </p>
+                  <p className="text-sm font-medium text-slate-700">
+ do                    Your code appears here when the rider picks up your order.
+                  </p>
+                </div>
               )}
-            </motion.div>
+            </div>
+          ) : (
+            /* Pre-assignment 5-row stepper (confirmed / cooking / created) */
+            <div className="relative">
+              <div className="absolute left-[23px] top-6 bottom-6 w-[2px] bg-slate-100">
+                <motion.div
+                  data-testid="tracker-progress-fill"
+                  initial={{ height: 0 }}
+                  animate={{ height: `${progressPct}%` }}
+                  style={{ height: `${progressPct}%` }}
+                  className="w-full bg-primary shadow-[0_0_15px_rgba(225,29,72,0.4)]"
+                />
+              </div>
+              <div className="relative z-10 space-y-12">
+                {steps.map((step, index) => {
+                  const stepStatus = getStepStatus(step.id, index);
+                  const isCompleted = stepStatus === 'completed';
+                  const isActive = stepStatus === 'current';
+                  const stepStyle = TRACKER_STEP_STYLES[stepStatus];
+
+                  return (
+                    <div
+                      key={step.id}
+                      data-testid={`tracker-step-${step.id}`}
+                      data-step-status={isCompleted ? 'completed' : isActive ? 'current' : 'pending'}
+                      className="flex items-start gap-4 sm:gap-8 relative z-10"
+                    >
+                      <motion.div
+                        animate={{
+                          backgroundColor: isCompleted || isActive ? 'var(--color-primary)' : 'rgba(241, 245, 249, 1)',
+                          scale: isActive ? 1.15 : 1,
+                          borderColor: isActive ? 'rgba(225, 29, 72, 0.2)' : 'transparent',
+                        }}
+                        transition={{ type: 'spring', stiffness: 300, damping: 20 }}
+                        className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg border-2 ${stepStyle.icon}`}
+                      >
+                        {step.icon}
+
+                        {isActive && status !== 'delivered' && (
+                          <motion.div
+                            animate={{ scale: [1, 1.6, 1], opacity: [0.5, 0, 0.5] }}
+                            transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
+                            className="absolute inset-0 bg-primary/30 rounded-2xl -z-10"
+                          />
+                        )}
+                      </motion.div>
+
+                      <div className="flex-1 pb-2">
+                        <div className="flex items-center gap-4 mb-2">
+                          <h3
+                            className={`uppercase tracking-[0.15em] text-sm font-mono transition-colors duration-500 ${stepStyle.label}`}
+                          >
+                            {step.label}
+                          </h3>
+                          {isActive && <div className="status-glow bg-primary top-1" />}
+                        </div>
+                        <p
+                          className={`text-xs leading-relaxed transition-colors duration-500 ${stepStyle.description}`}
+                        >
+                          {step.id === 'delivered' && status === 'out_for_delivery'
+                            ? 'Rider is arriving shortly...'
+                            : step.description}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {/* Customer cancel / call support — available until the order is delivered */}
           {CANCELLABLE_STATUSES.includes(status) && (
-            <div className="mt-12 p-6 bg-red-50/50 rounded-[2rem] border border-red-100 flex flex-col gap-4">
+            <div className="mt-8">
               {onCancel ? (
                 showCancelConfirm ? (
-                  <div className="flex flex-col gap-3 font-mono">
-                    <h4 className="text-xs font-black uppercase tracking-widest text-red-600">
-                      {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
-                        ? `Are you absolutely sure you want to cancel? (${timeLeft}s)`
-                        : 'Are you absolutely sure you want to cancel?'}
-                    </h4>
-                    <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">
-                      {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
-                        ? 'Please provide an optional reason for cancellation:'
-                        : 'This is a late cancellation. Cancellation and delivery fees may be retained; food GST is refunded.'}
-                    </p>
-                    {cancelPreview && (previewRefundText || previewRetainedText) && (
-                      <div
-                        data-testid="cancel-refund-confirm"
-                        className="rounded-xl border border-red-100 bg-white px-4 py-3 space-y-2"
-                      >
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-700">
-                          Refund if you cancel now:{' '}
-                          <span className="text-emerald-700">{formatINR(cancelPreview.refundAmount)}</span>
+                  <div
+                    data-testid="cancel-confirmation-sheet"
+                    className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl flex flex-col gap-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-heading text-xl font-bold text-slate-900">
+                          Cancel this order?
+                        </h3>
+                        <p className="text-xs font-medium text-slate-600 mt-1">
+                          {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
+                            ? `Are you absolutely sure you want to cancel? (${timeLeft}s) — Please provide an optional reason for cancellation:`
+                            : 'Are you absolutely sure you want to cancel? Cancellation and delivery fees may be retained; food GST is refunded.'}
                         </p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Close cancel sheet"
+                        onClick={() => {
+                          setShowCancelConfirm(false);
+                          setCancelInputReason('');
+                          setCancelError(null);
+                          onRequestCollapseSheet?.();
+                        }}
+                        className="w-11 h-11 rounded-full border border-slate-200 text-slate-600 flex items-center justify-center hover:bg-slate-50 shrink-0"
+                      >
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {isOnlinePay && cancelPreview && (previewRefundText || previewRetainedText) && (
+                      <div data-testid="cancel-refund-confirm" className="space-y-4">
+                        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                          <p className="text-[11px] font-black uppercase tracking-widest text-slate-700">
+                            Refund if you cancel now
+                          </p>
+                          <p className="text-2xl font-black text-emerald-700 tabular-nums mt-1">
+                            {formatINR(cancelPreview.refundAmount)}
+                          </p>
+                          <p className="text-xs font-medium text-slate-700 mt-1">
+                            {status === 'out_for_delivery'
+                              ? 'The rider will return your food.'
+                              : cancelPreview.keptDeliveryFee > 0 || cancelPreview.cancellationFee > 0
+                                ? cancelPreview.taxEnabled && cancelPreview.foodGst > 0
+                                  ? 'Food and GST are refunded; retained fees are itemized below.'
+                                  : 'Retained fees are itemized below.'
+                                : 'Full refund to your original payment method.'}
+                          </p>
+                        </div>
+
                         {cancelPreview.itemsSubtotal != null && (
-                          <div className="space-y-1 border-t border-slate-100 pt-2 text-[11px] font-sans font-semibold text-slate-600">
+                          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 text-sm text-slate-700">
                             <div className="flex justify-between">
                               <span>Sub Total</span>
-                              <span className="tabular-nums">{formatINR(cancelPreview.itemsSubtotal)}</span>
+                              <span className="tabular-nums font-semibold">{formatINR(cancelPreview.itemsSubtotal)}</span>
                             </div>
                             {(cancelPreview.discountAmount ?? 0) > 0 && (
                               <div className="flex justify-between text-emerald-700">
                                 <span>Discount</span>
-                                <span className="tabular-nums">-{formatINR(cancelPreview.discountAmount ?? 0)}</span>
+                                <span className="tabular-nums font-semibold">-{formatINR(cancelPreview.discountAmount ?? 0)}</span>
                               </div>
                             )}
                             {cancelPreview.taxEnabled && cancelPreview.foodGst > 0 && (
                               <div className="flex justify-between">
                                 <span>GST ({cancelPreview.taxRate || 5}%)</span>
-                                <span className="tabular-nums">{formatINR(cancelPreview.foodGst)}</span>
+                                <span className="tabular-nums font-semibold">{formatINR(cancelPreview.foodGst)}</span>
                               </div>
                             )}
                             {cancelPreview.deliveryFee != null && (
                               <div className="flex justify-between">
                                 <span>Delivery fee</span>
-                                <span className="tabular-nums">{formatINR(cancelPreview.deliveryFee)}</span>
+                                <span className="tabular-nums font-semibold">{formatINR(cancelPreview.deliveryFee)}</span>
                               </div>
                             )}
-                            <div className="flex justify-between font-bold text-slate-800 border-t border-slate-100 pt-1">
+                            <div className="flex justify-between font-bold text-slate-900 border-t border-slate-100 pt-2">
                               <span>Order total</span>
                               <span className="tabular-nums">{formatINR(cancelPreview.totalAmount)}</span>
                             </div>
@@ -877,35 +1000,55 @@ export default function OrderTracker({
                                 <span className="tabular-nums">-{formatINR(cancelPreview.gatewayFee)}</span>
                               </div>
                             )}
-                            <div className="flex justify-between font-black text-emerald-700 border-t border-slate-200 pt-1.5 text-xs">
+                            <div className="flex justify-between font-black text-emerald-700 border-t border-slate-200 pt-2.5 text-base">
                               <span>Refund to you</span>
                               <span className="tabular-nums">{formatINR(cancelPreview.refundAmount)}</span>
                             </div>
                           </div>
                         )}
-                        {previewRetainedText && (
-                          <p className="text-[10px] font-bold text-slate-500 mt-1 leading-relaxed">
-                            {previewRetainedText}
-                          </p>
-                        )}
                       </div>
                     )}
-                    <textarea
-                      placeholder="E.g. ordered wrong items, changed my mind..."
-                      className="w-full p-3 bg-white border border-red-100 rounded-xl text-xs font-mono placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-red-400 focus:border-red-400 transition-all resize-none text-slate-800"
-                      value={cancelInputReason}
-                      onChange={(e) => setCancelInputReason(e.target.value)}
-                      disabled={isCancelling}
-                    />
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="cancel-reason-input"
+                        className="block text-[11px] font-black uppercase tracking-widest text-slate-600"
+                      >
+                        Reason (optional)
+                      </label>
+                      <textarea
+                        id="cancel-reason-input"
+                        rows={2}
+                        placeholder="E.g. ordered wrong items, changed my mind..."
+                        className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-[#E23744] focus:border-[#E23744] transition-all resize-none text-slate-800"
+                        value={cancelInputReason}
+                        onChange={(e) => setCancelInputReason(e.target.value)}
+                        disabled={isCancelling}
+                      />
+                    </div>
 
                     {cancelError && (
-                      <p className="text-xs font-bold text-red-600 uppercase tracking-widest">
-                        ⚠️ {cancelError}
+                      <p className="text-xs font-bold text-red-600">
+                        {cancelError}
                       </p>
                     )}
 
-                    <div className="flex gap-3 mt-2">
+                    <div className="flex flex-col gap-2.5 pt-1">
                       <button
+                        type="button"
+                        onClick={() => {
+                          setShowCancelConfirm(false);
+                          setCancelInputReason('');
+                          setCancelError(null);
+                          onRequestCollapseSheet?.();
+                        }}
+                        disabled={isCancelling}
+                        className="w-full py-3 bg-white border border-slate-200 text-slate-800 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-slate-50 transition-colors"
+                      >
+                        Keep Order
+                      </button>
+                      <button
+                        type="button"
                         onClick={async () => {
                           setIsCancelling(true);
                           setCancelError(null);
@@ -921,8 +1064,6 @@ export default function OrderTracker({
                                 cancelPreview?.refundAmount ??
                                 null;
                               if (cancelledAmount != null) setRefundAmount(cancelledAmount);
-                              // F4B: store any server warning so we can display it
-                              // (e.g. "refund queued for retry", "return leg failed").
                               if (res.warning) setCancelWarning(res.warning);
                             } else {
                               setCancelError(res.error || 'Failed to cancel order.');
@@ -934,26 +1075,76 @@ export default function OrderTracker({
                           }
                         }}
                         disabled={isCancelling}
-                        className="flex-1 py-3 bg-red-600 text-white rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-red-700 disabled:opacity-50 transition-all font-mono shadow-sm"
+                        className="w-full py-3 bg-[#E23744] text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-[#c82d39] disabled:opacity-50 transition-colors shadow-sm"
                       >
                         {isCancelling ? 'Cancelling...' : 'Yes, Cancel Order'}
                       </button>
-                      <button
-                        onClick={() => {
-                          setShowCancelConfirm(false);
-                          setCancelInputReason('');
-                          setCancelError(null);
-                          onRequestCollapseSheet?.();
-                        }}
-                        disabled={isCancelling}
-                        className="px-6 py-3 bg-white border border-slate-200 text-slate-600 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] hover:bg-slate-50 transition-all font-mono"
-                      >
-                        Keep Order
-                      </button>
                     </div>
                   </div>
+                ) : isPostAssignment ? (
+                  isOutForDelivery ? (
+                    <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900">
+                          Need to cancel?
+                        </h4>
+                        <p className="text-xs font-medium text-slate-600 mt-1 leading-relaxed">
+                          Your rider is on the way. Cancelling retains the delivery fee; food GST is refunded. The rider will return your food.
+                        </p>
+                        {cancelPreview && (previewRefundText || previewRetainedText) && (
+                          <p
+                            data-testid="cancel-refund-preview"
+                            className="text-xs font-semibold text-red-600 mt-1"
+                          >
+                            {previewRefundText}
+                            {previewRetainedText ? ` ${previewRetainedText}` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onRefreshPreview?.();
+                          setShowCancelConfirm(true);
+                        }}
+                        className="w-full py-3 border border-slate-200 text-slate-900 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-slate-50 transition-colors"
+                      >
+                        Cancel Order
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      {cancelPreview && (previewRefundText || previewRetainedText) && (
+                        <p
+                          data-testid="cancel-refund-preview"
+                          className="text-xs font-semibold text-red-600 text-center"
+                        >
+                          {previewRefundText}
+                          {previewRetainedText ? ` ${previewRetainedText}` : ''}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onRefreshPreview?.();
+                          setShowCancelConfirm(true);
+                        }}
+                        className="w-full py-3.5 bg-white border border-slate-200 text-slate-900 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-slate-50 transition-colors"
+                      >
+                        Cancel Order
+                      </button>
+                      {restaurant.phone ? (
+                        <a
+                          href={`tel:${restaurant.phone.replace(/\s/g, '')}`}
+                          className="flex items-center justify-center gap-2 w-full py-3.5 bg-[#E23744] text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-[#c82d39] transition-colors shadow-sm"
+                        >
+                          <Phone size={14} aria-hidden="true" /> Call Restaurant
+                        </a>
+                      ) : null}
+                    </div>
+                  )
                 ) : (
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 font-mono">
+                  <div className="p-6 bg-red-50/50 rounded-[2rem] border border-red-100 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono">
                     <div className="text-left">
                       <h4 className="text-xs font-black uppercase tracking-widest text-slate-800">
                         {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
@@ -963,13 +1154,9 @@ export default function OrderTracker({
                       <p className={`text-[8px] font-bold ${TRACKER_MUTED_TEXT_ON_TINT} uppercase tracking-wider leading-relaxed`}>
                         {FREE_CANCEL_STATUSES.includes(status) && timeLeft > 0
                           ? 'You can self-cancel within this window for a full refund.'
-                          : status === 'out_for_delivery'
-                            ? 'Your rider is on the way. Cancelling retains the delivery fee; food GST is refunded. The rider will return your food.'
-                            // F4A stage-1/2: be explicit about what is kept.
-                            // riderPhone present ≈ rider assigned ≈ stage 2 (delivery fee retained).
-                            : riderPhone
-                              ? 'A rider is assigned. Cancelling now retains the delivery fee; your food amount and GST will be refunded.'
-                              : 'Your order is being prepared. A full refund (minus any cancellation fee) will be processed.'}
+                          : riderPhone
+                            ? 'A rider is assigned. Cancelling now retains the delivery fee; your food amount and GST will be refunded.'
+                            : 'Your order is being prepared. A full refund (minus any cancellation fee) will be processed.'}
                       </p>
                       {cancelPreview && (previewRefundText || previewRetainedText) && (
                         <p
@@ -1003,7 +1190,7 @@ export default function OrderTracker({
                   </div>
                 )
               ) : (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 font-mono">
+                <div className="p-6 bg-red-50/50 rounded-[2rem] border border-red-100 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono">
                   <div className="text-left">
                     <h4 className="text-xs font-black uppercase tracking-widest text-slate-800">
                       Need to cancel or change details?
