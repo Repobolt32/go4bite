@@ -60,7 +60,7 @@ describe('buildWhatsAppOrderParameters', () => {
 
     expect(params).toHaveLength(5);
     expect(params[0]).toBe('Rahul'); // First name
-    expect(params[1]).toBe('F-1001'); // Order ref
+    expect(params[1]).toBe('#F-1001'); // Order ref (shared formatter)
     expect(params[2]).toBe('Paneer Butter Masala x 1, Butter Naan x 2'); // Items summary
     expect(params[3]).toBe('₹349.50'); // Total INR
     expect(params[4]).toBe(trackingUrl); // Tracking link
@@ -80,12 +80,12 @@ describe('buildWhatsAppOrderParameters', () => {
     expect(paramsNull[0]).toBe('there');
   });
 
-  it('falls back to last 6 chars uppercase when friendly_id is missing', () => {
+  it('falls back to the shared short id when friendly_id is missing', () => {
     const params = buildWhatsAppOrderParameters(
       { ...baseOrder, friendly_id: null },
       'https://example.com/t/token'
     );
-    expect(params[1]).toBe('174000');
+    expect(params[1]).toBe('#123e4567');
   });
 
   it('handles stringified items JSON correctly', () => {

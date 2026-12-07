@@ -304,7 +304,7 @@ describe('runWhatsAppOutbox (VC-2.2)', () => {
     expect(result).toEqual({ claimed: 1, sent: 1, failed: 0, skipped: 0, retried: 0 });
     expect(mocks.mockSendTemplate).toHaveBeenCalledWith({
       to: '+919123456789',
-      parameters: ['Aditi', 'F-200', 'Thali x 1', '₹500', 'https://resto.example.com/t/signed-token'],
+      parameters: ['Aditi', '#F-200', 'Thali x 1', '₹500', 'https://resto.example.com/t/signed-token'],
     });
     expect(mocks.mockRpc).toHaveBeenCalledWith('finish_whatsapp_outbox', {
       p_id: rowId,

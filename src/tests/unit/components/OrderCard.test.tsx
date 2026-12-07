@@ -605,6 +605,31 @@ describe('OrderCard unified action buttons [Gap1 rev.]', () => {
     expect(screen.getByRole('button', { name: /Override/i })).toBeDisabled();
   });
 
+  it('renders the order number through the shared formatter and falls back safely', () => {
+    const order = toOrderRecord(createMockOrderRow());
+    const { unmount } = render(
+      <OrderCard
+        order={order}
+        updating={false}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    expect(screen.getByText('#GR-1001')).toBeInTheDocument();
+    unmount();
+
+    const legacy = toOrderRecord(createMockOrderRow({ friendly_id: null }));
+    render(
+      <OrderCard
+        order={legacy}
+        updating={false}
+        {...baseHandlers}
+        onMarkDelivered={vi.fn()}
+      />
+    );
+    expect(screen.getByText('#11111111')).toBeInTheDocument();
+  });
+
   it('truncates a long override reason in the badge while keeping the full title', () => {
     const reason = 'rider stuck at the apartment door and GPS is stale for a long time';
     expect(reason.length).toBeGreaterThan(60);
