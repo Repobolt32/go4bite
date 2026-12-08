@@ -64,11 +64,15 @@ jobs:
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       E2E_VERIFICATION_SECRET: ${{ secrets.E2E_VERIFICATION_SECRET }}
       NEXT_PUBLIC_ENABLE_COD: 'true'
-      NEXT_PUBLIC_RESTO_ID: ${{ vars.NEXT_PUBLIC_RESTO_ID || 'test-resto' }}
-      NEXT_PUBLIC_RESTO_NAME: ${{ vars.NEXT_PUBLIC_RESTO_NAME || 'Resto' }}
-      NEXT_PUBLIC_RESTO_CITY: ${{ vars.NEXT_PUBLIC_RESTO_CITY || 'Test City' }}
-      NEXT_PUBLIC_RESTO_LAT: ${{ vars.NEXT_PUBLIC_RESTO_LAT || '24.8' }}
-      NEXT_PUBLIC_RESTO_LNG: ${{ vars.NEXT_PUBLIC_RESTO_LNG || '85.0' }}
+      # Branding + tenant slug must match a restaurants.restaurant_id row;
+      # the app throws PaymentTenantError when it does not.
+      NEXT_PUBLIC_RESTO_ID: ${{ vars.NEXT_PUBLIC_RESTO_ID }}
+      NEXT_PUBLIC_RESTO_NAME: ${{ vars.NEXT_PUBLIC_RESTO_NAME }}
+      NEXT_PUBLIC_RESTO_TAGLINE: ${{ vars.NEXT_PUBLIC_RESTO_TAGLINE }}
+      NEXT_PUBLIC_RESTO_PHONE: ${{ vars.NEXT_PUBLIC_RESTO_PHONE }}
+      NEXT_PUBLIC_RESTO_CITY: ${{ vars.NEXT_PUBLIC_RESTO_CITY }}
+      NEXT_PUBLIC_RESTO_LAT: ${{ vars.NEXT_PUBLIC_RESTO_LAT }}
+      NEXT_PUBLIC_RESTO_LNG: ${{ vars.NEXT_PUBLIC_RESTO_LNG }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -110,11 +114,15 @@ jobs:
       RAZORPAY_WEBHOOK_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
       GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       NEXT_PUBLIC_ENABLE_COD: 'true'
-      NEXT_PUBLIC_RESTO_ID: ${{ vars.NEXT_PUBLIC_RESTO_ID || 'test-resto' }}
-      NEXT_PUBLIC_RESTO_NAME: ${{ vars.NEXT_PUBLIC_RESTO_NAME || 'Resto' }}
-      NEXT_PUBLIC_RESTO_CITY: ${{ vars.NEXT_PUBLIC_RESTO_CITY || 'Test City' }}
-      NEXT_PUBLIC_RESTO_LAT: ${{ vars.NEXT_PUBLIC_RESTO_LAT || '24.8' }}
-      NEXT_PUBLIC_RESTO_LNG: ${{ vars.NEXT_PUBLIC_RESTO_LNG || '85.0' }}
+      # Branding + tenant slug must match a restaurants.restaurant_id row;
+      # the app throws PaymentTenantError when it does not.
+      NEXT_PUBLIC_RESTO_ID: ${{ vars.NEXT_PUBLIC_RESTO_ID }}
+      NEXT_PUBLIC_RESTO_NAME: ${{ vars.NEXT_PUBLIC_RESTO_NAME }}
+      NEXT_PUBLIC_RESTO_TAGLINE: ${{ vars.NEXT_PUBLIC_RESTO_TAGLINE }}
+      NEXT_PUBLIC_RESTO_PHONE: ${{ vars.NEXT_PUBLIC_RESTO_PHONE }}
+      NEXT_PUBLIC_RESTO_CITY: ${{ vars.NEXT_PUBLIC_RESTO_CITY }}
+      NEXT_PUBLIC_RESTO_LAT: ${{ vars.NEXT_PUBLIC_RESTO_LAT }}
+      NEXT_PUBLIC_RESTO_LNG: ${{ vars.NEXT_PUBLIC_RESTO_LNG }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -126,7 +134,8 @@ jobs:
           missing=""
           for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY \
             SUPABASE_SECRET_KEY SUPABASE_DB_URL ADMIN_PASSWORD JWT_SECRET \
-            E2E_VERIFICATION_SECRET RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET; do
+            E2E_VERIFICATION_SECRET RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET \
+            NEXT_PUBLIC_RESTO_ID; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
