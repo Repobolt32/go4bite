@@ -1,7 +1,7 @@
 # E2E suite determinism + migration history reconciliation (items 5–9)
 
 Date: 2026-12-08
-Status: implemented
+Status: implemented — full-suite verification in progress
 
 ## Context
 
@@ -107,9 +107,81 @@ real source warnings fixed. Target 0/0.
 6. Migration: `migration list` no drift; `db push --dry-run` nothing pending. Done.
 7. Milestone tier: `npm run lint && npm run verify:static && npm run test && npm run build`.
 
+## 7. CI carries the full suite
+
+- `ubuntu-latest` resolves to 26.04, which Playwright 1.59 has no Chromium build for
+  (`Playwright does not support chromium on ubuntu26.04-x64`). `smoke` and `full-e2e` are pinned to
+  `ubuntu-24.04`; `quality` is unaffected (no browser).
+- New `full-e2e` job (`workflow_dispatch` only, `timeout-minutes: 120`): 13 secrets + branding at
+  job level, a preflight that fails when a required name is missing (Supabase URL + DB URL,
+  admin/JWT/E2E secrets, Razorpay keys, tenant slug — the publishable/anon and
+  secret/service-role keys are pair fallbacks), `npm ci` → `test:e2e:install` → `test:e2e:full`,
+  and `playwright-full-report` (report + traces) uploaded on failure.
+- Branding now comes from `NEXT_PUBLIC_RESTO_*` repo variables with **no fake defaults**. The
+  `|| 'test-resto'` fallbacks caused the first CI failure: `PaymentTenantError:
+  NEXT_PUBLIC_RESTO_ID=test-resto has no matching restaurants row`. A missing slug must fail the
+  preflight, never build a ghost tenant.
+- Required repo variables (all set): `NEXT_PUBLIC_RESTO_ID` (= `go4bite`, → `restaurants` row
+  `03726470-8ba5-452a-9857-736466f77c99`), `_NAME`, `_TAGLINE`, `_PHONE`, `_CITY`, `_LAT`, `_LNG`.
+- `CLAUDE.md` and the test-plan docs no longer reference a dedicated test Supabase project: E2E runs
+  against the project the repo secrets point at, so every spec must create and clean up only its own
+  rows.
+
+## 8. Payment / refund spec corrections
+
+`e2e-payment-edge.spec.ts` and `e2e-refund-paths.spec.ts` asserted behaviour the product does not
+have, so they pinned failures instead of catching them:
+
+- payment-edge: shared `openCheckout()` helper; declined card asserted from the visible inline
+  error (scraping `frame.textContent('body')` matched hidden bootstrap copy containing "failed");
+  bank-result button located via `expect.poll` across popup and frames; Razorpay close dispatched
+  as a DOM event because its `div.z-[60]` layout layer intercepts pointer clicks.
+- refund-paths: a settled COD cancellation is history, not an action item; an admin-reopened COD
+  refund stays `payment_status = 'paid'` (cash, no provider refund); an unconfirmed online capture
+  (`payment_status = 'pending'`) is not an actionable refund.
+- `OrderTracker.tsx`: removed a stray ` do` that leaked into the delivery-code copy.
+
+Both specs need the Razorpay **test** keys in the environment to exercise the live checkout frame;
+the runs above used the configured project's keys.
+
+## Current state (2026-12-08 06:35Z)
+
+Branch `fix/e2e-determinism-migration-ledger`, PR #65 (`MERGEABLE`), five commits:
+
+| Commit | Scope |
+|---|---|
+| `111f725` | serial runs, rate-limit reset seam, migration ledger reconciliation, runner hardening |
+| `ed1fe1b` | CI runs against the configured project; 120-minute cap |
+| `b92b6d1` | pin E2E jobs to `ubuntu-24.04` |
+| `71260ab` | real tenant slug + branding from repo variables |
+| `2ca8cbe` | payment/refund spec corrections, `OrderTracker` copy typo |
+
+Verified done: migration ledger 129 = 129 with clean `db push --dry-run`; `npm run lint` 0/0;
+`resetRateLimits()` proven across Next chunks (flood → 429 → reset → clear, bad secret → 404);
+CI preflight passes with the new variables.
+
+**Open:** the full suite has not yet run green end-to-end. Run
+[48001954507](https://github.com/Repobolt32/go4bite/actions/runs/48001954507) is executing
+`npm run test:e2e:full` on `2ca8cbe` (120-minute cap). Until it finishes, the 109/40/14 baseline
+stands as the last known result.
+
+## Remaining work
+
+1. **Triage the full-suite result.** Download `playwright-full-report` on failure
+   (`gh run download <id> -n playwright-full-report`), fix or quarantine per spec, re-dispatch.
+   Two concurrent full suites must never run — they share one live database.
+2. **Local milestone tier** once the suite is green:
+   `npm run lint && npm run verify:static && npm run test && npm run build`.
+3. **E2E flake budget.** Serial removed the concurrency class only; any residual failure is a real
+   defect or a real flake and must be named, not masked.
+4. **`todo.md`** still carries uncommitted working notes; decide whether it stays a scratch file.
+5. **PR #65** merge once `quality` + a green `full-e2e` both hold, then re-check `main`.
+
 ## Risks / guardrails
 
 - The reset route is production code, inert without both flags + secret; keep the 404 unit test.
 - Full serial runs take ~30–45 min — the price of determinism.
 - `getHomeMenuData` caches for 60 s; do not mutate the menu immediately before the clone spec.
 - Never `db push --include-all` before repair; never trust `--linked` for live operations.
+- Never leave `NEXT_PUBLIC_RESTO_ID` unset in a job that boots the app: it throws
+  `PaymentTenantError` at payment time instead of failing fast. Preflight covers it.
