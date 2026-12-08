@@ -12,6 +12,7 @@
 // Usage:
 //   node scripts/reconcile-settlements.js --check   # exit 1 on drift
 //   node scripts/reconcile-settlements.js --fix     # backfill + re-check
+//   node scripts/reconcile-settlements.js --check --rider=<uuid>  # one rider
 //
 // Reads SUPABASE_DB_URL from the environment (.env). Never prints secrets.
 
@@ -34,10 +35,13 @@ function istDatePart(value) {
   return new Date(new Date(value).getTime() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
 }
 
-async function loadSettlements(client) {
+async function loadSettlements(client, riderId) {
   const { rows } = await client.query(
     `SELECT rider_id, week_start, week_end, total_deliveries, total_earnings, total_bonus, total_amount
-     FROM rider_settlements ORDER BY week_start, rider_id`
+     FROM rider_settlements
+     ${riderId ? 'WHERE rider_id = $1' : ''}
+     ORDER BY week_start, rider_id`,
+    riderId ? [riderId] : []
   );
   return rows;
 }
@@ -64,9 +68,9 @@ function same(a, b) {
   );
 }
 
-async function findMismatches(client) {
+async function findMismatches(client, riderId = null) {
   const out = [];
-  for (const s of await loadSettlements(client)) {
+  for (const s of await loadSettlements(client, riderId)) {
     const weekStart = istDatePart(s.week_start);
     const weekEnd = istDatePart(s.week_end);
     const orders = await loadWeekOrders(client, s.rider_id, weekStart, weekEnd);
@@ -78,8 +82,8 @@ async function findMismatches(client) {
   return out;
 }
 
-async function run({ client, fix }) {
-  const before = await findMismatches(client);
+async function run({ client, fix, riderId = null }) {
+  const before = await findMismatches(client, riderId);
   if (before.length === 0) {
     console.log('SETTLEMENTS-OK: 0 mismatches');
     return { mismatches: [], fixed: 0 };
@@ -105,7 +109,7 @@ async function run({ client, fix }) {
       fixed += res.rowCount ?? 0;
     }
     console.log(`SETTLEMENTS-FIXED: ${fixed} settlement row(s) backfilled to recomputed values`);
-    const after = await findMismatches(client);
+    const after = await findMismatches(client, riderId);
     console.log(`SETTLEMENTS-AFTER: ${after.length} mismatch(es)`);
     if (after.length > 0) throw new Error('backfill did not converge');
     return { mismatches: before, fixed };
@@ -115,6 +119,10 @@ async function run({ client, fix }) {
 
 async function main() {
   const fix = process.argv.includes('--fix');
+  // Optional scope for callers that own only one rider's rows (E2E specs run
+  // against a shared live database). Defaults to every settlement row.
+  const riderArg = process.argv.find((arg) => arg.startsWith('--rider='));
+  const riderId = riderArg ? riderArg.slice('--rider='.length) : null;
   const dotenv = require('dotenv');
   dotenv.config();
   const { Client } = require('pg');
@@ -125,7 +133,7 @@ async function main() {
   });
   await client.connect();
   try {
-    await run({ client, fix });
+    await run({ client, fix, riderId });
   } finally {
     await client.end();
   }

@@ -49,7 +49,9 @@ async function seedOrder(override: Record<string, unknown>): Promise<string> {
     lat: 24.7975,
     lng: 85.01,
     distance_km: 3,
-    created_at: new Date().toISOString(),
+    // Older than the 30s free-cancel window: a confirmed seed must already be
+    // released to the owner, otherwise /admin/orders hides it (issue #40).
+    created_at: new Date(Date.now() - 120_000).toISOString(),
     ...override,
   };
   if (

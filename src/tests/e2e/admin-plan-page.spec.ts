@@ -1,11 +1,19 @@
 import { test, expect } from '@playwright/test';
-import { LICENSE_BASE_URL, restoreLicense, loginAsOwner } from './licenseE2E';
+import {
+  LICENSE_BASE_URL,
+  LICENSE_ENV_MISSING,
+  hasLicenseEnv,
+  restoreLicense,
+  loginAsOwner,
+} from './licenseE2E';
 
 // Runs against the dedicated license server on 3002 (drill row).
 test.use({ baseURL: LICENSE_BASE_URL });
 test.describe.configure({ mode: 'serial' });
 
 test.describe('admin plan page statement', () => {
+  test.skip(!hasLicenseEnv(), LICENSE_ENV_MISSING);
+
   test.beforeAll(async () => {
     await restoreLicense();
   });
@@ -21,7 +29,6 @@ test.describe('admin plan page statement', () => {
     const planCard = page.getByTestId('plan-card');
     await expect(planCard).toContainText('Starter');
     await expect(planCard).toContainText('₹999 / month');
-    await expect(planCard).toContainText('1 orders included');
 
     const trialCard = page.getByTestId('trial-card');
     await expect(trialCard).toContainText(

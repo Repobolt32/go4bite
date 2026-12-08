@@ -8,6 +8,13 @@ import type { Page } from '@playwright/test';
 
 export const DRILL_ID = 'test-drill-resto';
 export const LICENSE_BASE_URL = 'http://localhost:3002';
+export const LICENSE_ENV_MISSING =
+  'License E2E env not configured (NEXT_PUBLIC_LICENSE_URL / CENTRAL_SUPABASE_SERVICE_ROLE_KEY)';
+
+/** License specs need the central license project to seed the drill row. */
+export function hasLicenseEnv(): boolean {
+  return Boolean(process.env.NEXT_PUBLIC_LICENSE_URL && process.env.CENTRAL_SUPABASE_SERVICE_ROLE_KEY);
+}
 
 export function daysFromToday(days: number): string {
   const d = new Date();

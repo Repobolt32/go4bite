@@ -185,3 +185,63 @@ stands as the last known result.
 - Never `db push --include-all` before repair; never trust `--linked` for live operations.
 - Never leave `NEXT_PUBLIC_RESTO_ID` unset in a job that boots the app: it throws
   `PaymentTenantError` at payment time instead of failing fast. Preflight covers it.
+
+## Triage of run 48001954507 (2026-12-08)
+
+Every failure sorted into one of four buckets. Nothing was masked; each fix asserts the
+behaviour the product actually has.
+
+**CI configuration gaps** — fixed in `.github/workflows/ci.yml`:
+
+- The browser map needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`; the server-side
+  `GOOGLE_MAPS_API_KEY` is a different key and cannot stand in. Added as a repo secret
+  and to the preflight list.
+- `CRON_SECRET` absent made `/api/health` report `cron.degraded` (503), failing specs
+  that assert a clean console. Jobs now pass an inert E2E-only value.
+
+**Environment-gated, documented skips** — no silent skips:
+
+- License specs (`admin-plan-page`, `login-during-grace`, `checkout-blocked-order`) skip
+  with `LICENSE_ENV_MISSING` unless both `NEXT_PUBLIC_LICENSE_URL` and
+  `CENTRAL_SUPABASE_SERVICE_ROLE_KEY` are present. The skip is describe-level so the
+  seeding `beforeAll` never runs. Verified locally with both vars emptied: 4 skipped,
+  no throw.
+- `perf-navigation-prod.spec.ts` measures production prerender/cache behaviour and is
+  meaningless against `next dev`; it now requires `E2E_PERF_PROD=true`.
+
+**Product behaviour the old specs denied** (test drift):
+
+- Map is gated behind "Show Live Map" since `6f6c83d`; four older specs never tapped it.
+- Owner release window (`CANCEL_FREE_WINDOW_SECONDS`, default 30) hides freshly
+  `confirmed` orders, so two lifecycle seeds were backdated 120 s.
+- Login bucket is 5/60 s across one server; `owner-rider-smoke` resets it in
+  `beforeEach` instead of mining the auth path.
+- C5/M2/D9 had unreachable "defect" assertions (`offered = true; expect(false)`).
+  Rewritten to the post-fix behaviour: no merge chip at the 2-active cap, no banner for
+  an offline rider, and a dissolved batch after one stop is cancelled. D9 *proves* the
+  dissolution: `stop 1`'s `batch_id` becomes null and no `Stop n of 2` survives.
+- D9's poll used `?? 'pending'`, which made a legitimately-null `batch_id`
+  indistinguishable from a missing row — it could never pass. Removed.
+- `tracker-staleness-vc` VC4 backdated `location_updated_at` in the same UPDATE that
+  moved `current_location`; the BUG-064 trigger overwrites the stamp with `now()` on any
+  pin change, and the stamps were PC-clock values ~20 s off the DB. Now two statements
+  on the `db_now()` clock. VC6 counted every server-action POST to the page URL
+  (`getCancelPreview` + React's double mount); it now counts only unified-reader
+  payloads (the ones carrying `serverNow`).
+- `live-rider-movement` raced `waitForResponse` with a body predicate; it accumulates
+  poll bodies and uses `expect.poll`.
+- `rider-gps-refresh` wrote its "fresh" fix through a DB update the dashboard never sees;
+  it now POSTs the real writer endpoint.
+
+**Shared live database coupling:**
+
+- `reconcile-settlements.js` gained `--rider=<uuid>`; `acceptance-payout` checks only the
+  rider it seeded. A global `--check` reports **4 real historical mismatches** in the live
+  DB (e.g. `de62ddd9 week=2026-11-09 stored 150 vs recomputed 280`). That is a data
+  finding, not a test failure; it is left untouched — `--fix` would rewrite historical
+  money rows and needs owner sign-off.
+
+Local verification of every spec above: batch `C1/C5/D9/M2` (23 passed), the three license
+specs (with and without env), owner-rider-smoke, lifecycle/integrity, admin-plan,
+acceptance-payout (25 passed), and the four map/GPS specs plus VC2/VC4/VC6
+(live-rider-movement 24 s, tracker VC2/VC4/VC6 green). `eslint` and `tsc --noEmit` clean.

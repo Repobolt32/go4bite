@@ -77,6 +77,39 @@ test.afterAll(async () => {
 test.describe('BUG-064 Follow-up Verification Criteria', () => {
   test.describe.configure({ mode: 'serial' });
 
+  /**
+   * Ripeness fixtures must live on the DB clock the reader anchors to, and must
+   * not move the pin: `trg_rider_location_updated_at` stamps location_updated_at
+   * with now() on any current_location change (20261012020000), so a combined
+   * update would silently reset the age to fresh.
+   */
+  async function setFixAgeSeconds(seconds: number): Promise<string> {
+    const { error: moveErr } = await supabase
+      .from('riders')
+      .update({ current_location: { lat: 24.7985, lng: 85.0112 } })
+      .eq('id', testRiderId);
+    if (moveErr) throw new Error(`pin move failed: ${moveErr.message}`);
+
+    const { data: dbNow, error: nowErr } = await supabase.rpc('db_now');
+    if (nowErr || !dbNow) throw new Error(`db_now unavailable: ${nowErr?.message}`);
+    const ts = new Date(new Date(dbNow as string).getTime() - seconds * 1000).toISOString();
+
+    const { error: stampErr } = await supabase
+      .from('riders')
+      .update({ location_updated_at: ts })
+      .eq('id', testRiderId);
+    if (stampErr) throw new Error(`stamp failed: ${stampErr.message}`);
+
+    const { error: historyErr } = await supabase.from('rider_locations').insert({
+      rider_id: testRiderId,
+      location: { lat: 24.7985, lng: 85.0112 },
+      created_at: ts,
+    });
+    if (historyErr) throw new Error(`history insert failed: ${historyErr.message}`);
+
+    return ts;
+  }
+
   test.beforeEach(async ({ page }) => {
     await setCustomerSession(page, '9111122222', [testOrderId!]);
   });
@@ -96,6 +129,8 @@ test.describe('BUG-064 Follow-up Verification Criteria', () => {
     await page.clock.install();
     await page.goto(`/track/order/${testOrderId}`);
     // Wait until rider location is loaded and map controls render
+    // The map is gated behind a tap (2026-11-12 cost fix), so reveal it first.
+    await page.getByTestId('show-map-button').click();
     await page.waitForSelector('button[title="Recenter Map"]');
 
     // 3. Run browser clock forward +5 min while server time advances <= 35s
@@ -109,23 +144,11 @@ test.describe('BUG-064 Follow-up Verification Criteria', () => {
 
   test('VC4 — Writer death still surfaces the badge truthfully (GUARD · BUG-064 regression)', async ({ page }) => {
     // 1. Writer posted recently (20s ago): badge is absent
-    const t20sAgo = new Date(Date.now() - 20 * 1000).toISOString();
-    await supabase
-      .from('riders')
-      .update({
-        current_location: { lat: 24.7985, lng: 85.0112 },
-        location_updated_at: t20sAgo,
-      })
-      .eq('id', testRiderId);
-    await supabase
-      .from('rider_locations')
-      .insert({
-        rider_id: testRiderId,
-        location: { lat: 24.7985, lng: 85.0112 },
-        created_at: t20sAgo,
-      });
+    await setFixAgeSeconds(20);
 
     await page.goto(`/track/order/${testOrderId}`);
+    // The map is gated behind a tap (2026-11-12 cost fix), so reveal it first.
+    await page.getByTestId('show-map-button').click();
     await page.waitForSelector('button[title="Recenter Map"]');
 
     // Before 60s: badge is absent
@@ -133,60 +156,49 @@ test.describe('BUG-064 Follow-up Verification Criteria', () => {
     await expect(badge).toBeHidden();
 
     // 2. Writer stopped 65s ago: badge appears "Location updated 1 min ago"
-    const t65sAgo = new Date(Date.now() - 65 * 1000).toISOString();
-    await supabase
-      .from('riders')
-      .update({ location_updated_at: t65sAgo })
-      .eq('id', testRiderId);
-    await supabase
-      .from('rider_locations')
-      .insert({
-        rider_id: testRiderId,
-        location: { lat: 24.7985, lng: 85.0112 },
-        created_at: t65sAgo,
-      });
+    await setFixAgeSeconds(65);
 
     await page.reload();
+    // The map is gated behind a tap (2026-11-12 cost fix), so reveal it first.
+    await page.getByTestId('show-map-button').click();
     await page.waitForSelector('button[title="Recenter Map"]');
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText(/Location updated 1 min ago/);
 
     // 3. Writer stopped 5 min ago: badge says "Location updated 5 min ago"
-    const t5mAgo = new Date(Date.now() - 300 * 1000).toISOString();
-    await supabase
-      .from('riders')
-      .update({ location_updated_at: t5mAgo })
-      .eq('id', testRiderId);
-    await supabase
-      .from('rider_locations')
-      .insert({
-        rider_id: testRiderId,
-        location: { lat: 24.7985, lng: 85.0112 },
-        created_at: t5mAgo,
-      });
+    await setFixAgeSeconds(300);
 
     await page.reload();
+    // The map is gated behind a tap (2026-11-12 cost fix), so reveal it first.
+    await page.getByTestId('show-map-button').click();
     await page.waitForSelector('button[title="Recenter Map"]');
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText(/Location updated 5 min ago/);
   });
 
   test('VC6 — One poll chain, bounded request count (RED · covers P5b)', async ({ page }) => {
-    let trackingRpcCount = 0;
-    page.on('request', (req) => {
-      if (req.method() === 'POST' && req.url().includes(`/track/order/${testOrderId}`)) {
-        trackingRpcCount++;
-      }
+    // Every server action POSTs to the page URL, so counting POSTs alone also
+    // picks up getCancelPreview and React's double mount. Count only the
+    // unified reader (the payload carrying serverNow) to isolate the poll chain.
+    let trackingReads = 0;
+    page.on('response', (res) => {
+      if (res.request().method() !== 'POST' || !res.url().includes(`/track/order/${testOrderId}`)) return;
+      res.text().then((text) => {
+        if (text.includes('"serverNow"')) trackingReads++;
+      }).catch(() => {});
     });
 
     await page.goto(`/track/order/${testOrderId}`);
+    // The map is gated behind a tap (2026-11-12 cost fix), so reveal it first.
+    await page.getByTestId('show-map-button').click();
     await page.waitForSelector('button[title="Recenter Map"]');
 
     // Wait 35s to capture load + 3 poll cycles at 10s cadence
     await page.waitForTimeout(35000);
 
-    // VC6 assertion: <= 5 RPCs total (load + <=3 polls + margin)
-    // Current pre-fix code runs 2 parallel chains (getOrderById + getRiderLocationForOrder) => >= 8 RPCs
-    expect(trackingRpcCount).toBeLessThanOrEqual(5);
+    // VC6 assertion: <= 5 reads (initial load + mounted-twice dev mount + <=3 polls).
+    // A regression to the pre-fix 2 parallel chains (getOrderById +
+    // getRiderLocationForOrder) pushes this past 8.
+    expect(trackingReads).toBeLessThanOrEqual(5);
   });
 });

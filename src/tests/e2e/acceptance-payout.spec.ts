@@ -270,7 +270,9 @@ test('A6|A8|A5 — admin: combine, payouts panel, settle, reports', async ({ pag
     return res.rows[0]?.v ?? 'NULL';
   }, { timeout: 60_000 }).toBe('6|238|0|238');
   await probe('A5', 'ledger total_settled', "SELECT total_settled::int::text AS v FROM public.riders WHERE name = 'ACC_PAYOUT_SETTLE'", '238');
-  const reconcile = spawnSync('node', ['scripts/reconcile-settlements.js', '--check'], { shell: true, encoding: 'utf8', env: { ...process.env, SUPABASE_DB_URL: dbUrl } });
+  // Scope to this rider: the suite shares a live DB, so a global check would
+  // also judge historical rows other specs/runs never touched.
+  const reconcile = spawnSync('node', ['scripts/reconcile-settlements.js', '--check', `--rider=${settlerId}`], { shell: true, encoding: 'utf8', env: { ...process.env, SUPABASE_DB_URL: dbUrl } });
   expect.soft((reconcile.stdout ?? '').includes('SETTLEMENTS-OK: 0 mismatches'), 'AC-A5: reconcile converges with zero drift').toBe(true);
   console.log('AC-A5 PASS — settlement 6|238|0|238, ledger 238, SETTLEMENTS-OK: 0 mismatches');
 });

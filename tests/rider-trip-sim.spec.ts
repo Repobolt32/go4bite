@@ -160,6 +160,8 @@ test('RIDER TRIP SIM — measured Google calls + COD payout + offer lock/unlock'
 
     await setCustomerSession(trackerPage, '9000000000', [tripId], TARGET);
     await trackerPage.goto(`/track/order/${tripId}`);
+    // The map is gated behind a tap (2026-11-12 cost fix), so reveal it first.
+    await trackerPage.getByTestId('show-map-button').click();
     await expect(trackerPage.getByTestId('live-rider-map')).toBeVisible({ timeout: 45_000 });
 
     const move = async (dLat: number, dLng: number) => {

@@ -1,7 +1,14 @@
 import { test, expect } from '@playwright/test';
 import { mintAdminToken } from './authTokens';
 
+// These assertions measure production behaviour (prerender/cache/timings) and
+// are meaningless against `next dev`. Opt in when pointed at a real build:
+//   E2E_PERF_PROD=true npx playwright test src/tests/e2e/perf-navigation-prod.spec.ts
+const PERF_PROD = process.env.E2E_PERF_PROD === 'true';
+
 test.describe('Performance: Navigation, Caching & Script Gating (Prod)', () => {
+  test.skip(!PERF_PROD, 'Prod-only performance assertions; set E2E_PERF_PROD=true against a production build');
+
   test('T3.3: Google Maps script is NOT loaded when checkout map is not opened', async ({ page }) => {
     const mapsRequests: string[] = [];
     page.on('request', (req) => {
