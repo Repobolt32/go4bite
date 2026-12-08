@@ -40,6 +40,28 @@ function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
+function weekBalance(payout: RiderPayout): number {
+  return payout.balance ?? (payout.weekTotalDue - (payout.settledAmount ?? 0));
+}
+
+/**
+ * What the next settlement still deducts before paying cash: carried debt plus
+ * every unapplied penalty. Penalties already inside weekTotalDue (confirmed
+ * this week) are excluded so they are not counted twice.
+ */
+function pendingDeductions(payout: RiderPayout): number {
+  const debt = Math.max(0, payout.outstandingPenaltyDebt ?? 0);
+  const unapplied = Math.max(0, payout.unappliedPenaltyTotal ?? 0);
+  const alreadyCounted = Math.max(0, payout.penaltyTotal ?? 0);
+  return debt + Math.max(0, unapplied - alreadyCounted);
+}
+
+/** Cash this settle action will hand over. A negative week balance is a deficit. */
+function cashDue(payout: RiderPayout): number {
+  const balance = weekBalance(payout);
+  return balance < 0 ? balance : Math.max(0, balance - pendingDeductions(payout));
+}
+
 export default function RiderPayoutsPanel() {
   const [payouts, setPayouts] = useState<RiderPayout[]>([]);
   const [loading, setLoading] = useState(true);
@@ -82,20 +104,25 @@ export default function RiderPayoutsPanel() {
   const handleSettle = async (payout: RiderPayout) => {
     const { weekStart: activeWeekStart, weekEnd: activeWeekEnd } =
       weekRange ?? getCurrentWeekRange();
-    const balance = payout.balance ?? (payout.weekTotalDue - (payout.settledAmount ?? 0));
-    const remaining = Math.max(0, balance);
-    const penaltyDue = payout.unappliedPenaltyTotal ?? 0;
+    const balance = weekBalance(payout);
+    const deductions = pendingDeductions(payout);
+    const cash = Math.max(0, balance - deductions);
+    const weekPenalties = Math.max(0, payout.penaltyTotal ?? 0);
     // A penalty-only or owed week pays ₹0 cash but must still be settleable so
     // the penalties are applied and the shortfall is recorded as carried debt.
     if (!payout.hasPayableActivity || payout.isSettled) {
       setError('Already settled for this window');
       return;
     }
-    const message = remaining > 0
-      ? `Settle ${payout.riderName} — remaining ${formatCurrency(remaining)} due this week?`
-      : penaltyDue > 0
-        ? `Settle ${payout.riderName} — ${formatCurrency(penaltyDue)} in penalties will be deducted and no cash will be paid?`
-        : `Settle ${payout.riderName} — this week's net is ${formatCurrency(balance)}; settle will apply earnings against carried debt?`;
+    const message = deductions > 0
+      ? cash > 0
+        ? `Settle ${payout.riderName} — ${formatCurrency(deductions)} in penalties and carried debt will be deducted, leaving ${formatCurrency(cash)} due this week?`
+        : `Settle ${payout.riderName} — ${formatCurrency(deductions)} in penalties and carried debt will be deducted; no cash will be paid?`
+      : cash > 0
+        ? `Settle ${payout.riderName} — remaining ${formatCurrency(cash)} due this week?`
+        : weekPenalties > 0
+          ? `Settle ${payout.riderName} — ${formatCurrency(weekPenalties)} in penalties will be deducted and no cash will be paid?`
+          : `Settle ${payout.riderName} — this week's net is ${formatCurrency(balance)}; settle will apply earnings against carried debt?`;
     if (!confirm(message)) {
       return;
     }
@@ -157,7 +184,7 @@ export default function RiderPayoutsPanel() {
       penalties: acc.penalties + (p.penaltyTotal ?? 0),
       debt: acc.debt + (p.outstandingPenaltyDebt ?? 0),
       paid: acc.paid + (p.cashPaid ?? p.settledAmount ?? 0),
-      balance: acc.balance + (p.balance ?? 0),
+      balance: acc.balance + cashDue(p),
       total: acc.total + p.weekTotalDue,
     }),
     { deliveries: 0, deliveryFees: 0, pickupPay: 0, bonus: 0, penalties: 0, debt: 0, paid: 0, balance: 0, total: 0 }
@@ -231,9 +258,7 @@ export default function RiderPayoutsPanel() {
                     data-testid={`balance-${p.riderId}`}
                     className="text-right px-4 py-3 text-sm font-semibold text-slate-900"
                   >
-                    {formatCurrency(
-                      isSettled ? 0 : (p.balance ?? (p.weekTotalDue - (p.settledAmount ?? 0))),
-                    )}
+                    {formatCurrency(isSettled ? 0 : cashDue(p))}
                   </td>
                   <td
                     data-testid={`paid-${p.riderId}`}

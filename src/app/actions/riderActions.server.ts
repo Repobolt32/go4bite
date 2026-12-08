@@ -1508,6 +1508,8 @@ export interface RiderEarningsSummary {
   settlement: RiderEarningsSettlement | null;
   /** riders.outstanding_penalty_debt — positive means the rider owes the owner. */
   outstandingPenaltyDebt: number;
+  /** Every rider-wide penalty the next settlement will deduct (unapplied). */
+  unappliedPenaltyTotal: number;
 }
 
 export type RiderEarningsResponse =
@@ -1667,7 +1669,7 @@ export async function getRiderEarningHistory(
   const windowStartIso = new Date(`${windowStartDate}T00:00:00+05:30`).toISOString();
   const nowIso = new Date().toISOString();
 
-  const [deliveredRes, returnsRes, cancelledRes, settlementRes, riderDebtRes] = await Promise.all([
+  const [deliveredRes, returnsRes, cancelledRes, settlementRes, riderDebtRes, penaltiesRes] = await Promise.all([
     supabaseAdmin
       .from('orders')
       .select('id, friendly_id, rider_earning, distance_km, delivered_at')
@@ -1697,6 +1699,7 @@ export async function getRiderEarningHistory(
       .select('outstanding_penalty_debt')
       .eq('id', riderId)
       .single(),
+    fetchUnappliedPenalties(riderId),
   ]);
 
   if (deliveredRes.error) {
@@ -1717,6 +1720,10 @@ export async function getRiderEarningHistory(
   }
   if (riderDebtRes.error) {
     logger.error('getRiderEarningHistory: rider debt read failed', riderDebtRes.error);
+    return { success: false, error: 'Could not load earnings' };
+  }
+  if (penaltiesRes.error) {
+    logger.error('getRiderEarningHistory: unapplied penalties read failed', penaltiesRes.error);
     return { success: false, error: 'Could not load earnings' };
   }
 
@@ -1840,6 +1847,11 @@ export async function getRiderEarningHistory(
       }
     : null;
 
+  const unappliedPenaltyTotal = penaltiesRes.rows.reduce(
+    (sum, row) => sum + Number(row.penalty_amount ?? 0),
+    0,
+  );
+
   return {
     success: true,
     data: {
@@ -1849,6 +1861,7 @@ export async function getRiderEarningHistory(
       recentOrders,
       settlement,
       outstandingPenaltyDebt: Number(riderDebtRow?.outstanding_penalty_debt ?? 0),
+      unappliedPenaltyTotal,
     },
   };
 }

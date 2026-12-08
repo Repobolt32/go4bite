@@ -137,7 +137,7 @@ function installDb(opts: DbOptions = {}) {
       if (table === 'riders') db.riderReads.push(selected);
       return chain;
     };
-    for (const method of ['eq', 'is', 'in', 'not', 'gte', 'lte', 'lt', 'order', 'limit']) {
+    for (const method of ['eq', 'is', 'in', 'not', 'gte', 'gt', 'lte', 'lt', 'order', 'limit']) {
       chain[method] = () => chain;
     }
     chain.update = () => {
