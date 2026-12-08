@@ -111,16 +111,25 @@ async function readOrder(orderId: string) {
 
 test.describe.serial('e2e refund paths', () => {
   let adminToken: string;
-  let codOrderId: string;
+  let codSettledOrderId: string;
+  let codReopenedOrderId: string;
   let onlineGapOrderId: string;
 
   test.beforeAll(async () => {
     adminToken = await mintAdminToken();
-    codOrderId = await seedCancelledOrder({
+    // Cash collected on a COD order but no provider money moved: settled history.
+    codSettledOrderId = await seedCancelledOrder({
       payment_method: 'cod',
       payment_status: 'paid',
       refund_status: 'none',
     });
+    // An admin-reopened COD refund is the only way a cash refund becomes actionable.
+    codReopenedOrderId = await seedCancelledOrder({
+      payment_method: 'cod',
+      payment_status: 'paid',
+      refund_status: 'pending',
+    });
+    // Online capture not yet confirmed (webhook/reconcile still pending).
     onlineGapOrderId = await seedCancelledOrder({
       payment_method: 'online',
       payment_status: 'pending',
@@ -136,45 +145,71 @@ test.describe.serial('e2e refund paths', () => {
     }
   });
 
-  test('C-REFUND-01 admin marks COD cancelled order refunded and can undo', async ({ page }) => {
+  test('C-REFUND-01 COD cancellations are settled history; an admin-reopened cash refund never fakes provider money', async ({ page }) => {
     await page.context().addCookies([
       { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
     ]);
     await page.goto('/admin/cancelled-orders');
     await page.waitForSelector('button:has-text("Pending Refunds")', { timeout: 30000 });
 
-    const card = page.locator(`[data-testid="cancelled-order-card"][data-order-id="${codOrderId}"]`);
-    await expect(card).toBeVisible({ timeout: 20000 });
-    await card.getByTestId('toggle-refund-btn').click();
+    // No captured money to return: the order must not sit in the action queue.
+    const settledCard = page.locator(
+      `[data-testid="cancelled-order-card"][data-order-id="${codSettledOrderId}"]`,
+    );
+    await expect(settledCard).toHaveCount(0);
 
-    await expect.poll(async () => (await readOrder(codOrderId))?.refund_status, { timeout: 20000 }).toBe('refunded');
-    expect((await readOrder(codOrderId))?.payment_status).toBe('refunded');
+    await page.locator('button:has-text("Completed Refunds")').click();
+    await expect(settledCard).toBeVisible({ timeout: 20000 });
+    await expect(settledCard.getByTestId('refund-status-label')).toContainText('No refund required');
+    await expect(settledCard.getByTestId('toggle-refund-btn')).toHaveCount(0);
+
+    // An admin-reopened COD refund is actionable; resolving it is a cash
+    // hand-back, so payment_status must stay 'paid' (no provider refund).
+    await page.locator('button:has-text("Pending Refunds")').click();
+    const reopenedCard = page.locator(
+      `[data-testid="cancelled-order-card"][data-order-id="${codReopenedOrderId}"]`,
+    );
+    await expect(reopenedCard).toBeVisible({ timeout: 20000 });
+    await expect(reopenedCard.getByTestId('refund-status-label')).toContainText('⏳ Pending');
+    await reopenedCard.getByTestId('toggle-refund-btn').click();
+
+    await expect
+      .poll(async () => (await readOrder(codReopenedOrderId))?.refund_status, { timeout: 20000 })
+      .toBe('refunded');
+    expect((await readOrder(codReopenedOrderId))?.payment_status).toBe('paid');
+
+    await page.locator('button:has-text("Completed Refunds")').click();
+    await expect(reopenedCard).toBeVisible({ timeout: 20000 });
+    await expect(reopenedCard.getByTestId('refund-status-label')).toContainText('✓ Refunded');
+
+    await reopenedCard.getByTestId('toggle-refund-btn').click();
+    await expect
+      .poll(async () => (await readOrder(codReopenedOrderId))?.refund_status, { timeout: 20000 })
+      .toBe('pending');
+    expect((await readOrder(codReopenedOrderId))?.payment_status).toBe('requires_refund');
+
+    await page.locator('button:has-text("Pending Refunds")').click();
+    await expect(reopenedCard.getByTestId('refund-status-label')).toContainText('⏳ Pending');
+  });
+
+  test('C-REFUND-03 unconfirmed online capture is not an actionable refund', async ({ page }) => {
+    await page.context().addCookies([
+      { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
+    ]);
+    await page.goto('/admin/cancelled-orders');
+    await page.waitForSelector('button:has-text("Pending Refunds")', { timeout: 30000 });
+
+    // payment_status stays 'pending' until a webhook/reconcile confirms the
+    // capture. Offering a manual "Mark Refunded" here would skip the provider.
+    const card = page.locator(
+      `[data-testid="cancelled-order-card"][data-order-id="${onlineGapOrderId}"]`,
+    );
+    await expect(card).toHaveCount(0);
 
     await page.locator('button:has-text("Completed Refunds")').click();
     await expect(card).toBeVisible({ timeout: 20000 });
-    await expect(card.getByTestId('refund-status-label')).toContainText('✓ Refunded');
-
-    await card.getByTestId('toggle-refund-btn').click();
-    await expect.poll(async () => (await readOrder(codOrderId))?.refund_status, { timeout: 20000 }).toBe('pending');
-    expect((await readOrder(codOrderId))?.payment_status).toBe('requires_refund');
-
-    await page.locator('button:has-text("Pending Refunds")').click();
-    await expect(card.getByTestId('refund-status-label')).toContainText('⏳ Pending');
-  });
-
-  test('C-REFUND-03 online pending order with payment id skips provider refund (exposed gap)', async ({ page }) => {
-    await page.context().addCookies([
-      { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
-    ]);
-    await page.goto('/admin/cancelled-orders');
-    await page.waitForSelector('button:has-text("Pending Refunds")', { timeout: 30000 });
-
-    const card = page.locator(`[data-testid="cancelled-order-card"][data-order-id="${onlineGapOrderId}"]`);
-    await expect(card).toBeVisible({ timeout: 20000 });
-    await card.getByTestId('toggle-refund-btn').click();
-
-    await expect.poll(async () => (await readOrder(onlineGapOrderId))?.refund_status, { timeout: 20000 }).toBe('refunded');
-    expect((await readOrder(onlineGapOrderId))?.payment_status).toBe('pending');
+    await expect(card.getByTestId('refund-status-label')).toContainText('No refund required');
+    await expect(card.getByTestId('toggle-refund-btn')).toHaveCount(0);
   });
 
   test('C-REFUND-02 stored stage refunds match resolveStageRefundAmountPaise incl. provider fee', async () => {
