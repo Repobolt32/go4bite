@@ -472,6 +472,35 @@ describe('RiderPayoutsPanel', () => {
     confirmSpy.mockRestore();
   });
 
+  // settle_rider_week_with_penalties pays max(0, gross - carried debt - all
+  // unapplied penalties). A positive week balance must not be quoted as cash
+  // when rider-wide unapplied penalties zero it out (issue #14).
+  it('does not claim cash is due when unapplied penalties exceed the week balance', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocks.getWeeklyRiderPayouts.mockResolvedValue({
+      success: true,
+      data: [{
+        riderId: 'rider-mixed', riderName: 'Mixed Rider', riderPhone: '1',
+        weekDeliveries: 3, weekDeliveryFees: 168, weekPickupPay: 0, weekBonus: 0,
+        weekTotalDue: 168, grossEarnings: 168, penaltyTotal: 0,
+        unappliedPenaltyTotal: 1223, outstandingPenaltyDebt: 0,
+        settledAmount: 0, cashPaid: 0, hasSettlement: false,
+        balance: 168, isSettled: false, hasPayableActivity: true,
+      }],
+    });
+
+    await act(async () => { render(<RiderPayoutsPanel />); });
+    await act(async () => { fireEvent.click(screen.getByText('Settle')); });
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    const message = confirmSpy.mock.calls[0][0] as string;
+    expect(message).toMatch(/₹1,?223/);
+    expect(message).toMatch(/no cash|₹0\b|nothing/i);
+    // The table must agree with the engine: 168 - 1223 => 0 cash, debt carried.
+    expect(screen.getByTestId('balance-rider-mixed')).toHaveTextContent('₹0');
+    confirmSpy.mockRestore();
+  });
+
   it('shows outstanding penalty debt and cash paid as separate values', async () => {
     mocks.getWeeklyRiderPayouts.mockResolvedValue({
       success: true,

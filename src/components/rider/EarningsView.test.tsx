@@ -68,6 +68,7 @@ const baseData: RiderEarningsSummary = {
   ],
   settlement: null,
   outstandingPenaltyDebt: 0,
+  unappliedPenaltyTotal: 0,
 };
 
 const defaultProps = {
@@ -272,6 +273,34 @@ describe('EarningsView', () => {
     expect(screen.getByTestId('payout-owes')).toHaveTextContent('₹250');
     expect(screen.getByTestId('payout-status')).toHaveTextContent('Rider owes owner ₹250');
     expect(screen.queryByTestId('payout-partial')).not.toBeInTheDocument();
+  });
+
+  it('deducts unapplied penalties from the final payable in the payout card', async () => {
+    mocks.getRiderEarningHistory.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseData,
+        weekDays: [
+          { date: '2026-11-09', deliveredEarnings: 168, cancelledEarnings: 0, otherEarnings: 0, penaltyTotal: 0, netTotal: 168, deliveries: 3 },
+          { date: '2026-11-10', ...zero },
+          { date: '2026-11-11', ...zero },
+          { date: '2026-11-12', ...zero },
+          { date: '2026-11-13', ...zero },
+          { date: '2026-11-14', ...zero },
+          { date: '2026-11-15', ...zero },
+        ],
+        settlement: null,
+        outstandingPenaltyDebt: 0,
+        unappliedPenaltyTotal: 1223,
+      },
+    });
+    await renderView();
+    await act(async () => { fireEvent.click(screen.getByTestId('tab-payout')); });
+
+    // The engine pays max(0, gross - carried debt - unapplied penalties): ₹0 here.
+    expect(screen.getByTestId('final-payable')).toHaveTextContent('₹0');
+    expect(screen.getByTestId('payout-owes')).toHaveTextContent('₹1,223');
+    expect(screen.getByTestId('payout-status')).toHaveTextContent('Rider owes owner ₹1,223');
   });
 
   it('shows the settled state with the settlement date', async () => {

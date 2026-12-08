@@ -255,12 +255,16 @@ export default function EarningsView({ riderId, sessionToken }: EarningsViewProp
   // Carried debt is authoritative even before this week has a settlement row:
   // the next settlement deducts it from earnings before paying any cash.
   const outstandingDebt = Math.max(0, Number(data?.outstandingPenaltyDebt ?? 0));
-  const owesOutstandingDebt = outstandingDebt > 0.005;
+  // Unapplied penalties are rider-wide, so penalties confirmed outside this
+  // week's buckets are deducted too. Penalties already inside netTotal must not
+  // be counted twice.
+  const unappliedPenalties = Math.max(0, Number(data?.unappliedPenaltyTotal ?? 0));
+  const remainingPenalties = Math.max(0, unappliedPenalties - Math.max(0, weekTotal.penaltyTotal));
+  const deductions = outstandingDebt + remainingPenalties;
+  const owesDeductions = deductions > 0.005;
   const payoutBalance = weekTotal.netTotal - settledAmount;
-  const finalPayable = owesOutstandingDebt
-    ? Math.max(0, payoutBalance - outstandingDebt)
-    : Math.max(0, payoutBalance);
-  const payoutStatus: PayoutStatus = owesOutstandingDebt
+  const finalPayable = Math.max(0, payoutBalance - deductions);
+  const payoutStatus: PayoutStatus = owesDeductions
     ? 'owes'
     : !settlement
       ? 'unsettled'
@@ -269,7 +273,7 @@ export default function EarningsView({ riderId, sessionToken }: EarningsViewProp
         : payoutBalance > 0.01
           ? 'partial'
           : 'settled';
-  const owedAmount = owesOutstandingDebt ? outstandingDebt : Math.abs(payoutBalance);
+  const owedAmount = owesDeductions ? deductions : Math.abs(payoutBalance);
 
   const palette = theme === 'dark'
     ? {
