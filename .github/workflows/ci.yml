@@ -63,6 +63,12 @@ jobs:
       ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       E2E_VERIFICATION_SECRET: ${{ secrets.E2E_VERIFICATION_SECRET }}
+      # The browser map uses the public key; GOOGLE_MAPS_API_KEY is the
+      # server-side key and cannot stand in for it (different key).
+      NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+      # Inert E2E-only value: without it /api/health reports the cron config
+      # degraded (503), which fails specs that assert a clean console.
+      CRON_SECRET: ci-e2e-cron-secret-not-used-in-production
       NEXT_PUBLIC_ENABLE_COD: 'true'
       # Branding + tenant slug must match a restaurants.restaurant_id row;
       # the app throws PaymentTenantError when it does not.
@@ -109,6 +115,12 @@ jobs:
       ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       E2E_VERIFICATION_SECRET: ${{ secrets.E2E_VERIFICATION_SECRET }}
+      # The browser map uses the public key; GOOGLE_MAPS_API_KEY is the
+      # server-side key and cannot stand in for it (different key).
+      NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+      # Inert E2E-only value: without it /api/health reports the cron config
+      # degraded (503), which fails specs that assert a clean console.
+      CRON_SECRET: ci-e2e-cron-secret-not-used-in-production
       RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
       RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
       RAZORPAY_WEBHOOK_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
@@ -135,7 +147,7 @@ jobs:
           for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY \
             SUPABASE_SECRET_KEY SUPABASE_DB_URL ADMIN_PASSWORD JWT_SECRET \
             E2E_VERIFICATION_SECRET RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET \
-            NEXT_PUBLIC_RESTO_ID; do
+            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY NEXT_PUBLIC_RESTO_ID; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
