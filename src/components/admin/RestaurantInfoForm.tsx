@@ -13,6 +13,7 @@ export default function RestaurantInfoForm() {
   const [city, setCity] = useState('');
   const [stateVal, setStateVal] = useState('');
   const [pincode, setPincode] = useState('');
+  const [visitingCardAddress, setVisitingCardAddress] = useState('');
   const [gstin, setGstin] = useState('');
   const [fssaiLicense, setFssaiLicense] = useState('');
   const [isoLicense, setIsoLicense] = useState('');
@@ -38,6 +39,7 @@ export default function RestaurantInfoForm() {
     gstRate?: number;
     billFooter?: string;
     taxEnabled?: boolean;
+    visiting_card_address?: string;
   }) => {
     setName(data.name ?? '');
     setEmail(data.email ?? '');
@@ -52,6 +54,8 @@ export default function RestaurantInfoForm() {
     setGstRate(data.gstRate ?? 5);
     setBillFooter(data.billFooter ?? '');
     setTaxEnabled(!!data.taxEnabled);
+    const savedCardAddress = (data.visiting_card_address ?? '').trim();
+    setVisitingCardAddress(savedCardAddress || (data.address ?? ''));
   };
 
   useEffect(() => {
@@ -75,6 +79,7 @@ export default function RestaurantInfoForm() {
               gstRate?: number;
               billFooter?: string;
               taxEnabled?: boolean;
+              visiting_card_address?: string;
             },
           );
         } else if (!res.success && res.error) {
@@ -110,6 +115,7 @@ export default function RestaurantInfoForm() {
         iso_license: isoLicense,
         gstRate,
         billFooter,
+        visiting_card_address: visitingCardAddress,
       });
       if (res.success) {
         push('Business information saved.', 'success');
@@ -130,6 +136,7 @@ export default function RestaurantInfoForm() {
                 fssai_license: string;
                 iso_license: string;
                 taxEnabled?: boolean;
+                visiting_card_address?: string;
               },
             );
           } else if (!refreshed.success && refreshed.error) {
@@ -150,16 +157,7 @@ export default function RestaurantInfoForm() {
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="max-w-3xl space-y-4 bg-white p-6 rounded-2xl border border-slate-200"
-    >
-      <h2 className="font-heading text-xl font-bold tracking-tight text-slate-900">Basic information</h2>
-      <p className="text-sm text-slate-500">
-        This information is kept for the owner&apos;s records only and is not used anywhere else in
-        the app.
-      </p>
-
+    <form onSubmit={handleSubmit} className="max-w-3xl space-y-6">
       {error && (
         <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-100 p-3 rounded-xl">
           {error}
@@ -175,8 +173,23 @@ export default function RestaurantInfoForm() {
         <p className="text-sm text-slate-400 font-medium">Loading business information…</p>
       ) : null}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="space-y-4">
+      <section
+        aria-labelledby="business-identity-heading"
+        className="space-y-4 bg-white p-6 rounded-2xl border border-slate-200"
+      >
+        <div>
+          <h2
+            id="business-identity-heading"
+            className="font-heading text-xl font-bold tracking-tight text-slate-900"
+          >
+            Business identity
+          </h2>
+          <p className="text-sm text-slate-500">
+            Shown to your customers on the visiting card.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <label className="block text-xs font-bold uppercase text-slate-500">
             Business name ★
             <input
@@ -184,18 +197,6 @@ export default function RestaurantInfoForm() {
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              required
-              className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
-            />
-          </label>
-
-          <label className="block text-xs font-bold uppercase text-slate-500">
-            Email ★
-            <input
-              aria-label="Email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
               required
               className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
             />
@@ -262,9 +263,49 @@ export default function RestaurantInfoForm() {
               className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
             />
           </label>
+
+          <label className="block text-xs font-bold uppercase text-slate-500 md:col-span-2">
+            Address on visiting card{' '}
+            <span className="normal-case font-medium">(optional — defaults to the business address)</span>
+            <textarea
+              aria-label="Address on visiting card"
+              value={visitingCardAddress}
+              onChange={(e) => setVisitingCardAddress(e.target.value)}
+              rows={3}
+              maxLength={300}
+              className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
+            />
+          </label>
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="tax-billing-heading"
+        className="space-y-4 bg-white p-6 rounded-2xl border border-slate-200"
+      >
+        <div>
+          <h2
+            id="tax-billing-heading"
+            className="font-heading text-xl font-bold tracking-tight text-slate-900"
+          >
+            Tax &amp; billing
+          </h2>
+          <p className="text-sm text-slate-500">Used on printed bills and tax invoices.</p>
         </div>
 
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <label className="block text-xs font-bold uppercase text-slate-500">
+            Email ★
+            <input
+              aria-label="Email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
+            />
+          </label>
+
           <label className="block text-xs font-bold uppercase text-slate-500">
             GSTIN ★
             <input
@@ -343,7 +384,7 @@ export default function RestaurantInfoForm() {
             />
           </label>
         </div>
-      </div>
+      </section>
 
       <button
         type="submit"

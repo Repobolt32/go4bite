@@ -1153,6 +1153,7 @@ export type Database = {
           state: string | null
           updated_at: string
           order_prefix: string
+          visiting_card_address: string | null
         }
         Insert: {
           address?: string | null
@@ -1171,6 +1172,7 @@ export type Database = {
           state?: string | null
           updated_at?: string
           order_prefix?: string
+          visiting_card_address?: string | null
         }
         Update: {
           address?: string | null
@@ -1189,6 +1191,7 @@ export type Database = {
           state?: string | null
           updated_at?: string
           order_prefix?: string
+          visiting_card_address?: string | null
         }
         Relationships: [
           {
