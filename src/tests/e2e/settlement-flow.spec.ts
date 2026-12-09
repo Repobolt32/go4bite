@@ -72,7 +72,7 @@ test.afterAll(async () => {
 });
 
 test.describe('Settlement Feature', () => {
-  test('should render admin orders page with RiderPayoutsPanel', async ({ page }) => {
+  test('admin orders page does not render the rider payouts panel', async ({ page }) => {
     const adminToken = await mintAdminToken();
     await page.context().addCookies([
       { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
@@ -86,11 +86,11 @@ test.describe('Settlement Feature', () => {
     const response = await page.goto('/admin/orders');
     expect(response?.status()).toBe(200);
 
-    // Check that RiderPayoutsPanel renders (heading or empty state). The
-    // panel streams in after hydration, so auto-wait instead of counting.
-    await expect(
-      page.locator('text=Rider Payouts').or(page.locator('text=No rider payouts')).first()
-    ).toBeVisible({ timeout: 20000 });
+    // Wait for the dashboard itself: the payout panel used to render in the
+    // same client tree, so once the dashboard heading is up its absence is real.
+    await expect(page.getByRole('heading', { name: 'Owner Dashboard' })).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('#rider-payouts')).toHaveCount(0);
+    await expect(page.locator('text=Rider Payouts (This Week)')).toHaveCount(0);
 
     // No critical JS errors (filter pre-existing CSP/Razorpay noise)
     const criticalErrors = consoleErrors.filter(e =>
@@ -105,7 +105,7 @@ test.describe('Settlement Feature', () => {
     expect(criticalErrors).toEqual([]);
   });
 
-  test('should render settlements page', async ({ page }) => {
+  test('should render settlements page with RiderPayoutsPanel and SettlementHistory', async ({ page }) => {
     const adminToken = await mintAdminToken();
     await page.context().addCookies([
       { name: 'admin_session', value: adminToken, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
@@ -119,10 +119,15 @@ test.describe('Settlement Feature', () => {
     const response = await page.goto('/admin/settlements');
     expect(response?.status()).toBe(200);
 
-    await page.waitForTimeout(2000);
-
     // Check heading renders
     await expect(page.locator('h1')).toContainText('Rider Settlements');
+
+    // Both panels hydrate after mount: the payout panel renders its table
+    // heading when there is data, or the empty state otherwise.
+    await expect(
+      page.locator('text=Rider Payouts (This Week)').or(page.locator('text=No rider payouts this week')).first()
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('text=Settlement History').first()).toBeVisible({ timeout: 20000 });
 
     // No critical JS errors (filter pre-existing CSP/Razorpay noise)
     const criticalErrors = consoleErrors.filter(e =>

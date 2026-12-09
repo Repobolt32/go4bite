@@ -20,6 +20,10 @@ vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+vi.mock('@/components/owner/RiderPayoutsPanel', () => ({
+  default: () => <div>Rider Payouts (This Week)</div>,
+}));
+
 vi.mock('@/app/actions/ownerActions', () => ({
   acceptOrder: vi.fn(),
   markFoodReady: vi.fn(),
@@ -63,6 +67,21 @@ describe('OwnerDashboardClient poll gate (F1)', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('does not mount the rider payouts panel on the orders dashboard', () => {
+    render(<OwnerDashboardClient initialOrders={[]} initialOnlineStatus={true} />);
+
+    expect(screen.queryByText('Rider Payouts (This Week)')).not.toBeInTheDocument();
+  });
+
+  it('links the payouts shortcut to the settlements page', () => {
+    render(<OwnerDashboardClient initialOrders={[]} initialOnlineStatus={true} />);
+
+    expect(screen.getByRole('link', { name: 'View Rider Payouts' })).toHaveAttribute(
+      'href',
+      '/admin/settlements',
+    );
   });
 
   it('does not call billable refreshers on ticks while document.hidden', async () => {
