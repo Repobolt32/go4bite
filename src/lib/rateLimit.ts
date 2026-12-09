@@ -1,5 +1,15 @@
 const windowMs = 60_000; // 1 minute window
-const store = new Map<string, { count: number; resetAt: number }>();
+
+type Entry = { count: number; resetAt: number };
+
+// Next bundles this module into each route/action chunk, so a plain module-level
+// Map is per-chunk, not per-process. Back it with globalThis so every copy in
+// the same server process shares one store (and the E2E reset endpoint actually
+// clears the buckets that other routes use).
+const globalStore = globalThis as typeof globalThis & {
+  __go4biteRateLimitStore?: Map<string, Entry>;
+};
+const store = (globalStore.__go4biteRateLimitStore ??= new Map<string, Entry>());
 
 // Test/ops visibility into the store (BUG-003 eviction is proven in CI).
 export const _store = store;
@@ -30,6 +40,12 @@ function maybeSweep(now: number): void {
     lastSweepAt = now;
     evictExpired(now);
   }
+}
+
+/** E2E-only: clear every bucket so a serial suite starts clean. */
+export function resetRateLimits(): void {
+  store.clear();
+  lastSweepAt = 0;
 }
 
 /**

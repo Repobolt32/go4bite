@@ -1,6 +1,7 @@
-import { test, expect, type Page, type Frame } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Frame } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { ensureE2EMenu } from './e2eMenuSeed';
+import { openCheckout } from './checkoutHelpers';
 
 /**
  * Phase 1 payment edge cases (manual_testing.md Part 1: H-PAY-01..05, C-MONEY-05).
@@ -84,13 +85,7 @@ async function stubGeolocationSuccess(page: Page) {
 }
 
 async function openCheckoutViaMenu(page: Page) {
-  await page.goto('/');
-  await page.waitForSelector('button[aria-label^="Add"]', { timeout: 30000 });
-  await page.locator('button[aria-label^="Add"]').first().click();
-  await page.waitForSelector('a[href="/checkout"]', { timeout: 15000 });
-  await page.click('a[href="/checkout"]');
-  await page.waitForURL('/checkout', { timeout: 15000 });
-  await page.waitForSelector('#customer-name', { timeout: 15000 });
+  await openCheckout(page);
 }
 
 async function fillContact(page: Page, phone: string, name = 'E2E Payment Edge') {
@@ -126,33 +121,6 @@ async function openRazorpayFrame(page: Page) {
   return frame!;
 }
 
-async function submitCard(page: Page, frame: Frame, bankResult: 'Success' | 'Failure') {
-  let popup: Page | null = null;
-  page.waitForEvent('popup', { timeout: 45000 }).then((p) => { popup = p; }).catch(() => {});
-  await frame.getByRole('button', { name: 'Continue', exact: true }).last().click();
-  const maybeLater = frame.getByRole('button', { name: 'Maybe later' }).first();
-  await maybeLater.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
-  if (await maybeLater.isVisible().catch(() => false)) await maybeLater.click();
-  const deadline = Date.now() + 35000;
-  while (Date.now() < deadline) {
-    if (popup) {
-      const popupButton = popup.getByRole('button', { name: bankResult, exact: true }).first();
-      if (await popupButton.isVisible().catch(() => false)) {
-        await popupButton.click();
-        return;
-      }
-    }
-    for (const candidate of page.frames()) {
-      const bankButton = candidate.getByRole('button', { name: bankResult, exact: true }).first();
-      if (await bankButton.isVisible().catch(() => false)) {
-        await bankButton.click();
-        return;
-      }
-    }
-    await page.waitForTimeout(500);
-  }
-}
-
 async function payWithCard(page: Page, frame: Frame, card: string, bankResult: 'Success' | 'Failure' = 'Success') {
   await frame.locator('[role="button"][data-testid="card"]').click();
   const number = frame.locator('input[name="card.number"]');
@@ -160,10 +128,78 @@ async function payWithCard(page: Page, frame: Frame, card: string, bankResult: '
   await number.fill(card);
   await frame.locator('input[name="card.expiry"]').fill(CARD_EXPIRY);
   await frame.locator('input[name="card.cvv"]').fill(CARD_CVV);
-  const email = frame.getByPlaceholder('Enter Email').first();
-  await email.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  const email = frame.locator('input[name="email"]');
+  await email.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   if (await email.isVisible().catch(() => false)) await email.fill('e2e-payment-edge@example.com');
   await submitCard(page, frame, bankResult);
+}
+
+async function submitCard(page: Page, frame: Frame, bankResult: 'Success' | 'Failure') {
+  let popup: Page | null = null;
+  page.waitForEvent('popup', { timeout: 45000 }).then((p) => { popup = p; }).catch(() => {});
+  await frame.getByRole('button', { name: 'Continue', exact: true }).last().click();
+  const maybeLater = frame.getByRole('button', { name: 'Maybe later' }).first();
+  await maybeLater.waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+  if (await maybeLater.isVisible().catch(() => false)) await maybeLater.click();
+
+  if (bankResult === 'Failure') {
+    // A declined card is rejected inline: Razorpay shows a visible terminal
+    // error instead of the bank simulator's Failure button. Match visible text
+    // only — the frame's textContent also contains hidden script/bootstrap copy
+    // (e.g. "failed" in an error-handler string) and matches immediately.
+    const decline = frame
+      .getByText(/payment could not be completed|international cards are not supported|payment failed|declined/i)
+      .filter({ visible: true })
+      .first();
+    await expect(decline).toBeVisible({ timeout: 45000 });
+    return;
+  }
+
+  // Razorpay's bank-result control can appear in a popup or a nested frame.
+  let target: Locator | null = null;
+  await expect
+    .poll(
+      async () => {
+        const surfaces: Array<Page | Frame> = popup ? [popup, ...page.frames()] : page.frames();
+        for (const surface of surfaces) {
+          const bankButton = surface.getByRole('button', { name: bankResult, exact: true }).first();
+          if (await bankButton.isVisible().catch(() => false)) {
+            target = bankButton;
+            return true;
+          }
+        }
+        return false;
+      },
+      { timeout: 45000, intervals: [500] },
+    )
+    .toBe(true);
+
+  // Clicking tears down Razorpay's frame as soon as the result is accepted, so
+  // a navigation error here is not a delivery failure; the caller asserts the
+  // resulting payment state.
+  if (target) await target.click({ timeout: 15000 }).catch(() => {});
+}
+
+/**
+ * Razorpay checkout v2 dismiss path: the top-right control is
+ * `[data-testid="checkout-close"]` (`title="Close Checkout"`), followed by an
+ * "Are you sure you want to exit?" confirmation with "Yes, exit".
+ *
+ * A pointer click on the close control never lands: Razorpay's own layout layer
+ * (`div.z-[60]` content columns) covers it, so Playwright reports the descendant
+ * as intercepting pointer events for the full action timeout. Dispatching the
+ * click event on the element skips hit-testing and still fires the handler.
+ */
+async function dismissRazorpayModal(page: Page, frame: Frame) {
+  const close = frame.locator('[data-testid="checkout-close"]');
+  await expect(close).toBeVisible({ timeout: 15000 });
+  await close.dispatchEvent('click');
+  const exit = frame.getByRole('button', { name: 'Yes, exit', exact: true });
+  await expect(exit).toBeVisible({ timeout: 15000 });
+  await exit.click();
+  // Razorpay keeps its frame's DOM after exit, so assert on the page: the
+  // overlay iframe must stop covering the app's Pay & Order button.
+  await expect(page.locator('iframe.razorpay-checkout-frame')).toBeHidden({ timeout: 15000 });
 }
 
 async function readOrder(orderId: string) {
@@ -245,28 +281,17 @@ test.describe('e2e payment edge cases', () => {
     const frame = await openRazorpayFrame(page);
     await payWithCard(page, frame, DECLINE_CARD, 'Failure');
 
-    await expect
-      .poll(async () => {
-        const text = await frame.textContent('body').catch(() => '');
-        if (/declined|failed|unable/i.test(text ?? '')) return 'declined';
-        const pay = page.locator('button:has-text("Pay & Order")');
-        if ((await pay.count()) > 0 && (await pay.isEnabled().catch(() => false))) return 'retryable';
-        return '';
-      }, { timeout: 60000, intervals: [1000] })
-      .toMatch(/declined|retryable/);
-
     await expect(page.locator('input[name="lat"]')).toHaveCount(1, { timeout: 20000 });
-    const exitButton = frame.getByRole('button', { name: 'Yes, exit', exact: true });
-    const paneClose = frame.locator('button.absolute.right-2.top-2').first();
-    if (await paneClose.isVisible().catch(() => false)) {
-      await paneClose.click({ timeout: 5000 }).catch(() => {});
-    }
-    await exitButton.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
-    if (!(await exitButton.isVisible().catch(() => false))) {
-      await frame.locator('[data-testid="checkout-close"]').click({ timeout: 5000 }).catch(() => {});
-      await exitButton.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-    }
-    if (await exitButton.isVisible().catch(() => false)) await exitButton.click();
+    await dismissRazorpayModal(page, frame);
+
+    // The app's payment.failed handler must surface the decline and unlock a
+    // retry on the same order row.
+    await expect(
+      page
+        .getByText(/international cards are not supported|payment could not be completed|payment failed|declined/i)
+        .filter({ visible: true })
+        .first(),
+    ).toBeVisible({ timeout: 45000 });
     await (await payButton(page)).click();
     const retryFrame = await openRazorpayFrame(page);
     await payWithCard(page, retryFrame, SUCCESS_CARD);
@@ -346,13 +371,8 @@ test.describe('e2e payment edge cases', () => {
       .poll(async () => (await ordersByPhone(phone)).length, { timeout: 30000, intervals: [500] })
       .toBeGreaterThanOrEqual(1);
 
-    await page.goto('/');
-    await page.waitForSelector('button[aria-label^="Add"]', { timeout: 30000 });
-    await page.locator('button[aria-label^="Add"]').nth(1).click();
-    await page.waitForSelector('a[href="/checkout"]', { timeout: 15000 });
-    await page.click('a[href="/checkout"]');
-    await page.waitForURL('/checkout', { timeout: 15000 });
-    await page.waitForSelector('#customer-name', { timeout: 15000 });
+    // Add a different item so the cart change creates a second order.
+    await openCheckout(page, { itemIndex: 1 });
     await fillContact(page, phone);
     await verifyLocation(page);
     await (await payButton(page)).click();

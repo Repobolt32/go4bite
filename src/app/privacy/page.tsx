@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
+import { restaurant } from '../../../config/restaurant';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy',
   description: 'How customer information is collected and used for food delivery orders.',
 };
 
-const restaurantName = process.env.NEXT_PUBLIC_RESTO_NAME || 'this restaurant';
-const contactPhone = process.env.NEXT_PUBLIC_RESTO_PHONE || '';
+const contactPhone = restaurant.phone;
+const telHref = contactPhone ? `tel:${contactPhone.replace(/\s/g, '')}` : null;
 
 export default function PrivacyPage() {
   return (
@@ -18,7 +19,7 @@ export default function PrivacyPage() {
         </header>
 
         <p>
-          {restaurantName} collects the information needed to prepare and deliver your order. This
+          {restaurant.name} collects the information needed to prepare and deliver your order. This
           page explains what is collected and how it is used.
         </p>
 
@@ -58,8 +59,16 @@ export default function PrivacyPage() {
         <section className="space-y-2">
           <h2 className="text-lg font-bold text-gray-900">Contact</h2>
           <p>
-            For privacy questions, contact {restaurantName}
-            {contactPhone ? ` at ${contactPhone}` : ''}.
+            For privacy questions, contact {restaurant.name}
+            {contactPhone && telHref ? (
+              <>
+                {' at '}
+                <a href={telHref} className="text-blue-700 underline">
+                  {contactPhone}
+                </a>
+              </>
+            ) : null}
+            .
           </p>
         </section>
       </article>

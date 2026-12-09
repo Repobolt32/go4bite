@@ -105,6 +105,8 @@ test.describe('COD revenue + Google cost cuts — verification criteria', () => 
 
     await setCustomerSession(page, '9000000000', [orderTracker]);
     await page.goto(`/track/order/${orderTracker}`);
+    // The map is gated behind a tap (2026-11-12 cost fix), so reveal it first.
+    await page.getByTestId('show-map-button').click();
     await page.waitForSelector('[data-testid="live-rider-map"]', { timeout: 30000 });
 
     for (const [lat, lng] of [[24.79, 85.01], [24.796, 85.012]] as const) {

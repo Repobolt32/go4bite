@@ -63,11 +63,12 @@ async function resetRiderLocation(location: { lat: number; lng: number }): Promi
   if (error) throw new Error(`Failed to reset rider location: ${error.message}`);
 }
 
-async function addRiderCookie(context: BrowserContext): Promise<void> {
+async function addRiderCookie(context: BrowserContext): Promise<string> {
   const token = await mintRiderToken({ id: testRiderId, name: `${TEST_PREFIX}_Rider`, phone: riderPhone });
   await context.addCookies([
     { name: 'rider_session', value: token, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Lax' },
   ]);
+  return token;
 }
 
 async function openRiderDashboard(page: Page): Promise<void> {
@@ -98,7 +99,11 @@ async function orderStatus(orderId: string): Promise<string | undefined> {
 }
 
 test.beforeAll(async () => {
-  const { data: existingRiders } = await supabase.from('riders').select('id').ilike('phone', '9996%');
+  // Only riders created by earlier runs of THIS spec (its own username tag).
+  const { data: existingRiders } = await supabase
+    .from('riders')
+    .select('id')
+    .ilike('username', 'E2E_GPS_%');
   if (existingRiders && existingRiders.length > 0) {
     await supabase.from('riders').delete().in('id', existingRiders.map((r: { id: string }) => r.id));
   }
@@ -158,16 +163,23 @@ test.describe.serial('Rider GPS refresh before settlement', () => {
     expect(Math.abs(Number(location?.lng) - DROP.lng)).toBeLessThan(0.01);
   });
 
-  test('fresh fix away from the drop pin keeps the delivery refusal', async ({ page, context }) => {
+  test('fresh fix away from the drop pin keeps the delivery refusal', async ({ page, context, request }) => {
     test.setTimeout(120000);
     await resetRiderLocation(STALE_FAR);
     const orderId = await seedDeliverableOrder();
-    await addRiderCookie(context);
+    const riderToken = await addRiderCookie(context);
     await context.grantPermissions(['geolocation']);
     await context.setGeolocation({ latitude: FRESH_FAR.lat, longitude: FRESH_FAR.lng });
 
     await openRiderDashboard(page);
-    await resetRiderLocation(DROP);
+    // Write the fresh fix through the real writer endpoint (the same public
+    // seam the rider app uses), so the deliver tap judges a FRESH fix at
+    // FRESH_FAR — 277 m away, outside the 200 m arrival gate.
+    const fix = await request.post('/api/rider/location', {
+      headers: { Authorization: `Bearer ${riderToken}`, 'Content-Type': 'application/json' },
+      data: { lat: FRESH_FAR.lat, lng: FRESH_FAR.lng },
+    });
+    expect(fix.ok(), await fix.text()).toBe(true);
     await deliverViaModal(page);
 
     await expect(page.getByRole('dialog').getByText(/not at the delivery address/i)).toBeVisible({ timeout: 20000 });

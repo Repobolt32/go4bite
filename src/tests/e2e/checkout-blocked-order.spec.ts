@@ -1,11 +1,20 @@
 import { test, expect } from '@playwright/test';
-import { LICENSE_BASE_URL, seedLicense, restoreLicense, daysFromToday } from './licenseE2E';
+import {
+  LICENSE_BASE_URL,
+  LICENSE_ENV_MISSING,
+  hasLicenseEnv,
+  seedLicense,
+  restoreLicense,
+  daysFromToday,
+} from './licenseE2E';
 
 // Runs against the dedicated license server on 3002 (drill row).
 test.use({ baseURL: LICENSE_BASE_URL });
 test.describe.configure({ mode: 'serial' });
 
 test.describe('checkout blocked when license is locked', () => {
+  test.skip(!hasLicenseEnv(), LICENSE_ENV_MISSING);
+
   test.afterAll(async () => {
     await restoreLicense();
   });

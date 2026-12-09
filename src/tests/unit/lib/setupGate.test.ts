@@ -5,7 +5,12 @@ const KEYS = ['NODE_ENV', 'VERCEL', 'SETUP_TOKEN'] as const;
 let saved: Record<string, string | undefined>;
 
 beforeEach(() => { saved = {}; for (const k of KEYS) saved[k] = process.env[k]; });
-afterEach(() => { for (const k of KEYS) { saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]); } });
+afterEach(() => {
+  for (const k of KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
 
 describe('setupEnvAllowed', () => {
   it('allows dev with SETUP_TOKEN set', () => {

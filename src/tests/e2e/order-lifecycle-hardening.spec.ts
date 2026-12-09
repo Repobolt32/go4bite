@@ -29,7 +29,9 @@ async function seedOrder(override: Record<string, unknown>): Promise<string> {
     lat: 24.7975,
     lng: 85.01,
     distance_km: 3,
-    created_at: new Date().toISOString(),
+    // Older than the 30s free-cancel window: a confirmed seed must already be
+    // released to the owner, otherwise /admin/orders hides it (issue #40).
+    created_at: new Date(Date.now() - 120_000).toISOString(),
     ...override,
   };
   // VC-5.2 invariant: out_for_delivery requires recorded pickup proof.
@@ -57,10 +59,11 @@ async function cleanupTestData() {
 }
 
 test.beforeAll(async () => {
+  // Only riders created by earlier runs of THIS spec (its own username tag).
   const { data: existingRiders } = await supabase
     .from('riders')
     .select('id')
-    .ilike('phone', '9998%');
+    .ilike('username', 'E2E_LIFECYCLE_%');
   if (existingRiders && existingRiders.length > 0) {
     await supabase.from('riders').delete().in('id', existingRiders.map((r: { id: string }) => r.id));
   }

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
+import { resetE2ERateLimits } from './e2eRateLimit';
 
 // Live-browser smoke for owner + rider flows. Real UI logins, no orders
 // created or mutated. The rider test uses a throwaway rider (created in
@@ -50,6 +51,12 @@ test.afterAll(async () => {
 });
 
 test.describe('Owner flow (live browser)', () => {
+  // The suite shares one server and one login bucket (5/60s); other specs'
+  // real logins can exhaust it before this spec runs.
+  test.beforeEach(async () => {
+    await resetE2ERateLimits();
+  });
+
   test('admin can log in and owner dashboard loads', async ({ page }) => {
     test.setTimeout(60000);
     await page.goto('/admin/login');
@@ -74,6 +81,10 @@ test.describe('Owner flow (live browser)', () => {
 });
 
 test.describe('Rider flow (live browser)', () => {
+  test.beforeEach(async () => {
+    await resetE2ERateLimits();
+  });
+
   test('seeded rider can log in and terminal loads with solo cards', async ({ page }) => {
     test.setTimeout(60000);
     await page.goto('/rider/login');

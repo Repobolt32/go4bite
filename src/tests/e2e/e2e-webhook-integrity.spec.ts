@@ -1,6 +1,7 @@
-import { test, expect, type Page, type Frame } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Frame } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { createHmac } from 'node:crypto';
+import { resetE2ERateLimits } from './e2eRateLimit';
 
 /**
  * Phase 3 webhook integrity (manual_testing.md Part 2: C-MONEY-01..03).
@@ -31,24 +32,29 @@ async function submitCard(page: Page, frame: Frame, bankResult: 'Success' | 'Fai
   const maybeLater = frame.getByRole('button', { name: 'Maybe later' }).first();
   await maybeLater.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
   if (await maybeLater.isVisible().catch(() => false)) await maybeLater.click();
-  const deadline = Date.now() + 35000;
-  while (Date.now() < deadline) {
-    if (popup) {
-      const popupButton = popup.getByRole('button', { name: bankResult, exact: true }).first();
-      if (await popupButton.isVisible().catch(() => false)) {
-        await popupButton.click();
-        return;
-      }
-    }
-    for (const candidate of page.frames()) {
-      const bankButton = candidate.getByRole('button', { name: bankResult, exact: true }).first();
-      if (await bankButton.isVisible().catch(() => false)) {
-        await bankButton.click();
-        return;
-      }
-    }
-    await page.waitForTimeout(500);
-  }
+
+  let target: Locator | null = null;
+  await expect
+    .poll(
+      async () => {
+        const surfaces: Array<Page | Frame> = popup ? [popup, ...page.frames()] : page.frames();
+        for (const surface of surfaces) {
+          const bankButton = surface.getByRole('button', { name: bankResult, exact: true }).first();
+          if (await bankButton.isVisible().catch(() => false)) {
+            target = bankButton;
+            return true;
+          }
+        }
+        return false;
+      },
+      { timeout: 35000, intervals: [500] },
+    )
+    .toBe(true);
+
+  // Clicking tears down Razorpay's frame as soon as the result is accepted, so
+  // a navigation error here is not a delivery failure; the caller asserts the
+  // resulting payment state.
+  if (target) await target.click({ timeout: 15000 }).catch(() => {});
 }
 
 async function payWithCard(page: Page, frame: Frame, card: string = SUCCESS_CARD, bankResult: 'Success' | 'Failure' = 'Success') {
@@ -173,6 +179,8 @@ test.describe.serial('e2e webhook integrity', () => {
 
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(300000);
+    // Earlier specs may have filled the shared webhook/login buckets.
+    await resetE2ERateLimits();
     const context = await browser.newContext({
       geolocation: { latitude: RESTO_LAT + 0.01, longitude: RESTO_LNG },
       permissions: ['geolocation'],
@@ -237,6 +245,9 @@ test.describe.serial('e2e webhook integrity', () => {
   });
 
   test.afterAll(async () => {
+    // C-SEC-03 floods the shared webhook bucket; clear it so the next spec
+    // does not inherit the 429s.
+    await resetE2ERateLimits();
     if (orderId) {
       await supabase.from('order_items').delete().eq('order_id', orderId);
       await supabase.from('orders').delete().eq('id', orderId);

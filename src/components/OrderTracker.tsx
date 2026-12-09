@@ -828,7 +828,7 @@ export default function OrderTracker({
                     Delivery Code
                   </p>
                   <p className="text-sm font-medium text-slate-700">
- do                    Your code appears here when the rider picks up your order.
+                    Your code appears here when the rider picks up your order.
                   </p>
                 </div>
               )}

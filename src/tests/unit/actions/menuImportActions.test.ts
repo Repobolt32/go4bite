@@ -20,7 +20,12 @@ beforeEach(() => {
   process.env.SETUP_TOKEN = 'tok';
   process.env.GEMINI_API_KEY = 'g-key';
 });
-afterEach(() => { for (const k of KEYS) { saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]); } });
+afterEach(() => {
+  for (const k of KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
 
 describe('extractMenuDraft', () => {
   it('rejects when setup is disabled', async () => {

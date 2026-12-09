@@ -53,7 +53,12 @@ beforeEach(() => {
   // For the menu check, we want existing = { data: [] }  (no items) to trigger sample insert path
   // The limit test will be overridden per test if needed
 });
-afterEach(() => { for (const k of KEYS) { saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]); } });
+afterEach(() => {
+  for (const k of KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
 
 describe('provisionRestaurant', () => {
   it('rejects when setup is disabled in production', async () => {

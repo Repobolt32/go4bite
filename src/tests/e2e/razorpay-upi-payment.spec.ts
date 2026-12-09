@@ -2,6 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { createHmac } from 'node:crypto';
 import { setCustomerSession } from './e2eSession';
+import { openCheckout } from './checkoutHelpers';
+import { resetE2ERateLimits } from './e2eRateLimit';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -94,16 +96,6 @@ async function stubGeolocation(page: Page) {
   );
 }
 
-async function openCheckout(page: Page) {
-  await page.goto('/');
-  await page.waitForSelector('button[aria-label^="Add"]', { timeout: 30000 });
-  await page.locator('button[aria-label^="Add"]').first().click();
-  await page.waitForSelector('a[href="/checkout"]', { timeout: 15000 });
-  await page.click('a[href="/checkout"]');
-  await page.waitForURL('/checkout', { timeout: 15000 });
-  await page.waitForSelector('#customer-name', { timeout: 15000 });
-}
-
 test.describe('Razorpay test-mode UPI payment', () => {
   let orderId: string | null = null;
 
@@ -131,6 +123,7 @@ test.describe('Razorpay test-mode UPI payment', () => {
       permissions: ['geolocation'],
     });
     const page = await context.newPage();
+    await resetE2ERateLimits();
 
     const phone = `97${Date.now().toString().slice(-8)}`;
     await openCheckout(page);
@@ -216,16 +209,20 @@ test.describe('Razorpay test-mode UPI payment', () => {
       },
     });
     const signature = createHmac('sha256', RAZORPAY_WEBHOOK_SECRET).update(eventBody).digest('hex');
+    // Clear the shared webhook bucket so this delivery cannot inherit a 429
+    // from an earlier spec. The event id is unique, so a replay is impossible.
+    await resetE2ERateLimits();
+    const eventId = `evt_e2e_${Date.now()}`;
     const hookRes = await page.request.post('http://localhost:3000/api/webhook/razorpay', {
       headers: {
         'content-type': 'application/json',
         'x-razorpay-signature': signature,
-        'x-razorpay-event-id': `evt_e2e_${Date.now()}`,
+        'x-razorpay-event-id': eventId,
       },
       data: eventBody,
     });
     expect(hookRes.status()).toBe(200);
-    expect(await hookRes.json()).toMatchObject({ received: true });
+    expect((await hookRes.json()) as Record<string, unknown>).toMatchObject({ received: true });
 
     await expect.poll(async () => (await readOrder(orderId!))?.payment_status, { timeout: 30000 }).toBe('paid');
     const hookedRow = await readOrder(orderId);

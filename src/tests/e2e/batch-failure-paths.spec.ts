@@ -250,15 +250,6 @@ async function chipOn(page: Page, key: string) {
   return card;
 }
 
-async function mergeBannerOn(page: Page, keyPrefix: string) {
-  const banner = page
-    .locator('.glass-card', { hasText: `${TAG}_${keyPrefix}` })
-    .filter({ hasText: 'Solo ₹' })
-    .first();
-  await expect(banner).toBeVisible({ timeout: 45000 });
-  return banner;
-}
-
 test('C1: B claimed by another rider after chip -> rejected, no batch', async ({ page }) => {
   test.setTimeout(180000);
   captureDialogs(page);
@@ -282,8 +273,10 @@ test('C1: B claimed by another rider after chip -> rejected, no batch', async ({
     expect(claimError).toBeNull();
 
     await cardB.locator('button:has-text("Combine with")').click();
+    // The server maps the raw "not eligible" RPC error to a stable owner-facing
+    // message (ownerActions.ts); assert the action was refused, not the raw text.
     const toast = await waitForToast(page, 'Failed to combine');
-    expect(toast).toContain('not eligible');
+    expect(toast).toContain('can no longer be batched');
 
     const rows = await ordersById([a, b]);
     expect(rows.get(a)?.batch_id).toBeNull();
@@ -432,12 +425,12 @@ test('C5: rider already has 2 active orders -> chip must not be offered', async 
     orderIds.push(a, c, b);
 
     await ownerPage(page, `${TAG}_C5B`);
-    const cardB = await chipOn(page, 'C5B');
-    const offered = true;
-
-    await cardB.locator('button:has-text("Combine with")').click();
-    const toast = await waitForToast(page, 'Failed to combine');
-    expect(toast).toContain('batch cap');
+    // The fix (c69027d) hides riders at the 2-active cap from merge
+    // suggestions, so the candidate must render with no recommendation chip.
+    const cardB = page.locator('.glass-card', { hasText: `${TAG}_C5B` }).first();
+    await expect(cardB).toBeVisible({ timeout: 45000 });
+    await expect(cardB.locator('text=RECOMMEND: Batch onto')).toHaveCount(0);
+    await expect(cardB.locator('button:has-text("Combine with")')).toHaveCount(0);
 
     const rows = await ordersById([a, b, c]);
     expect([...rows.values()].every((o) => o.batch_id === null)).toBe(true);
@@ -446,11 +439,6 @@ test('C5: rider already has 2 active orders -> chip must not be offered', async 
       .select('id', { count: 'exact', head: true })
       .eq('rider_id', r1.id);
     expect(count || 0).toBe(0);
-
-    expect(
-      offered,
-      `H1 DEFECT: recommendation chip offered although the rider already holds 2 active orders; clicking failed with: ${toast}`,
-    ).toBe(false);
   } finally {
     await cleanup(orderIds, riderIds);
   }
@@ -588,22 +576,26 @@ test('D9: customer cancels stop 2 after combine -> stop 1 must not stay batched'
       .toBe('cancelled');
 
     await ownerPage(page, `${TAG}_D9A`);
+    // The fix (c69027d) dissolves the batch when one stop is cancelled, so the
+    // survivor becomes a solo order. No stale "Stop 1 of 2" / dispatch error.
+    // No `?? fallback`: a missing row must fail the poll, not read as null.
+    await expect
+      .poll(async () => (await ordersById([a])).get(a)?.batch_id, {
+        timeout: 30000,
+        intervals: [500],
+      })
+      .toBeNull();
     const cardA = page.locator('.glass-card', { hasText: `${TAG}_D9A` }).first();
-    await cardA.getByRole('button', { name: /manual dispatch/i }).click();
-    await expect(cardA.locator('text=Dispatch failed:')).toBeVisible({ timeout: 20000 });
-    const dispatchText = await cardA.locator('text=Dispatch failed:').innerText();
+    await expect(cardA).toBeVisible({ timeout: 30000 });
+    await expect(cardA.locator('text=/Stop \\d of 2/')).toHaveCount(0);
 
     const rows = await ordersById([a, b]);
     const aBatchId = rows.get(a)?.batch_id ?? null;
     test.info().annotations.push({
       type: 'observed',
-      description: `stop 2 cancelled; stop 1 batch_id=${aBatchId}; dispatch said: ${dispatchText}`,
+      description: `stop 2 cancelled; stop 1 batch_id=${aBatchId}`,
     });
-
-    expect(
-      aBatchId,
-      `H4 DEFECT: customer cancelled stop 2 (${b}) but stop 1 stayed batched; dispatch said: ${dispatchText}`,
-    ).toBeNull();
+    expect(aBatchId).toBeNull();
   } finally {
     await cleanup(orderIds, riderIds);
   }
@@ -658,12 +650,14 @@ test('M2: merge offered for an offline rider', async ({ page }) => {
     orderIds.push(a, b);
 
     await ownerPage(page, `${TAG}_M2`);
-    const banner = await mergeBannerOn(page, 'M2');
-    const offered = true;
-
-    await banner.locator('button:has-text("Merge into 1 trip")').click();
-    const toast = await waitForToast(page, 'Failed to merge');
-    expect(toast.toLowerCase()).toContain('is offline');
+    // The fix (c69027d) hides offline riders from merge suggestions: both
+    // orders render solo and no "Merge into 1 trip" banner is offered.
+    await expect(page.locator('.glass-card', { hasText: `${TAG}_M2A` }).first()).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(
+      page.locator('.glass-card', { hasText: `${TAG}_M2` }).filter({ hasText: 'Solo ₹' }),
+    ).toHaveCount(0);
 
     const rows = await ordersById([a, b]);
     expect([...rows.values()].every((o) => o.batch_id === null)).toBe(true);
@@ -672,11 +666,6 @@ test('M2: merge offered for an offline rider', async ({ page }) => {
       .select('id', { count: 'exact', head: true })
       .eq('rider_id', r1.id);
     expect(count || 0).toBe(0);
-
-    expect(
-      offered,
-      `H3 DEFECT: merge banner offered to an offline rider; clicking surfaced the raw DB error: ${toast}`,
-    ).toBe(false);
   } finally {
     await cleanup(orderIds, riderIds);
   }
