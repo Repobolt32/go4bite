@@ -219,6 +219,8 @@ export type Database = {
           delivery_fee_upto_2_km: string
           delivery_fee_upto_3_km: string
           delivery_fee_upto_5_km: string
+          delivery_flat_upto_2_km: number
+          delivery_per_km_above_2: number
           id: string
           max_delivery_radius: number | null
           rating_display_threshold: number
@@ -236,6 +238,8 @@ export type Database = {
           delivery_fee_upto_2_km?: string
           delivery_fee_upto_3_km?: string
           delivery_fee_upto_5_km?: string
+          delivery_flat_upto_2_km?: number
+          delivery_per_km_above_2?: number
           id?: string
           max_delivery_radius?: number | null
           rating_display_threshold?: number
@@ -253,6 +257,8 @@ export type Database = {
           delivery_fee_upto_2_km?: string
           delivery_fee_upto_3_km?: string
           delivery_fee_upto_5_km?: string
+          delivery_flat_upto_2_km?: number
+          delivery_per_km_above_2?: number
           id?: string
           max_delivery_radius?: number | null
           rating_display_threshold?: number
@@ -1993,11 +1999,8 @@ export type Database = {
 type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
 
 export interface AppSettingsFeePatch {
-  delivery_fee_after_5_base: string
-  delivery_fee_after_5_per_km: string
-  delivery_fee_upto_2_km: string
-  delivery_fee_upto_3_km: string
-  delivery_fee_upto_5_km: string
+  delivery_flat_upto_2_km: number
+  delivery_per_km_above_2: number
 }
 
 type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]

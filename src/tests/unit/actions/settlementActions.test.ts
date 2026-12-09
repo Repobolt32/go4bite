@@ -26,9 +26,8 @@ vi.mock('@/lib/supabaseAdmin', () => ({
 
 vi.mock('@/lib/riderPayoutConfig', () => ({
   getRiderPayoutConfig: vi.fn().mockResolvedValue({
-    upTo2Km: 30,
-    upTo3_5Km: 40,
-    perKmRate: 12,
+    flatUpTo2Km: 20,
+    perKmAbove2: 12,
   }),
 }));
 
@@ -77,7 +76,7 @@ function makeSettlementOrdersChain(opts: {
 }
 
 describe('computeSettlementBreakdown', () => {
-  const config = { upTo2Km: 30, upTo3_5Km: 40, perKmRate: 12 };
+  const config = { flatUpTo2Km: 20, perKmAbove2: 12 };
 
   it('pays the distance slab when rider_earning is null', () => {
     const result = computeSettlementBreakdown(

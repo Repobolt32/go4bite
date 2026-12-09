@@ -83,9 +83,8 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@/lib/riderPayoutConfig', () => ({
   getRiderPayoutConfig: vi.fn().mockResolvedValue({
-    upTo2Km: 30,
-    upTo3_5Km: 40,
-    perKmRate: 12,
+    flatUpTo2Km: 20,
+    perKmAbove2: 12,
   }),
 }));
 
@@ -622,8 +621,8 @@ describe('riderActions', () => {
 
       expect(result.success).toBe(true);
       expect((result as unknown as AcceptOrderSuccess).distanceKm).toBe(5.2);
-      // slab payout for 5.2 km: ceil(12 × 5.2) = 63
-      expect((result as unknown as AcceptOrderSuccess).earning).toBe(63);
+      // unified payout for 5.2 km: Math.round(12 × 5.2) = 62
+      expect((result as unknown as AcceptOrderSuccess).earning).toBe(62);
     });
 
     it('should use estimateRoadRoute when distance_km is missing (zero Google calls)', async () => {
@@ -995,9 +994,9 @@ describe('riderActions', () => {
       const result = await acceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(true);
-      expect((result as unknown as AcceptOrderSuccess).earning).toBe(40); // full solo slab payout of the 2.5 km order, no batch discount
+      expect((result as unknown as AcceptOrderSuccess).earning).toBe(30); // full solo payout of the 2.5 km order, no batch discount
       expect(capturedUpdate as Record<string, unknown>).not.toHaveProperty('batch_id');
-      expect((capturedUpdate as unknown as { rider_earning: number }).rider_earning).toBe(40);
+      expect((capturedUpdate as unknown as { rider_earning: number }).rider_earning).toBe(30);
     });
 
     it('should reject 3rd accept when rider already has 2 active orders', async () => {
@@ -1801,9 +1800,9 @@ describe('riderActions', () => {
       const result = await getRiderStats(VALID_RIDER_ID, 'valid_token');
 
       expect(result.weekDeliveries).toBe(2);
-      expect(result.weekEarnings).toBe(81);
+      expect(result.weekEarnings).toBe(77);
       expect(result.todayDeliveries).toBe(2);
-      expect(result.todayEarnings).toBe(81);
+      expect(result.todayEarnings).toBe(77);
       expect(result.todayDistanceKm).toBe(5);
     });
 
@@ -2186,7 +2185,7 @@ describe('riderActions', () => {
         deliveredRows,
         cancelledRows,
         returnRows,
-        { upTo2Km: 30, upTo3_5Km: 40, perKmRate: 12 },
+        { flatUpTo2Km: 20, perKmAbove2: 12 },
       );
 
       mocks.mockFrom

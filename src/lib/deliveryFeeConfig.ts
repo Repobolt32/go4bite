@@ -11,7 +11,7 @@ export async function getDeliveryFeeConfig(): Promise<DeliveryFeeConfig> {
   try {
     const { data, error } = await supabaseAdmin
       .from('app_settings')
-      .select('delivery_fee_upto_2_km, delivery_fee_upto_3_km, delivery_fee_upto_5_km, delivery_fee_after_5_base, delivery_fee_after_5_per_km')
+      .select('delivery_flat_upto_2_km, delivery_per_km_above_2')
       .eq('id', 'global')
       .maybeSingle();
 

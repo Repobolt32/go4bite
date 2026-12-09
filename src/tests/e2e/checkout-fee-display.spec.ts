@@ -7,19 +7,13 @@ const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERV
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const SEEDED_FEES = {
-  delivery_fee_upto_2_km: '40',
-  delivery_fee_upto_3_km: '50',
-  delivery_fee_upto_5_km: '60',
-  delivery_fee_after_5_base: '20',
-  delivery_fee_after_5_per_km: '9',
+  delivery_flat_upto_2_km: 30,
+  delivery_per_km_above_2: 20,
 };
 
 const DEFAULT_FEES = {
-  delivery_fee_upto_2_km: '30',
-  delivery_fee_upto_3_km: '35',
-  delivery_fee_upto_5_km: '45',
-  delivery_fee_after_5_base: '15',
-  delivery_fee_after_5_per_km: '7',
+  delivery_flat_upto_2_km: 20,
+  delivery_per_km_above_2: 12,
 };
 
 const ADDRESS_ID = 'e2e-fee-display-address';

@@ -177,9 +177,11 @@ export default function TerminalView({
   };
 
   const renderOrderDetails = (order: ActiveOrder) => {
-    const orderPayout = order.distance_km != null
-      ? calculateRiderPayout(order.distance_km, payoutConfig)
-      : null;
+    const orderPayout = order.rider_earning ?? (
+      order.distance_km != null
+        ? calculateRiderPayout(order.distance_km, payoutConfig)
+        : null
+    );
     return (
       <div className="space-y-3 mb-6">
         <div className="flex justify-between text-xs font-semibold">

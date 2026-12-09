@@ -55,11 +55,8 @@ describe('feeCache - wrapper-level unstable_cache contract & keying (T4.2)', () 
   it('executes the inner database query once when called multiple times within cached lifetime', async () => {
     dbQueryMock.mockResolvedValue({
       data: {
-        delivery_fee_upto_2_km: 25,
-        delivery_fee_upto_3_km: 40,
-        delivery_fee_upto_5_km: 50,
-        delivery_fee_after_5_base: 20,
-        delivery_fee_after_5_per_km: 8,
+        delivery_flat_upto_2_km: 25,
+        delivery_per_km_above_2: 15,
       },
       error: null,
     });
@@ -69,6 +66,6 @@ describe('feeCache - wrapper-level unstable_cache contract & keying (T4.2)', () 
 
     expect(dbQueryMock).toHaveBeenCalledTimes(1);
     expect(res1).toEqual(res2);
-    expect(res1.upTo2Km).toBe(25);
+    expect(res1.flatUpTo2Km).toBe(25);
   });
 });
