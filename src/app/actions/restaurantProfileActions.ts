@@ -34,6 +34,7 @@ type RestaurantProfileData = {
   gstRate: number;
   billFooter: string;
   taxEnabled: boolean;
+  visiting_card_address: string;
 };
 
 const EMPTY_PROFILE: RestaurantProfileData = {
@@ -50,6 +51,7 @@ const EMPTY_PROFILE: RestaurantProfileData = {
   gstRate: 5,
   billFooter: '',
   taxEnabled: false,
+  visiting_card_address: '',
 };
 
 function validateProfile(input: {
@@ -66,6 +68,7 @@ function validateProfile(input: {
   gstRate?: number;
   billFooter?: string;
   taxEnabled?: boolean;
+  visiting_card_address?: string;
 }): { valid: true; normalized: RestaurantProfileData } | { valid: false; error: string } {
   const name = (input.name ?? '').trim();
   if (name.length < 2 || name.length > 120) {
@@ -136,6 +139,11 @@ function validateProfile(input: {
     return { valid: false, error: 'billFooter must be at most 120 characters' };
   }
 
+  const visitingCardAddress = (input.visiting_card_address ?? '').trim();
+  if (visitingCardAddress.length > 300) {
+    return { valid: false, error: 'visiting_card_address must be at most 300 characters' };
+  }
+
   return {
     valid: true,
     normalized: {
@@ -152,6 +160,7 @@ function validateProfile(input: {
       gstRate,
       billFooter,
       taxEnabled: input.taxEnabled === true,
+      visiting_card_address: visitingCardAddress,
     },
   };
 }
@@ -179,7 +188,7 @@ export async function getRestaurantProfile() {
   try {
     const { data, error } = await supabaseAdmin
       .from('restaurant_profile')
-      .select('name, email, phone, address, city, state, pincode, gstin, fssai_license, iso_license, tax_enabled, gst_rate, bill_footer')
+      .select('name, email, phone, address, city, state, pincode, gstin, fssai_license, iso_license, tax_enabled, gst_rate, bill_footer, visiting_card_address')
       .eq('restaurant_id', tenantId)
       .maybeSingle();
 
@@ -211,6 +220,7 @@ export async function getRestaurantProfile() {
         gstRate: Number(data.gst_rate ?? 5),
         billFooter: data.bill_footer ?? '',
         taxEnabled: data.tax_enabled ?? false,
+        visiting_card_address: data.visiting_card_address ?? '',
       },
     };
   } catch (err) {
@@ -269,6 +279,7 @@ export async function saveRestaurantProfile(input: {
   gstRate?: number;
   billFooter?: string;
   taxEnabled?: boolean;
+  visiting_card_address?: string;
 }) {
   const auth = await verifyAdminSession();
   if (!auth.success) return { success: false, error: auth.error };
@@ -311,6 +322,7 @@ export async function saveRestaurantProfile(input: {
         iso_license: f.iso_license === '' ? null : f.iso_license,
         gst_rate: f.gstRate,
         bill_footer: f.billFooter === '' ? null : f.billFooter,
+        visiting_card_address: f.visiting_card_address === '' ? null : f.visiting_card_address,
         tax_enabled: input.taxEnabled === true,
         updated_at: new Date().toISOString(),
       },

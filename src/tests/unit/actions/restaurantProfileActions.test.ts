@@ -230,7 +230,7 @@ describe('save: missing table', () => {
 });
 
 describe('get: no row', () => {
-  it('returns success with 10 empty-string fields when no row exists', async () => {
+  it('returns success with an empty profile when no row exists', async () => {
     db.from.mockReturnValue({
       select: () => ({
         eq: () => ({
@@ -254,6 +254,7 @@ describe('get: no row', () => {
       gstRate: 5,
       billFooter: '',
       taxEnabled: false,
+      visiting_card_address: '',
     });
   });
 });
@@ -281,7 +282,13 @@ describe('get: row returned', () => {
     } as unknown as ReturnType<typeof db.from>);
     const res = await getRestaurantProfile();
     expect(res.success).toBe(true);
-    expect(res.data).toEqual({ ...row, taxEnabled: false, gstRate: 5, billFooter: '' });
+    expect(res.data).toEqual({
+      ...row,
+      taxEnabled: false,
+      gstRate: 5,
+      billFooter: '',
+      visiting_card_address: '',
+    });
   });
 });
 
@@ -403,6 +410,81 @@ describe('gst rate + bill footer', () => {
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/gstRate/i);
     expect(db.from).not.toHaveBeenCalled();
+  });
+});
+
+describe('visiting card address', () => {
+  it('persists a trimmed visiting_card_address while keeping inner newlines', async () => {
+    let captured: Record<string, unknown> = {};
+    db.from.mockReturnValueOnce({
+      upsert: async (payload: Record<string, unknown>) => { captured = payload; return { error: null }; },
+    });
+    const res = await saveRestaurantProfile({
+      ...validPayload,
+      visiting_card_address: '  Unit 4, Example Lane\nNear City Centre  ',
+    });
+    expect(res.success).toBe(true);
+    expect(captured.visiting_card_address).toBe('Unit 4, Example Lane\nNear City Centre');
+  });
+
+  it('stores an empty visiting_card_address as null', async () => {
+    let captured: Record<string, unknown> = {};
+    db.from.mockReturnValueOnce({
+      upsert: async (payload: Record<string, unknown>) => { captured = payload; return { error: null }; },
+    });
+    const res = await saveRestaurantProfile({ ...validPayload, visiting_card_address: '   ' });
+    expect(res.success).toBe(true);
+    expect(captured.visiting_card_address).toBeNull();
+  });
+
+  it('rejects a visiting_card_address longer than 300 characters', async () => {
+    const res = await saveRestaurantProfile({
+      ...validPayload,
+      visiting_card_address: 'a'.repeat(301),
+    });
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/visiting_card_address/i);
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it('maps the stored visiting_card_address into getRestaurantProfile', async () => {
+    db.from.mockReturnValueOnce({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { ...validProfileRow, visiting_card_address: 'Unit 4\nExample Lane' },
+            error: null,
+          }),
+        }),
+      }),
+    });
+    const res = await getRestaurantProfile();
+    expect(res.success).toBe(true);
+    expect(res.data?.visiting_card_address).toBe('Unit 4\nExample Lane');
+  });
+
+  it('serves visiting-card name, phone and address from the profile row', async () => {
+    const row = {
+      ...validProfileRow,
+      phone: '9123456780',
+      address: '12 Example Lane',
+      visiting_card_address: 'Unit 4, 12 Example Lane',
+    };
+    db.from.mockReturnValueOnce({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: row, error: null }),
+        }),
+      }),
+    });
+    const res = await getRestaurantProfile();
+    expect(res.success).toBe(true);
+    expect(res.data).toMatchObject({
+      name: row.name,
+      phone: row.phone,
+      address: row.address,
+      visiting_card_address: row.visiting_card_address,
+    });
   });
 });
 
