@@ -15,7 +15,6 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { printReceipt, canPrint, PRINT_SKIPPED } from '@/lib/printing/client';
 import OrderCard from './OrderCard';
 import OnlineToggle from './OnlineToggle';
-import RiderPayoutsPanel from './RiderPayoutsPanel';
 import PlanUsageBanner from './PlanUsageBanner';
 
 export default function OwnerDashboardClient({
@@ -493,7 +492,7 @@ export default function OwnerDashboardClient({
           <h1 className="font-heading text-3xl font-bold tracking-tight text-slate-900">Owner Dashboard</h1>
           <p className="text-slate-500 font-medium tracking-wide">Manage orders, prep, and dispatch</p>
           <a
-            href="#rider-payouts"
+            href="/admin/settlements"
             className="text-xs font-semibold uppercase tracking-wide text-primary hover:text-primary/80 underline underline-offset-4"
           >
             View Rider Payouts
@@ -633,11 +632,6 @@ export default function OwnerDashboardClient({
           </div>
         </section>
       )}
-
-      {/* Rider Payouts */}
-      <div id="rider-payouts" className="scroll-mt-24">
-        <RiderPayoutsPanel />
-      </div>
     </div>
   );
 }

@@ -327,7 +327,7 @@ test.describe.serial('W2-W5 manual verification', () => {
     }
   });
 
-  test('W5: owner OFD chip shows rider earning, payouts link scrolls to panel', async ({
+  test('W5: owner OFD chip shows rider earning, payouts link opens the settlements panel', async ({
     page,
   }) => {
     test.setTimeout(90000);
@@ -352,8 +352,11 @@ test.describe.serial('W2-W5 manual verification', () => {
     await page.screenshot({ path: 'artifacts/w-verification/w5-chip.png' });
 
     await page.getByRole('link', { name: 'View Rider Payouts' }).click();
-    await expect(page).toHaveURL(/#rider-payouts$/);
-    await expect(page.locator('#rider-payouts')).toBeInViewport();
+    await expect(page).toHaveURL(/\/admin\/settlements$/);
+    await expect(page.locator('h1')).toContainText('Rider Settlements');
+    await expect(
+      page.locator('text=Rider Payouts (This Week)').or(page.locator('text=No rider payouts this week')).first()
+    ).toBeVisible({ timeout: 20000 });
     await page.screenshot({ path: 'artifacts/w-verification/w5-payouts.png' });
   });
 });
