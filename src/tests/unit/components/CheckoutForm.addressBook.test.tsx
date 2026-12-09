@@ -44,7 +44,7 @@ vi.mock('@/app/actions/orderActions', () => ({
   createOrder: vi.fn(),
   generateRazorpayOrder: vi.fn(),
   verifyPaymentSignature: vi.fn(),
-  quoteOrder: vi.fn().mockResolvedValue({ success: true, data: { total_amount: 480, delivery_fee: 30, distance_km: 0, discount_amount: 0 } }),
+  quoteOrder: vi.fn().mockResolvedValue({ success: true, data: { total_amount: 470, delivery_fee: 20, distance_km: 0, discount_amount: 0 } }),
   cancelOrder: vi.fn(),
 }));
 vi.mock('@/app/actions/offerActions', () => ({
@@ -61,9 +61,6 @@ vi.mock('@/lib/distanceRoutes', () => ({
 }));
 vi.mock('@/lib/validation', () => ({
   getRestoCoordinates: () => ({ lat: 28.6, lng: 77.2 }),
-}));
-vi.mock('@/lib/pricing', () => ({
-  calculateDeliveryFee: (km: number) => (km <= 2 ? 30 : km <= 3 ? 35 : km <= 5 ? 45 : 15 + Math.ceil(km) * 7),
 }));
 vi.mock('@/lib/batch', () => ({
   estimateRoadRoute: () => ({ distanceKm: 4.35, durationSeconds: 700 }),
@@ -104,7 +101,7 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     localStorage.clear();
     vi.clearAllMocks();
     renderedScriptIds.length = 0;
-    (quoteDeliveryFee as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { distanceKm: 5.4, deliveryFee: 15 + Math.ceil(5.4) * 7 } });
+    (quoteDeliveryFee as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { distanceKm: 5.4, deliveryFee: Math.round(5.4 * 12) } });
   });
   afterEach(() => {
     localStorage.clear();
@@ -116,10 +113,10 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     let view: ReturnType<typeof render>;
     await act(async () => { view = render(<CheckoutForm />); });
     expect(quoteDeliveryFee).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('address-radio-a2')); // 6.2 km -> 15+7*7 = 64
+    fireEvent.click(screen.getByTestId('address-radio-a2')); // 6.2 km -> round(6.2 * 12) = 74
     const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
     expect(addressInput.value).toBe('Tower B, Cyber Hub');
-    expect(screen.getAllByText(/₹64(\.00)?/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/₹74(\.00)?/).length).toBeGreaterThan(0);
     expect(screen.getByText(/fee is exact/i)).toBeInTheDocument();
     expect(quoteDeliveryFee).not.toHaveBeenCalled(); // zero API cost on select
     view!.unmount();
@@ -212,8 +209,8 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     let view: ReturnType<typeof render>;
     await act(async () => { view = render(<CheckoutForm />); });
 
-    // Address a2 is 6.2km -> slab fee is ₹64 -> card explicitly shows "₹64 base fee"
-    expect(screen.getByText('₹64 base fee')).toBeInTheDocument();
+    // Address a2 is 6.2km -> fee is ₹74 -> card explicitly shows "₹74 base fee"
+    expect(screen.getByText('₹74 base fee')).toBeInTheDocument();
     view!.unmount();
   });
 
@@ -246,11 +243,11 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     installGoogleMaps();
     (quoteOrder as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       success: true,
-      data: { total_amount: 514, delivery_fee: 64, distance_km: 6.2, discount_amount: 0 },
+      data: { total_amount: 524, delivery_fee: 74, distance_km: 6.2, discount_amount: 0 },
     });
     (createOrder as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       success: true,
-      data: { id: 'order-default-1', total_amount: 514 },
+      data: { id: 'order-default-1', total_amount: 524 },
     });
 
     let view: ReturnType<typeof render>;
@@ -260,7 +257,7 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     expect(screen.getByTestId('address-radio-a1')).not.toBeChecked();
     const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
     expect(addressInput.value).toBe('Tower B, Cyber Hub');
-    expect(screen.getAllByText(/₹64(\.00)?/).length).toBeGreaterThan(0); // stored 6.2 km slab fee
+    expect(screen.getAllByText(/₹74(\.00)?/).length).toBeGreaterThan(0); // stored 6.2 km unified fee
     expect(quoteDeliveryFee).not.toHaveBeenCalled();
 
     // Default selection must not load or construct the map.
@@ -276,7 +273,7 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
       delivery_address: 'Tower B, Cyber Hub',
       lat: 28.495,
       lng: 77.089,
-      total_amount: 514,
+      total_amount: 524,
       payment_method: 'cod',
     }));
     expect(mockPush).toHaveBeenCalledWith('/checkout/success?order_id=order-default-1');
@@ -295,7 +292,7 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     expect(screen.getByTestId('address-radio-a2')).not.toBeChecked();
     const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
     expect(addressInput.value).toBe('Flat 402, Sector 15, Rohini');
-    expect(screen.getAllByText(/₹45(\.00)?/).length).toBeGreaterThan(0); // stored 4.6 km slab fee
+    expect(screen.getAllByText(/₹55(\.00)?/).length).toBeGreaterThan(0); // stored 4.6 km unified fee
 
     // Cache-priority selection is still a default selection: no map load.
     expect(screen.queryByText(/Drag the pin to adjust/i)).toBeNull();
@@ -317,7 +314,7 @@ describe('address book wiring (VC-1/VC-2/VC-3)', () => {
     expect(screen.getByTestId('address-radio-a1')).not.toBeChecked();
     const addressInput = screen.getByLabelText(/Complete Delivery Address/i) as HTMLTextAreaElement;
     expect(addressInput.value).toBe('Tower B, Cyber Hub');
-    expect(screen.getAllByText(/₹64(\.00)?/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/₹74(\.00)?/).length).toBeGreaterThan(0);
 
     // The unmatched cache must not fall back to legacy hydration (map + estimate).
     expect(screen.queryByText(/Drag the pin to adjust/i)).toBeNull();

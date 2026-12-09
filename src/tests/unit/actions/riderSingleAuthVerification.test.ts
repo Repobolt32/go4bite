@@ -35,7 +35,7 @@ vi.mock('next/headers', () => ({
 }));
 
 vi.mock('@/lib/riderPayoutConfig', () => ({
-  getRiderPayoutConfig: vi.fn(async () => ({ upTo2Km: 30, upTo3_5Km: 40, perKmRate: 12 })),
+  getRiderPayoutConfig: vi.fn(async () => ({ flatUpTo2Km: 20, perKmAbove2: 12 })),
 }));
 
 vi.mock('@/lib/rateLimit', () => ({

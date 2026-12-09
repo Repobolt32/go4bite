@@ -85,7 +85,7 @@ vi.mock('@/app/actions/checkoutBootstrapActions', () => ({
   getCheckoutBootstrap: () => mocks.mockGetCheckoutBootstrap(),
 }));
 
-const TAX_FEE_CONFIG = { upTo2Km: 20, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7 };
+const TAX_FEE_CONFIG = { flatUpTo2Km: 20, perKmAbove2: 12 };
 
 function makePrinterStub() {
   const calls: string[] = [];

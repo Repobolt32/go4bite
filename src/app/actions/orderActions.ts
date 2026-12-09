@@ -157,6 +157,7 @@ type ComputedOrderPricing =
       ok: true;
       serverTotal: number;
       deliveryFee: number;
+      preDiscountDeliveryFee: number;
       distanceKm: number;
       durationSeconds: number;
       routePolyline: string | null;
@@ -199,7 +200,7 @@ async function computeOrderPricing(
     supabaseAdmin.from('menu_items').select('id, price, name').eq('is_available', true).in('id', menuItemIds),
     supabaseAdmin.from('offers').select('*').eq('active', true),
     supabaseAdmin.from('restaurant_settings').select('min_order_amount, open_time, close_time').eq('id', 1).single(),
-    supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius, delivery_fee_upto_2_km, delivery_fee_upto_3_km, delivery_fee_upto_5_km, delivery_fee_after_5_base, delivery_fee_after_5_per_km').eq('id', 'global').single(),
+    supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius, delivery_flat_upto_2_km, delivery_per_km_above_2').eq('id', 'global').single(),
     profilePromise,
   ]);
 
@@ -332,7 +333,7 @@ async function computeOrderPricing(
     }
   }
 
-  let deliveryFee = calculateDeliveryFee(distanceKm, feeConfig);
+  const preDiscountDeliveryFee = calculateDeliveryFee(distanceKm, feeConfig);
 
   // Enforce max delivery radius
   if (appSettings?.max_delivery_radius && distanceKm > appSettings.max_delivery_radius) {
@@ -340,10 +341,11 @@ async function computeOrderPricing(
     return { ok: false, error: 'Delivery address is outside our service area.' };
   }
 
-  // Apply offers using shared logic
-  const offerResult = applyOffers(serverTotal, deliveryFee, validOffers);
+  // Apply offers using shared logic — delivery discounts are owner-funded;
+  // rider_earning keeps the pre-discount calculated charge.
+  const offerResult = applyOffers(serverTotal, preDiscountDeliveryFee, validOffers);
   const discountAmount = offerResult.discountAmount;
-  deliveryFee = offerResult.finalDeliveryFee;
+  const deliveryFee = offerResult.finalDeliveryFee;
 
   const bill = computeBillMath({
     itemsSubtotal: serverTotal,
@@ -359,6 +361,7 @@ async function computeOrderPricing(
     ok: true,
     serverTotal: finalTotal,
     deliveryFee,
+    preDiscountDeliveryFee,
     distanceKm,
     durationSeconds,
     routePolyline,
@@ -590,6 +593,7 @@ export async function createOrder(input: OrderInput) {
       duration_seconds: pricing.durationSeconds,
       discount_amount: pricing.discountAmount,
       delivery_fee: pricing.deliveryFee,
+      rider_earning: pricing.preDiscountDeliveryFee,
       applied_offers: pricing.appliedOffers.length > 0 ? pricing.appliedOffers : null,
       idempotency_key: input.idempotency_key?.trim() || null,
       restaurant_id: restaurantId,

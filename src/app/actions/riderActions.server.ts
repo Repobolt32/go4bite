@@ -341,7 +341,10 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
   if (order.distance_km != null && order.duration_seconds != null) {
     distanceKm = order.distance_km;
     durationSeconds = order.duration_seconds;
-    earning = calculateRiderPayout(distanceKm, payoutConfig);
+    earning =
+      order.rider_earning != null
+        ? Number(order.rider_earning)
+        : calculateRiderPayout(distanceKm, payoutConfig);
   } else if (order.lat != null && order.lng != null) {
     // BUG-060: estimate, never a blocking Google call.
     const { lat: restoLat, lng: restoLng } = getRestoCoordinates();

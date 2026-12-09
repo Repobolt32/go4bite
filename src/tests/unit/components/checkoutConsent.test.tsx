@@ -90,7 +90,7 @@ vi.mock('@/lib/validation', () => ({
 
 vi.mock('@/lib/deliveryFee', () => ({
   calculateDeliveryFee: () => 0,
-  DEFAULT_DELIVERY_FEE_CONFIG: { upTo2Km: 30, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7 },
+  DEFAULT_DELIVERY_FEE_CONFIG: { flatUpTo2Km: 20, perKmAbove2: 12 },
 }));
 
 vi.mock('@/lib/batch', () => ({

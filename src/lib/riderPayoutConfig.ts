@@ -10,7 +10,7 @@ export async function getRiderPayoutConfig(): Promise<RiderPayoutConfig> {
   try {
     const { data, error } = await supabaseAdmin
       .from('app_settings')
-      .select('rider_pay_up_to_2_km, rider_pay_up_to_3_5_km, rider_pay_per_km')
+      .select('delivery_flat_upto_2_km, delivery_per_km_above_2')
       .eq('id', 'global')
       .maybeSingle();
 
