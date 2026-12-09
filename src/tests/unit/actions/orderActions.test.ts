@@ -124,6 +124,7 @@ vi.mock('@/app/actions/ownerActions', () => ({
 
 import { getRazorpayClient } from '@/lib/razorpay'; // module is vi.mock'd above
 import { revalidatePath } from 'next/cache';
+import { calculateDeliveryFee } from '@/lib/deliveryFee';
 import {
   createOrder,
   generateRazorpayOrder,
@@ -451,7 +452,13 @@ authMocks.verifyCustomerSession.mockReset();
       expect(result.success).toBe(true);
 
       const rpcCall = mocks.mockRpc.mock.calls[0][1];
+      // Ticket #68 invariant 3: the offer zeroes the CUSTOMER fee only; the
+      // rider still earns the pre-discount calculated charge, persisted on
+      // the order as the DB payload (not just a mock call count).
       expect(rpcCall.p_order.delivery_fee).toBe(0);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ rider_earning: calculateDeliveryFee(2.5) }),
+      );
     });
 
     it('should not apply free_delivery when order below threshold', async () => {
@@ -469,8 +476,8 @@ authMocks.verifyCustomerSession.mockReset();
       expect(result.success).toBe(true);
 
       const rpcCall = mocks.mockRpc.mock.calls[0][1];
-      // 2.5km â†’ delivery fee = 35 (UPTO_3KM slab)
-      expect(rpcCall.p_order.delivery_fee).toBe(35);
+      // 2.5 km → round(2.5 × ₹12) = ₹30
+      expect(rpcCall.p_order.delivery_fee).toBe(30);
     });
 
     it('should not apply expired offers', async () => {
@@ -505,7 +512,7 @@ authMocks.verifyCustomerSession.mockReset();
 
       const rpcCall = mocks.mockRpc.mock.calls[0][1];
       expect(rpcCall.p_order.discount_amount).toBe(0);
-      expect(rpcCall.p_order.delivery_fee).toBe(35);
+      expect(rpcCall.p_order.delivery_fee).toBe(30);
       expect(rpcCall.p_order.applied_offers).toBeNull();
     });
 
@@ -558,6 +565,22 @@ authMocks.verifyCustomerSession.mockReset();
       expect(mocks.mockRpc).not.toHaveBeenCalled();
     });
 
+    it('persists the pre-discount calculated charge as rider_earning (ticket #68 invariant 1)', async () => {
+      const result = await createOrder(validInput);
+
+      expect(result.success).toBe(true);
+      // The DB payload — not just a call count: the order row's rider earning
+      // equals the calculated delivery charge the customer is billed.
+      const rpcCall = mocks.mockRpc.mock.calls[0][1];
+      const expectedCharge = calculateDeliveryFee(2.5);
+      expect(expectedCharge).toBe(30);
+      expect(rpcCall.p_order.delivery_fee).toBe(expectedCharge);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ rider_earning: expectedCharge });
+      // Idempotent replays must not overwrite an earning already frozen on the
+      // existing order: the write is constrained to a NULL rider_earning.
+      expect(mocks.mockIs).toHaveBeenCalledWith('rider_earning', null);
+    });
+
     it('stores the checkout route polyline on the new order (trip start will skip its Google call)', async () => {
       distanceMocks.getGoogleMapsRouteData.mockResolvedValueOnce({
         distanceKm: 2.5,
@@ -569,10 +592,13 @@ authMocks.verifyCustomerSession.mockReset();
 
       expect(result.success).toBe(true);
       expect(mocks.mockUpdate).toHaveBeenCalledTimes(1);
-      expect(mocks.mockUpdate).toHaveBeenCalledWith({ route_polyline: 'ENC_CHECKOUT' });
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({
+        rider_earning: calculateDeliveryFee(2.5),
+        route_polyline: 'ENC_CHECKOUT',
+      });
     });
 
-    it('skips the polyline store when Google returned none (proximity/failure) â€” dispatch fallback stays authoritative', async () => {
+    it('still stores the rider earning when Google returned no polyline (dispatch fallback stays authoritative)', async () => {
       distanceMocks.getGoogleMapsRouteData.mockResolvedValueOnce({
         distanceKm: 2.5,
         durationSeconds: 300,
@@ -581,7 +607,8 @@ authMocks.verifyCustomerSession.mockReset();
       const result = await createOrder({ ...validInput, lat: 24.792, lng: 85.012 });
 
       expect(result.success).toBe(true);
-      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+      expect(mocks.mockUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.mockUpdate).toHaveBeenCalledWith({ rider_earning: calculateDeliveryFee(2.5) });
     });
   });
 
@@ -1178,7 +1205,7 @@ authMocks.verifyCustomerSession.mockReset();
 
       expect(result.success).toBe(true);
       const rpcCall = mocks.mockRpc.mock.calls[0][1];
-      expect(rpcCall.p_order.total_amount).toBe(435); // 400 items + 35 delivery fee (2.5km mock)
+      expect(rpcCall.p_order.total_amount).toBe(430); // 400 items + 30 delivery fee (2.5 km mock)
     });
 
     it('should reject order with zero quantity item', async () => {

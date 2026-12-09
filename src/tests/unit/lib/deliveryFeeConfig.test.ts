@@ -22,16 +22,16 @@ describe('getDeliveryFeeConfig', () => {
     mocks.mockEq.mockReturnValue({ maybeSingle: mocks.mockMaybeSingle });
   });
 
-  it('reads the five fee columns from app_settings id=global', async () => {
+  it('reads the two unified delivery columns from app_settings id=global', async () => {
     mocks.mockMaybeSingle.mockResolvedValue({
-      data: { delivery_fee_upto_2_km: '40', delivery_fee_upto_3_km: '50', delivery_fee_upto_5_km: '60', delivery_fee_after_5_base: '20', delivery_fee_after_5_per_km: '9' },
+      data: { delivery_flat_upto_2_km: '40', delivery_per_km_above_2: '9' },
       error: null,
     });
     const cfg = await getDeliveryFeeConfig();
     expect(mocks.mockFrom).toHaveBeenCalledWith('app_settings');
-    expect(mocks.mockSelect).toHaveBeenCalledWith('delivery_fee_upto_2_km, delivery_fee_upto_3_km, delivery_fee_upto_5_km, delivery_fee_after_5_base, delivery_fee_after_5_per_km');
+    expect(mocks.mockSelect).toHaveBeenCalledWith('delivery_flat_upto_2_km, delivery_per_km_above_2');
     expect(mocks.mockEq).toHaveBeenCalledWith('id', 'global');
-    expect(cfg).toEqual({ upTo2Km: 40, upTo3Km: 50, upTo5Km: 60, after5Base: 20, after5PerKm: 9 });
+    expect(cfg).toEqual({ flatUpTo2Km: 40, perKmAbove2: 9 });
   });
 
   it('falls back to defaults on a read error and warns', async () => {

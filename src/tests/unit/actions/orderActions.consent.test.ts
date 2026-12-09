@@ -47,9 +47,13 @@ vi.mock('@/lib/deliveryFeeConfig', () => ({
   deliveryFeeConfigFromRow: vi.fn(() => ({})),
 }));
 
-vi.mock('@/lib/deliveryFee', () => ({
-  calculateDeliveryFee: vi.fn(() => 35),
-}));
+vi.mock('@/lib/deliveryFee', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/deliveryFee')>();
+  return {
+    ...actual,
+    calculateDeliveryFee: vi.fn(() => 35),
+  };
+});
 
 vi.mock('@/lib/validation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/validation')>();
@@ -110,6 +114,11 @@ function installPermissiveDb() {
         eq: () => ({
           maybeSingle: () => Promise.resolve({ data: null, error: null }),
           single: () => Promise.resolve({ data: null, error: null }),
+        }),
+      }),
+      update: () => ({
+        eq: () => ({
+          is: () => Promise.resolve({ error: null }),
         }),
       }),
     };

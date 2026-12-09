@@ -83,9 +83,8 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@/lib/riderPayoutConfig', () => ({
   getRiderPayoutConfig: vi.fn().mockResolvedValue({
-    upTo2Km: 30,
-    upTo3_5Km: 40,
-    perKmRate: 12,
+    flatUpTo2Km: 20,
+    perKmAbove2: 12,
   }),
 }));
 
@@ -622,8 +621,8 @@ describe('riderActions', () => {
 
       expect(result.success).toBe(true);
       expect((result as unknown as AcceptOrderSuccess).distanceKm).toBe(5.2);
-      // slab payout for 5.2 km: ceil(12 × 5.2) = 63
-      expect((result as unknown as AcceptOrderSuccess).earning).toBe(63);
+      // unified charge at 5.2 km: round(12 × 5.2) = 62
+      expect((result as unknown as AcceptOrderSuccess).earning).toBe(62);
     });
 
     it('should use estimateRoadRoute when distance_km is missing (zero Google calls)', async () => {
@@ -833,7 +832,7 @@ describe('riderActions', () => {
       expect(updateMock).not.toHaveBeenCalled();
     });
 
-    it('F22: with lat/lng present, uses estimateRoadRoute (zero Google) and publishes computed earning', async () => {
+    it('ticket #68: prefers the stored earning over the current rate when lat/lng are present', async () => {
       const mockRider = { phone: '9000000000', is_online: true };
       const updateMock = vi.fn(() => ({
         eq: () => ({
@@ -849,7 +848,7 @@ describe('riderActions', () => {
 
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: null, rapido_booked_at: null }, error: null }) }) }) }) // early rider_id check
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { distance_km: null, duration_seconds: null, lat: 24.8, lng: 85.0, prep_deadline: null, created_at: new Date().toISOString(), rider_earning: 60 }, error: null }) }) }) }) // order details: no stored route, prior earning 60 but lat/lng present
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { distance_km: null, duration_seconds: null, lat: 24.8, lng: 85.0, prep_deadline: null, created_at: new Date().toISOString(), rider_earning: 60 }, error: null }) }) }) }) // order details: no stored route, but frozen earning 60
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: mockRider, error: null }) }) }) }) // rider phone
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ not: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) }) }) // active orders check
         .mockReturnValueOnce({ update: updateMock }); // FCFS update
@@ -858,10 +857,10 @@ describe('riderActions', () => {
 
       expect(result.success).toBe(true);
       expect(distanceMocks.getGoogleMapsRouteData).not.toHaveBeenCalled();
-      const est = estimateRoadRoute({ lat: 24.79, lng: 85.01 }, { lat: 24.8, lng: 85.0 });
-      const expectedEarning = calculateRiderPayout(est.distanceKm);
+      // The owner may have changed the rate since order creation; the frozen
+      // order value (60) must be paid, not a fresh calculation from distance.
       expect(updateMock).toHaveBeenCalledWith(
-        expect.objectContaining({ rider_earning: expectedEarning, distance_km: expect.any(Number), duration_seconds: expect.any(Number) }),
+        expect.objectContaining({ rider_earning: 60, distance_km: expect.any(Number), duration_seconds: expect.any(Number) }),
       );
     });
 
@@ -995,9 +994,9 @@ describe('riderActions', () => {
       const result = await acceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
 
       expect(result.success).toBe(true);
-      expect((result as unknown as AcceptOrderSuccess).earning).toBe(40); // full solo slab payout of the 2.5 km order, no batch discount
+      expect((result as unknown as AcceptOrderSuccess).earning).toBe(30); // full solo unified charge of the 2.5 km order, no batch discount
       expect(capturedUpdate as Record<string, unknown>).not.toHaveProperty('batch_id');
-      expect((capturedUpdate as unknown as { rider_earning: number }).rider_earning).toBe(40);
+      expect((capturedUpdate as unknown as { rider_earning: number }).rider_earning).toBe(30);
     });
 
     it('should reject 3rd accept when rider already has 2 active orders', async () => {
@@ -1801,9 +1800,9 @@ describe('riderActions', () => {
       const result = await getRiderStats(VALID_RIDER_ID, 'valid_token');
 
       expect(result.weekDeliveries).toBe(2);
-      expect(result.weekEarnings).toBe(81);
+      expect(result.weekEarnings).toBe(77); // round(3 × 12) fallback + stored 41
       expect(result.todayDeliveries).toBe(2);
-      expect(result.todayEarnings).toBe(81);
+      expect(result.todayEarnings).toBe(77);
       expect(result.todayDistanceKm).toBe(5);
     });
 
@@ -2186,7 +2185,7 @@ describe('riderActions', () => {
         deliveredRows,
         cancelledRows,
         returnRows,
-        { upTo2Km: 30, upTo3_5Km: 40, perKmRate: 12 },
+        { flatUpTo2Km: 20, perKmAbove2: 12 },
       );
 
       mocks.mockFrom

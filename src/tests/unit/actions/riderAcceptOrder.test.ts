@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), unstable_cache: (fn: unknown) => fn }));
 vi.mock('@/lib/auth', () => ({
   verifyAdminSession: vi.fn(async () => ({ success: true })),
   verifyRiderToken: vi.fn(async () => ({

@@ -27,20 +27,19 @@ describe('getRiderPayoutConfig', () => {
     mocks.mockEq.mockReturnValue({ maybeSingle: mocks.mockMaybeSingle });
   });
 
-  it('reads the three columns from app_settings id=global', async () => {
+  it('reads the same unified delivery columns as the customer charge', async () => {
     mocks.mockMaybeSingle.mockResolvedValue({
-      data: { rider_pay_up_to_2_km: 25, rider_pay_up_to_3_5_km: 45, rider_pay_per_km: 15 },
+      data: { delivery_flat_upto_2_km: 25, delivery_per_km_above_2: 15 },
       error: null,
     });
 
     await expect(getRiderPayoutConfig()).resolves.toEqual({
-      upTo2Km: 25,
-      upTo3_5Km: 45,
-      perKmRate: 15,
+      flatUpTo2Km: 25,
+      perKmAbove2: 15,
     });
     expect(mocks.mockFrom).toHaveBeenCalledWith('app_settings');
     expect(mocks.mockSelect).toHaveBeenCalledWith(
-      'rider_pay_up_to_2_km, rider_pay_up_to_3_5_km, rider_pay_per_km',
+      'delivery_flat_upto_2_km, delivery_per_km_above_2',
     );
     expect(mocks.mockEq).toHaveBeenCalledWith('id', 'global');
   });
@@ -54,7 +53,7 @@ describe('getRiderPayoutConfig', () => {
 
   it('falls back to defaults on invalid stored values', async () => {
     mocks.mockMaybeSingle.mockResolvedValue({
-      data: { rider_pay_up_to_2_km: 30, rider_pay_up_to_3_5_km: 40, rider_pay_per_km: 1 },
+      data: { delivery_flat_upto_2_km: 0, delivery_per_km_above_2: 0 },
       error: null,
     });
 

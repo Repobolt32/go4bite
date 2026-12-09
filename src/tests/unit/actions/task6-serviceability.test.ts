@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   mockSingle: vi.fn(),
   mockEq: vi.fn(),
   mockNeq: vi.fn(),
+  mockIs: vi.fn(),
   mockIn: vi.fn(),
   mockInsert: vi.fn(),
   mockUpdate: vi.fn(),
@@ -112,6 +113,7 @@ describe('Task 6: Enforce serviceability server-side', () => {
     update: mocks.mockUpdate,
     eq: mocks.mockEq,
     neq: mocks.mockNeq,
+    is: mocks.mockIs,
     in: mocks.mockIn,
     single: mocks.mockSingle,
   };
@@ -125,6 +127,7 @@ describe('Task 6: Enforce serviceability server-side', () => {
     mocks.mockUpdate.mockReset();
     mocks.mockEq.mockReset();
     mocks.mockNeq.mockReset();
+    mocks.mockIs.mockReset();
     mocks.mockIn.mockReset();
     mocks.mockSingle.mockReset();
     mocks.mockRpc.mockReset();
@@ -143,6 +146,7 @@ describe('Task 6: Enforce serviceability server-side', () => {
     mocks.mockInsert.mockReturnValue(chain);
     mocks.mockUpdate.mockReturnValue(chain);
     mocks.mockNeq.mockReturnValue(chain);
+    mocks.mockIs.mockReturnValue(chain);
 
     mocks.mockEq.mockImplementation(() => {
       if (currentTable === 'offers') {

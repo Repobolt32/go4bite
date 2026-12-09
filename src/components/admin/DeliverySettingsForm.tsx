@@ -3,8 +3,16 @@
 import { useEffect, useState } from 'react';
 import { getAppSettings, updateAppSettings } from '@/app/actions/settingsActions';
 import { getRestaurantSettings, updateOperatingHours } from '@/app/actions/ownerActions';
-import { DEFAULT_DELIVERY_FEE_CONFIG, validateDeliveryFeeConfig, type DeliveryFeeConfig } from '@/lib/deliveryFee';
+import {
+  calculateDeliveryFee,
+  DEFAULT_DELIVERY_FEE_CONFIG,
+  validateDeliveryFeeConfig,
+  type DeliveryFeeConfig,
+} from '@/lib/deliveryFee';
 import { useToast } from '@/components/ui/ToastProvider';
+
+const PREVIEW_SHORT_KM = 2;
+const PREVIEW_LONG_KM = 5;
 
 export default function DeliverySettingsForm() {
   const { push } = useToast();
@@ -32,11 +40,8 @@ export default function DeliverySettingsForm() {
         }
         const d = appRes.data as Record<string, unknown>;
         setConfig({
-          upTo2Km: Number(d.delivery_fee_upto_2_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo2Km),
-          upTo3Km: Number(d.delivery_fee_upto_3_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo3Km),
-          upTo5Km: Number(d.delivery_fee_upto_5_km ?? DEFAULT_DELIVERY_FEE_CONFIG.upTo5Km),
-          after5Base: Number(d.delivery_fee_after_5_base ?? DEFAULT_DELIVERY_FEE_CONFIG.after5Base),
-          after5PerKm: Number(d.delivery_fee_after_5_per_km ?? DEFAULT_DELIVERY_FEE_CONFIG.after5PerKm),
+          flatUpTo2Km: Number(d.delivery_flat_upto_2_km ?? DEFAULT_DELIVERY_FEE_CONFIG.flatUpTo2Km),
+          perKmAbove2: Number(d.delivery_per_km_above_2 ?? DEFAULT_DELIVERY_FEE_CONFIG.perKmAbove2),
         });
         const r = restoRes.data as { open_time?: string | null; close_time?: string | null };
         setOpenAt(r.open_time ? r.open_time.slice(0, 5) : '');
@@ -50,6 +55,11 @@ export default function DeliverySettingsForm() {
   const setField = (key: keyof DeliveryFeeConfig) => (event: React.ChangeEvent<HTMLInputElement>) => {
     const raw = event.target.value;
     setConfig((prev) => ({ ...prev, [key]: raw === '' ? NaN : Number(raw) }));
+  };
+
+  const previewFor = (km: number): number | null => {
+    if (!Number.isFinite(config.flatUpTo2Km) || !Number.isFinite(config.perKmAbove2)) return null;
+    return calculateDeliveryFee(km, config);
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -75,13 +85,10 @@ export default function DeliverySettingsForm() {
     setSubmitting(true);
     try {
       const feeRes = await updateAppSettings({
-        delivery_fee_upto_2_km: config.upTo2Km,
-        delivery_fee_upto_3_km: config.upTo3Km,
-        delivery_fee_upto_5_km: config.upTo5Km,
-        delivery_fee_after_5_base: config.after5Base,
-        delivery_fee_after_5_per_km: config.after5PerKm,
+        delivery_flat_upto_2_km: config.flatUpTo2Km,
+        delivery_per_km_above_2: config.perKmAbove2,
       });
-      if (!feeRes.success) { setError(feeRes.error ?? 'Failed to save delivery fees'); return; }
+      if (!feeRes.success) { setError(feeRes.error ?? 'Failed to save delivery settings'); return; }
       const hoursRes = await updateOperatingHours(openNorm || null, closeNorm || null);
       if (!hoursRes.success) { setError(hoursRes.error ?? 'Failed to save operating hours'); return; }
       push('Delivery settings saved.', 'success');
@@ -92,15 +99,15 @@ export default function DeliverySettingsForm() {
     }
   };
 
-  const feeInput = (key: keyof DeliveryFeeConfig, label: string, min = 0, max = 10000) => (
+  const feeInput = (key: keyof DeliveryFeeConfig, label: string, max: number) => (
     <label className="block text-xs font-bold uppercase text-slate-500">
       {label}
       <input
         aria-label={label}
         type="number"
-        min={min}
+        min={0.01}
         max={max}
-        step={1}
+        step={0.01}
         value={Number.isNaN(config[key]) ? '' : config[key]}
         onChange={setField(key)}
         disabled={loading || submitting || !!loadError}
@@ -109,11 +116,16 @@ export default function DeliverySettingsForm() {
     </label>
   );
 
+  const shortFee = previewFor(PREVIEW_SHORT_KM);
+  const longFee = previewFor(PREVIEW_LONG_KM);
+
   return (
     <form onSubmit={handleSubmit} className="max-w-xl space-y-4 bg-white p-6 rounded-2xl border border-slate-200">
       <div>
-        <h2 className="font-heading text-xl font-bold tracking-tight text-slate-900">Delivery &amp; fees</h2>
-        <p className="mt-1 text-sm text-slate-500">Customer delivery fee slabs and the hours checkout is open. Charges apply on the next order.</p>
+        <h2 className="font-heading text-xl font-bold tracking-tight text-slate-900">Delivery &amp; payouts</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          One charge: the customer pays it and the rider earns it. Operating hours control when checkout is open. Charges apply on the next order.
+        </p>
       </div>
 
       {loadError && (
@@ -128,11 +140,17 @@ export default function DeliverySettingsForm() {
         </p>
       )}
 
-      {feeInput('upTo2Km', 'Delivery fee up to 2 km')}
-      {feeInput('upTo3Km', 'Delivery fee up to 3 km')}
-      {feeInput('upTo5Km', 'Delivery fee up to 5 km')}
-      {feeInput('after5Base', 'After-5 km base fee')}
-      {feeInput('after5PerKm', 'After-5 km per km')}
+      {feeInput('flatUpTo2Km', 'Flat charge up to 2 km (₹)', 10000)}
+      {feeInput('perKmAbove2', 'Per-km rate above 2 km (₹/km)', 1000)}
+
+      <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-sm text-slate-600 space-y-1">
+        <p data-testid="fee-preview-2km">
+          {PREVIEW_SHORT_KM} km: {shortFee === null ? '—' : `Customer pays ₹${shortFee} · Rider earns ₹${shortFee}`}
+        </p>
+        <p data-testid="fee-preview-5km">
+          {PREVIEW_LONG_KM} km: {longFee === null ? '—' : `Customer pays ₹${longFee} · Rider earns ₹${longFee}`}
+        </p>
+      </div>
 
       <div className="grid grid-cols-2 gap-4">
         <label className="block text-xs font-bold uppercase text-slate-500">

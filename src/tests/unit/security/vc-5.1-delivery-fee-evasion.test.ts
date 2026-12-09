@@ -91,8 +91,8 @@ describe('VC-5.1: delivery fee follows the verified address, not a spoofed pin',
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.data.distance_km).toBeCloseTo(15, 5);
-      // 15 + ceil(15)*7 = 120, never the ₹30 cheat slab.
-      expect(res.data.delivery_fee).toBe(120);
+      // round(15 × 12) = 180, never the ₹20 proximity charge.
+      expect(res.data.delivery_fee).toBe(180);
     }
   });
 
@@ -104,7 +104,7 @@ describe('VC-5.1: delivery fee follows the verified address, not a spoofed pin',
 
     expect(res.success).toBe(true);
     if (res.success) {
-      expect(res.data.delivery_fee).toBe(30);
+      expect(res.data.delivery_fee).toBe(20);
     }
   });
 

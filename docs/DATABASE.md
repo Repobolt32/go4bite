@@ -45,7 +45,7 @@ Supabase Postgres backing a clone-per-restaurant ordering app. The schema source
 
 | Table | Purpose | Key relationships |
 |---|---|---|
-| `app_settings` | Singleton-style config rows (`'global'`, `'1'`): delivery toggle/radius, fee slabs, rider payout, resto coordinates | No FK; per-clone values belong in `clone-config.sql` |
+| `app_settings` | Singleton-style config rows (`'global'`, `'1'`): delivery toggle/radius, unified delivery charge (customer fee = rider payout), resto coordinates | No FK; per-clone values belong in `clone-config.sql` |
 | `restaurant_settings` | Legacy single-row (`id = 1`) prep/auto-reject settings | No FK; `online_status` is retired in app code |
 | `restaurant_profile` | Owner business/tax/billing display fields | 1:1 with `restaurants.id` (cascade) |
 | `restaurant_payment_settings` | Owner-provided payment credentials and webhook secret | 1:1 with `restaurants.id` (cascade) |

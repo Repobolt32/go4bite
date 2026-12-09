@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { Client } from 'pg';
 import { mintAdminToken, mintRiderToken } from './authTokens';
 import { setCustomerSession } from './e2eSession';
@@ -12,8 +12,10 @@ if (!dbUrl) throw new Error('AC-ENV FAIL — SUPABASE_DB_URL is not set. The acc
 const RIDER = { name: 'ACC_PAYOUT_RIDER', username: 'acc_payout_rider', phone: '9700000042' };
 const SETTLER = { name: 'ACC_PAYOUT_SETTLE', username: 'acc_payout_settle', phone: '9700000043' };
 const CUSTOMER_PHONE = '9700009999';
-const RESET_DEFAULTS = "UPDATE public.app_settings SET rider_pay_up_to_2_km = 30, rider_pay_up_to_3_5_km = 40, rider_pay_per_km = 12 WHERE id = 'global'";
-const SAVE_NON_DEFAULT = "UPDATE public.app_settings SET rider_pay_up_to_2_km = 31, rider_pay_up_to_3_5_km = 42, rider_pay_per_km = 13 WHERE id = 'global'";
+// Ticket #68 unified charge: flat ≤ 2 km and per-km rate above 2 km. The same
+// values drive the customer bill and the rider earning.
+const RESET_DEFAULTS = "UPDATE public.app_settings SET delivery_flat_upto_2_km = 20, delivery_per_km_above_2 = 12 WHERE id = 'global'";
+const SAVE_NON_DEFAULT = "UPDATE public.app_settings SET delivery_flat_upto_2_km = 24, delivery_per_km_above_2 = 13 WHERE id = 'global'";
 
 let db: Client;
 let riderId = '';
@@ -94,53 +96,57 @@ test.afterAll(async () => {
   await db.end();
 });
 
-test('A1|A9 — shipped formula sweep and unchanged customer-fee tests', () => {
-  const sweep = execFileSync('node', ['--input-type=module', '-e',
-    "import { calculateRiderPayout as c, validateRiderPayoutConfig as v } from './src/lib/riderPayout.ts'; const cases=[[2,30],[2.5,40],[3.5,40],[3.51,43],[5,60],[210,2520]]; for (const [km,exp] of cases){const got=c(km); console.log(km+'='+got); if(got!==exp) throw new Error('mismatch '+km+' got '+got);} const err=v({upTo2Km:30,upTo3_5Km:40,perKmRate:11}); if(!err||!err.includes('at least ₹12/km')) throw new Error('guard missing'); console.log('PAYOUT-FORMULA-OK');",
-  ], { cwd: process.cwd(), encoding: 'utf8' });
-  expect.soft(sweep.includes('2=30') && sweep.includes('3.51=43') && sweep.includes('210=2520') && sweep.includes('PAYOUT-FORMULA-OK'), 'AC-A1: shipped-formula sweep output').toBe(true);
-  console.log('AC-A1 PASS — formula sweep on the shipped module\n' + sweep.trim());
+test('A1|A9 — shipped formula sweep and customer-fee parity tests', () => {
+  // The unified formula lives with its unit tests; run them against the
+  // shipped modules (also proves computeSettlementBreakdown still resolves).
+  const formula = spawnSync(
+    'npx',
+    ['vitest', 'run', 'src/tests/unit/lib/deliveryFee.test.ts', 'src/tests/unit/lib/riderPayout.test.ts'],
+    { shell: true, encoding: 'utf8', timeout: 180_000 },
+  );
+  expect.soft(formula.status === 0, 'AC-A1: unified delivery/rider formula unit tests green').toBe(true);
+  console.log('AC-A1 PASS — unified formula sweep on the shipped modules');
 
   const pricing = spawnSync('npx', ['vitest', 'run', 'src/tests/unit/lib/pricing.test.ts'], { shell: true, encoding: 'utf8', timeout: 180_000 });
-  expect.soft(pricing.status === 0, 'AC-A9: customer delivery-fee cases untouched and green').toBe(true);
-  console.log('AC-A9 PASS — pricing.test.ts green (customer fee unchanged)');
+  expect.soft(pricing.status === 0, 'AC-A9: customer delivery-fee cases green').toBe(true);
+  console.log('AC-A9 PASS — pricing.test.ts green');
 });
 
-test('A2|A3 — admin payout settings: render, invalid write-nothing, effective save', async ({ page, context }) => {
+test('A2|A3 — merged delivery & payouts settings: render, invalid write-nothing, effective save', async ({ page, context }) => {
   await db.query(RESET_DEFAULTS);
   await context.addCookies([{ name: 'admin_session', value: await mintAdminToken(), domain: 'localhost', path: '/', httpOnly: true }]);
+  // Old ?tab=payout links must land on the merged tab.
   await page.goto('/admin/settings?tab=payout');
-  await expect(page.getByLabel('Payout up to 2 km')).toHaveValue('30');
-  await expect(page.getByLabel('Payout 2 to 3.5 km')).toHaveValue('40');
-  await expect(page.getByLabel('Per-km rate above 3.5 km')).toHaveValue('12');
+  await expect(page.getByLabel('Flat charge up to 2 km (₹)')).toHaveValue('20');
+  await expect(page.getByLabel('Per-km rate above 2 km (₹/km)')).toHaveValue('12');
 
-  await page.getByLabel('Per-km rate above 3.5 km').fill('11');
-  await page.getByRole('button', { name: 'Save payout' }).click();
+  await page.getByLabel('Per-km rate above 2 km (₹/km)').fill('9');
+  await page.getByRole('button', { name: /save delivery settings/i }).click();
   // Strict-mode: the page also has a Next route announcer with role="alert";
   // the form owns the only <p role="alert">.
-  await expect(page.locator('p[role="alert"]')).toContainText('at least ₹12/km');
+  await expect(page.locator('p[role="alert"]')).toContainText('at least ₹10/km');
 
-  // A2, DB half: the constraint itself must reject the undercut rate
+  // A2, DB half: the constraint itself must reject the undercut rate.
   try {
-    await db.query("UPDATE public.app_settings SET rider_pay_per_km = 11 WHERE id = 'global'");
+    await db.query("UPDATE public.app_settings SET delivery_per_km_above_2 = 9 WHERE id = 'global'");
     console.log('AC-A2 FAIL — DB accepted an undercut per-km rate; constraint missing');
-    expect.soft(false, 'AC-A2: DB constraint rejects perKmRate=11').toBe(true);
+    expect.soft(false, 'AC-A2: DB constraint rejects perKmAbove2=9').toBe(true);
   } catch (err) {
     const message = String((err as { message?: string }).message ?? err);
-    console.log(`AC-A2 ${message.includes('chk_app_settings_rider_payout') ? 'PASS' : 'FAIL'} — DB constraint rejected the bad config`);
-    expect.soft(message.includes('chk_app_settings_rider_payout'), 'AC-A2: constraint name in the rejection').toBe(true);
+    console.log(`AC-A2 ${message.includes('chk_app_settings_unified_delivery') ? 'PASS' : 'FAIL'} — DB constraint rejected the bad config`);
+    expect.soft(message.includes('chk_app_settings_unified_delivery'), 'AC-A2: constraint name in the rejection').toBe(true);
   }
 
-  await probe('A2', 'invalid save and rejected UPDATE leave the row unchanged', "SELECT rider_pay_per_km::int::text AS v FROM public.app_settings WHERE id = 'global'", '12');
+  await probe('A2', 'invalid save and rejected UPDATE leave the row unchanged', "SELECT delivery_per_km_above_2::int::text AS v FROM public.app_settings WHERE id = 'global'", '12');
 
-  await page.getByLabel('Payout up to 2 km').fill('31');
-  await page.getByLabel('Payout 2 to 3.5 km').fill('42');
-  await page.getByLabel('Per-km rate above 3.5 km').fill('13');
-  await page.getByRole('button', { name: 'Save payout' }).click();
-  await expect(page.getByText('Rider payout saved.')).toBeVisible();
-  await probe('A3', 'UI save lands in app_settings', "SELECT rider_pay_up_to_2_km::int::text || '|' || rider_pay_up_to_3_5_km::int::text || '|' || rider_pay_per_km::int::text AS v FROM public.app_settings WHERE id = 'global'", '31|42|13');
+  await page.getByLabel('Flat charge up to 2 km (₹)').fill('24');
+  await page.getByLabel('Per-km rate above 2 km (₹/km)').fill('13');
+  await page.getByRole('button', { name: /save delivery settings/i }).click();
+  await expect(page.getByText('Delivery settings saved.')).toBeVisible();
+  await probe('A3', 'UI save lands in app_settings', "SELECT delivery_flat_upto_2_km::int::text || '|' || delivery_per_km_above_2::int::text AS v FROM public.app_settings WHERE id = 'global'", '24|13');
   await page.reload();
-  await expect(page.getByLabel('Payout up to 2 km')).toHaveValue('31');
+  await expect(page.getByLabel('Flat charge up to 2 km (₹)')).toHaveValue('24');
+  await expect(page.getByLabel('Per-km rate above 2 km (₹/km)')).toHaveValue('13');
   console.log('AC-A3 PASS — saved values survive a reload');
 });
 
@@ -159,8 +165,8 @@ test('A4 — accept stores the configured payout through the real broadcast', as
   await expect.poll(async () => {
     const res = await db.query<{ v: string | null }>("SELECT rider_earning::int::text AS v FROM public.orders WHERE customer_name = 'ACC_PAYOUT_ACCEPTED'");
     return res.rows[0]?.v ?? 'NULL';
-  }, { timeout: 60_000 }).toBe('42');
-  console.log('AC-A4 PASS — accept stored the configured 42 at 2.5 km (a hardcoded 40 or the customer fee 35 FAILs)');
+  }, { timeout: 60_000 }).toBe('33');
+  console.log('AC-A4 PASS — accept stored round(2.5 × 13) = 33 (a hardcoded slab or the flat charge 24 FAILs)');
 
   await db.query("DELETE FROM public.order_returns WHERE order_id IN (SELECT id FROM public.orders WHERE customer_name = 'ACC_PAYOUT_ACCEPTED')");
   await db.query("DELETE FROM public.orders WHERE customer_name = 'ACC_PAYOUT_ACCEPTED'");
@@ -237,11 +243,11 @@ test('A6|A8|A5 — admin: combine, payouts panel, settle, reports', async ({ pag
   await expect.poll(async () => {
     const res = await db.query<{ v: string | null }>("SELECT string_agg(customer_name || '=' || rider_earning::int::text, ',' ORDER BY customer_name) AS v FROM public.orders WHERE customer_name LIKE 'ACC_PAYOUT_BATCH_%'");
     return res.rows[0]?.v ?? 'NULL';
-  }, { timeout: 90_000 }).toBe('ACC_PAYOUT_BATCH_A=30,ACC_PAYOUT_BATCH_B=48');
-  console.log('AC-A8 PASS (1/3) — combine wrote both stops at their own slab payouts');
+  }, { timeout: 90_000 }).toBe('ACC_PAYOUT_BATCH_A=20,ACC_PAYOUT_BATCH_B=48');
+  console.log('AC-A8 PASS (1/3) — combine wrote both stops from the unified charge');
 
   await probe('A8', 'batches.trip_dead_miles is 0', "SELECT b.trip_dead_miles::int::text AS v FROM public.batches b JOIN public.orders o ON o.batch_id = b.id WHERE o.customer_name = 'ACC_PAYOUT_BATCH_A'", '0');
-  await expect(page.locator('body')).toContainText('Rider earns ₹30', { timeout: 30_000 });
+  await expect(page.locator('body')).toContainText('Rider earns ₹20', { timeout: 30_000 });
   await expect(page.locator('body')).toContainText('Rider earns ₹48', { timeout: 30_000 });
   await expect(page.locator('body')).not.toContainText('saves ₹');
   console.log('AC-A8 PASS (2/3, 3/3) — dead miles 0; savings claim absent');
@@ -276,7 +282,7 @@ test('A6|A8|A5 — admin: combine, payouts panel, settle, reports', async ({ pag
 });
 
 test('A7 — stage-3 cancellation writes the return leg and settles with zero bonus', async ({ page }) => {
-  await db.query(RESET_DEFAULTS); // defaults: a 4.0 km return leg pays 48
+  await db.query(RESET_DEFAULTS); // defaults: a 4.0 km return leg pays round(4 × 12) = 48
   await wipeNonDelivered(); // test 5's combine leaves its batched stops active; the 2-active cap must not trip
   const ins = await db.query<{ id: string }>("INSERT INTO public.orders (customer_name, customer_phone, delivery_address, items, total_amount, payment_method, order_status, rider_id, rider_earning, distance_km, pickup_otp_verified_at) VALUES ('ACC_PAYOUT_RETURN', $1, 'Acc', '[]'::jsonb, 100, 'cod', 'out_for_delivery', $2, 48, 4.0, now()) RETURNING id", [CUSTOMER_PHONE, riderId]);
   const orderId = ins.rows[0].id;

@@ -2,59 +2,50 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({
-  mockGetAppSettings: vi.fn(),
-  mockUpdateAppSettings: vi.fn(),
-  mockPush: vi.fn(),
+  getAppSettings: vi.fn(),
+  getRestaurantSettings: vi.fn(),
+  updateAppSettings: vi.fn(),
+  updateOperatingHours: vi.fn(),
+  push: vi.fn(),
 }));
 
-vi.mock('@/app/actions/settingsActions', () => ({
-  getAppSettings: mocks.mockGetAppSettings,
-  updateAppSettings: mocks.mockUpdateAppSettings,
-}));
-
-vi.mock('@/components/ui/ToastProvider', () => ({
-  useToast: () => ({ push: mocks.mockPush }),
-}));
+vi.mock('@/app/actions/settingsActions', () => ({ getAppSettings: mocks.getAppSettings, updateAppSettings: mocks.updateAppSettings }));
+vi.mock('@/app/actions/ownerActions', () => ({ getRestaurantSettings: mocks.getRestaurantSettings, updateOperatingHours: mocks.updateOperatingHours }));
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ push: mocks.push }) }));
 
 import PayoutSettingsForm from '@/components/admin/PayoutSettingsForm';
 
-describe('PayoutSettingsForm', () => {
+describe('PayoutSettingsForm (merged into delivery & payouts)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.mockGetAppSettings.mockResolvedValue({
+    mocks.getAppSettings.mockResolvedValue({
       success: true,
-      data: { rider_pay_up_to_2_km: 30, rider_pay_up_to_3_5_km: 40, rider_pay_per_km: 12 },
+      data: { delivery_flat_upto_2_km: 30, delivery_per_km_above_2: 20 },
     });
-    mocks.mockUpdateAppSettings.mockResolvedValue({ success: true });
+    mocks.getRestaurantSettings.mockResolvedValue({
+      success: true,
+      data: { open_time: null, close_time: null },
+    });
+    mocks.updateAppSettings.mockResolvedValue({ success: true });
+    mocks.updateOperatingHours.mockResolvedValue({ success: true });
   });
 
-  it('loads and saves the three payout fields', async () => {
+  it('renders the one merged form and saves the unified delivery charge', async () => {
     render(<PayoutSettingsForm />);
 
-    const upTo2 = await screen.findByLabelText('Payout up to 2 km') as HTMLInputElement;
-    expect(upTo2.value).toBe('30');
+    const flat = await screen.findByLabelText('Flat charge up to 2 km (₹)') as HTMLInputElement;
+    expect(flat.value).toBe('30');
+    expect(screen.getByLabelText('Per-km rate above 2 km (₹/km)')).toHaveValue(20);
 
-    fireEvent.change(upTo2, { target: { value: '35' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save payout' }));
+    fireEvent.change(flat, { target: { value: '35' } });
+    fireEvent.click(screen.getByRole('button', { name: /save delivery settings/i }));
 
     await waitFor(() => {
-      expect(mocks.mockUpdateAppSettings).toHaveBeenCalledWith({
-        rider_pay_up_to_2_km: 35,
-        rider_pay_up_to_3_5_km: 40,
-        rider_pay_per_km: 12,
+      expect(mocks.updateAppSettings).toHaveBeenCalledWith({
+        delivery_flat_upto_2_km: 35,
+        delivery_per_km_above_2: 20,
       });
     });
-    expect(mocks.mockPush).toHaveBeenCalledWith('Rider payout saved.', 'success');
-  });
-
-  it('shows the cliff error and writes nothing', async () => {
-    render(<PayoutSettingsForm />);
-
-    const perKm = await screen.findByLabelText('Per-km rate above 3.5 km');
-    fireEvent.change(perKm, { target: { value: '11' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save payout' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('at least ₹12/km');
-    expect(mocks.mockUpdateAppSettings).not.toHaveBeenCalled();
+    expect(mocks.push).toHaveBeenCalledWith('Delivery settings saved.', 'success');
   });
 });

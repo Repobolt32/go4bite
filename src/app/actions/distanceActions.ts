@@ -22,10 +22,11 @@ const QUOTE_GLOBAL_LIMIT = 60;
 /**
  * Read-only delivery-fee preview for a destination pin: real Google road
  * distance (rate-limited in getGoogleMapsRouteData, leg-cached here with the
- * same key as createOrder) mapped through the shared slab function. Reads
- * restaurant coords from app_settings with an env fallback. Used by checkout to
- * show the exact fee the moment a pin drops and to persist distanceKm on saved
- * addresses (0 further calls when the address is re-selected).
+ * same key as createOrder) mapped through the shared delivery-charge function.
+ * Reads restaurant coords from app_settings with an env fallback. Used by
+ * checkout to show the exact fee the moment a pin drops and to persist
+ * distanceKm on saved addresses (0 further calls when the address is
+ * re-selected).
  *
  * This is the only distance action exposed to the browser. The raw Routes
  * proxies live in the internal `distanceRoutes` module so anonymous callers

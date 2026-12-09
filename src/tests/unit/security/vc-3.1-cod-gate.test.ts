@@ -54,6 +54,7 @@ describe('VC-3.1: Server-side COD Gate', () => {
     mocks.mockFrom.mockImplementation((table: string) => {
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;
+      chain.update = () => chain;
       chain.eq = () => chain;
       chain.in = () => chain;
       chain.is = () => chain;

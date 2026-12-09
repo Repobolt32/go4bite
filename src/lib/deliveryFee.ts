@@ -1,20 +1,26 @@
 import { logger } from '@/lib/logger';
 
+/**
+ * One owner-set delivery charge shared by the customer bill and the rider
+ * payout (ticket #68). Let d = distance in km:
+ *   d <= 2 -> flatUpTo2Km
+ *   d >  2 -> Math.round(d * perKmAbove2)
+ * Only the money is rounded; the distance never is.
+ */
 export interface DeliveryFeeConfig {
-  upTo2Km: number;
-  upTo3Km: number;
-  upTo5Km: number;
-  after5Base: number;
-  after5PerKm: number;
+  flatUpTo2Km: number;
+  perKmAbove2: number;
 }
 
-const MAX_FEE_VALUE = 10000;
+const FLAT_UPTO_KM = 2;
+const MAX_FLAT_FEE = 10000;
+const MAX_PER_KM_RATE = 1000;
 
-function envInt(name: string, fallback: number, min: number): number {
+function envNumber(name: string, fallback: number, max: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  if (Number.isNaN(parsed) || parsed < min || parsed > MAX_FEE_VALUE) {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > max) {
     logger.warn(`[deliveryFee] invalid ${name}="${raw}", falling back to default ${fallback}`);
     return fallback;
   }
@@ -22,17 +28,14 @@ function envInt(name: string, fallback: number, min: number): number {
 }
 
 export const DEFAULT_DELIVERY_FEE_CONFIG: DeliveryFeeConfig = {
-  upTo2Km: envInt('DELIVERY_FEE_UPTO_2KM', 30, 1),
-  upTo3Km: envInt('DELIVERY_FEE_UPTO_3KM', 35, 1),
-  upTo5Km: envInt('DELIVERY_FEE_UPTO_5KM', 45, 1),
-  after5Base: envInt('AFTER_5KM_BASE', 15, 0),
-  after5PerKm: envInt('AFTER_5KM_PER_KM', 7, 1),
+  flatUpTo2Km: envNumber('DELIVERY_FLAT_UPTO_2KM', 20, MAX_FLAT_FEE),
+  perKmAbove2: envNumber('DELIVERY_PER_KM_ABOVE_2', 12, MAX_PER_KM_RATE),
 };
 
 function pick(rowValue: unknown, fallback: number): number {
   if (rowValue === null || rowValue === undefined || rowValue === '') return fallback;
   const n = Number(rowValue);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 export function calculateDeliveryFee(
@@ -42,25 +45,20 @@ export function calculateDeliveryFee(
   if (typeof distanceKm !== 'number' || !Number.isFinite(distanceKm) || distanceKm < 0) {
     throw new RangeError(`Invalid delivery distance: ${distanceKm}. Distance must be a non-negative finite number.`);
   }
-  if (distanceKm <= 2) return config.upTo2Km;
-  if (distanceKm <= 3) return config.upTo3Km;
-  if (distanceKm <= 5) return config.upTo5Km;
-  return config.after5Base + Math.ceil(distanceKm) * config.after5PerKm;
+  if (distanceKm <= FLAT_UPTO_KM) return config.flatUpTo2Km;
+  return Math.round(distanceKm * config.perKmAbove2);
 }
 
 export function validateDeliveryFeeConfig(config: DeliveryFeeConfig): string | null {
-  const isWholeInRange = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_FEE_VALUE;
-  if (!isWholeInRange(config.upTo2Km)) return 'Fee up to 2 km must be a whole number between ₹1 and ₹10,000.';
-  if (!isWholeInRange(config.upTo3Km)) return 'Fee up to 3 km must be a whole number between ₹1 and ₹10,000.';
-  if (!isWholeInRange(config.upTo5Km)) return 'Fee up to 5 km must be a whole number between ₹1 and ₹10,000.';
-  if (config.after5Base < 0 || config.after5Base > MAX_FEE_VALUE || !Number.isInteger(config.after5Base)) {
-    return 'After-5 km base must be a whole number between 0 and 10,000.';
+  if (!Number.isFinite(config.flatUpTo2Km) || config.flatUpTo2Km <= 0 || config.flatUpTo2Km > MAX_FLAT_FEE) {
+    return 'Flat charge up to 2 km must be greater than ₹0 and at most ₹10,000.';
   }
-  if (config.after5PerKm <= 0 || config.after5PerKm > MAX_FEE_VALUE || !Number.isInteger(config.after5PerKm)) {
-    return 'After-5 km per-km rate must be at least ₹1 and at most ₹10,000.';
+  if (!Number.isFinite(config.perKmAbove2) || config.perKmAbove2 <= 0 || config.perKmAbove2 > MAX_PER_KM_RATE) {
+    return 'Per-km rate above 2 km must be greater than ₹0 and at most ₹1,000.';
   }
-  if (config.upTo2Km > config.upTo3Km || config.upTo3Km > config.upTo5Km) {
-    return 'Fee slabs must be monotonic (non-decreasing): upTo2Km ≤ upTo3Km ≤ upTo5Km.';
+  if (FLAT_UPTO_KM * config.perKmAbove2 < config.flatUpTo2Km) {
+    const minRate = Math.ceil((config.flatUpTo2Km / FLAT_UPTO_KM) * 100) / 100;
+    return `Per-km rate must be at least ₹${minRate}/km so a trip just over 2 km never pays less than the flat charge.`;
   }
   return null;
 }
@@ -70,10 +68,7 @@ export function deliveryFeeConfigFromRow(
 ): DeliveryFeeConfig {
   if (!row) return { ...DEFAULT_DELIVERY_FEE_CONFIG };
   return {
-    upTo2Km: pick(row.delivery_fee_upto_2_km, DEFAULT_DELIVERY_FEE_CONFIG.upTo2Km),
-    upTo3Km: pick(row.delivery_fee_upto_3_km, DEFAULT_DELIVERY_FEE_CONFIG.upTo3Km),
-    upTo5Km: pick(row.delivery_fee_upto_5_km, DEFAULT_DELIVERY_FEE_CONFIG.upTo5Km),
-    after5Base: pick(row.delivery_fee_after_5_base, DEFAULT_DELIVERY_FEE_CONFIG.after5Base),
-    after5PerKm: pick(row.delivery_fee_after_5_per_km, DEFAULT_DELIVERY_FEE_CONFIG.after5PerKm),
+    flatUpTo2Km: pick(row.delivery_flat_upto_2_km, DEFAULT_DELIVERY_FEE_CONFIG.flatUpTo2Km),
+    perKmAbove2: pick(row.delivery_per_km_above_2, DEFAULT_DELIVERY_FEE_CONFIG.perKmAbove2),
   };
 }

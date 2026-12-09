@@ -52,11 +52,8 @@ vi.mock('next/cache', () => ({
 }));
 
 const DEFAULT_FEES = {
-  delivery_fee_upto_2_km: '30',
-  delivery_fee_upto_3_km: '35',
-  delivery_fee_upto_5_km: '45',
-  delivery_fee_after_5_base: '15',
-  delivery_fee_after_5_per_km: '7',
+  delivery_flat_upto_2_km: '20',
+  delivery_per_km_above_2: '12',
 };
 
 const TAG = `TP18_${Date.now().toString(36).toUpperCase()}`;
@@ -187,15 +184,12 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
   });
 
   describe('VC-1 owner-set fees reach the real charge', () => {
-    it('quoteOrder prices the actual route at the DB-configured slab, not the default', async () => {
+    it('quoteOrder prices the actual route at the DB-configured charge, not the default', async () => {
       const seeded = await supabase
         .from('app_settings')
         .update({
-          delivery_fee_upto_2_km: '40',
-          delivery_fee_upto_3_km: '50',
-          delivery_fee_upto_5_km: '60',
-          delivery_fee_after_5_base: '20',
-          delivery_fee_after_5_per_km: '9',
+          delivery_flat_upto_2_km: '40',
+          delivery_per_km_above_2: '12',
         })
         .eq('id', 'global');
       expect(seeded.error).toBeNull();
@@ -214,11 +208,8 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
       expect(quote.success, quote.success ? '' : quote.error).toBe(true);
       if (quote.success) {
         const seededConfig = {
-          upTo2Km: 40,
-          upTo3Km: 50,
-          upTo5Km: 60,
-          after5Base: 20,
-          after5PerKm: 9,
+          flatUpTo2Km: 40,
+          perKmAbove2: 12,
         };
         expect(quote.data.delivery_fee).toBe(
           calculateDeliveryFee(quote.data.distance_km, seededConfig),
@@ -230,10 +221,10 @@ describe.skipIf(!isDBConfigured)('Trial polish behavior evidence (real DB)', () 
       await restoreFees();
       const { data } = await supabase
         .from('app_settings')
-        .select('delivery_fee_upto_3_km')
+        .select('delivery_flat_upto_2_km')
         .eq('id', 'global')
         .single();
-      expect(Number(data?.delivery_fee_upto_3_km)).toBe(35);
+      expect(Number(data?.delivery_flat_upto_2_km)).toBe(20);
     });
   });
 

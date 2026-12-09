@@ -6,11 +6,11 @@ import LocationSettingsForm from '@/components/admin/LocationSettingsForm';
 import { getRestoCoordinatesFromDb } from '@/lib/restoLocation';
 import PrinterSettingsTab from '@/components/admin/PrinterSettingsTab';
 import OrderSettingsForm from '@/components/admin/OrderSettingsForm';
-import PayoutSettingsForm from '@/components/admin/PayoutSettingsForm';
 import DeliverySettingsForm from '@/components/admin/DeliverySettingsForm';
 import TotpSettings from '@/components/admin/TotpSettings';
 import Link from 'next/link';
-import { Info, CreditCard, Lock, Printer, Timer, IndianRupee, Truck, Shield } from 'lucide-react';
+import { redirect } from 'next/navigation';
+import { Info, CreditCard, Lock, Printer, Timer, Truck, Shield } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,13 +24,15 @@ export default async function AdminSettingsPage({
   const coords = await getRestoCoordinatesFromDb().catch(() => null);
   const params = await searchParams;
   const raw = params.tab;
-  const activeTab = (['info', 'orders', 'payments', 'password', 'printer', 'payout', 'delivery', 'security'].includes(raw as string) ? raw : 'info') as
+  // Ticket #68: rider payout and delivery fees are one charge now. Old
+  // ?tab=payout links stay valid by redirecting to the merged tab.
+  if (raw === 'payout') redirect('/admin/settings?tab=delivery');
+  const activeTab = (['info', 'orders', 'payments', 'password', 'printer', 'delivery', 'security'].includes(raw as string) ? raw : 'info') as
     | 'info'
     | 'orders'
     | 'payments'
     | 'password'
     | 'printer'
-    | 'payout'
     | 'delivery'
     | 'security';
 
@@ -67,18 +69,6 @@ export default async function AdminSettingsPage({
           Order handling
         </Link>
         <Link
-          href="/admin/settings?tab=payout"
-          aria-current={activeTab === 'payout' ? 'page' : undefined}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${
-            activeTab === 'payout'
-              ? 'bg-primary text-white shadow-xl shadow-primary/20'
-              : 'bg-white border border-slate-200 text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <IndianRupee size={16} />
-          Rider payout
-        </Link>
-        <Link
           href="/admin/settings?tab=delivery"
           aria-current={activeTab === 'delivery' ? 'page' : undefined}
           className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all ${
@@ -88,7 +78,7 @@ export default async function AdminSettingsPage({
           }`}
         >
           <Truck size={16} />
-          Delivery &amp; fees
+          Delivery &amp; payouts
         </Link>
         <Link
           href="/admin/settings?tab=payments"
@@ -149,7 +139,6 @@ export default async function AdminSettingsPage({
         </>
       )}
       {activeTab === 'orders' && <OrderSettingsForm />}
-      {activeTab === 'payout' && <PayoutSettingsForm />}
       {activeTab === 'delivery' && <DeliverySettingsForm />}
       {activeTab === 'printer' && <PrinterSettingsTab />}
       {activeTab === 'payments' && <PaymentsSettingsForm />}

@@ -70,9 +70,9 @@ describe('BUG-PROOF BUG-001: simplified batch rule tripKm <= distA + distB', () 
   const distA = haversineKm(RESTO, stopA);
   const distB = haversineKm(RESTO, stopB);
 
-  it('slab sanity: both solo legs sit in the per-km band', () => {
-    expect(calculateDeliveryFee(distA)).toBe(45);
-    expect(calculateDeliveryFee(distB)).toBe(45);
+  it('unified charge sanity: both solo legs use the same customer/rider formula', () => {
+    expect(calculateDeliveryFee(distA)).toBe(58); // round(4.8 × 12)
+    expect(calculateDeliveryFee(distB)).toBe(58);
     expect(calculateRiderPayout(distA)).toBe(58);
     expect(calculateRiderPayout(distB)).toBe(58);
   });

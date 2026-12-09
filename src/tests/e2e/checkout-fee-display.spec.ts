@@ -7,19 +7,13 @@ const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERV
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const SEEDED_FEES = {
-  delivery_fee_upto_2_km: '40',
-  delivery_fee_upto_3_km: '50',
-  delivery_fee_upto_5_km: '60',
-  delivery_fee_after_5_base: '20',
-  delivery_fee_after_5_per_km: '9',
+  delivery_flat_upto_2_km: '40',
+  delivery_per_km_above_2: '12',
 };
 
 const DEFAULT_FEES = {
-  delivery_fee_upto_2_km: '30',
-  delivery_fee_upto_3_km: '35',
-  delivery_fee_upto_5_km: '45',
-  delivery_fee_after_5_base: '15',
-  delivery_fee_after_5_per_km: '7',
+  delivery_flat_upto_2_km: '20',
+  delivery_per_km_above_2: '12',
 };
 
 const ADDRESS_ID = 'e2e-fee-display-address';
@@ -77,13 +71,14 @@ test.describe('Checkout delivery fee display', () => {
     await expect(page.getByTestId(`address-radio-${ADDRESS_ID}`)).toBeVisible({ timeout: 15000 });
     await page.getByTestId(`address-radio-${ADDRESS_ID}`).click();
 
-    await expect(page.getByText('₹50 base fee', { exact: true })).toBeVisible({ timeout: 15000 });
+    // 2.5 km > 2 km -> round(2.5 × ₹12) = ₹30, independently of the ₹40 flat charge.
+    await expect(page.getByText('₹30 base fee', { exact: true })).toBeVisible({ timeout: 15000 });
 
     const feeRow = page
       .getByTestId('bill-details')
       .locator('div.flex.justify-between')
       .filter({ hasText: 'Delivery Fee' });
     await expect(feeRow).toHaveCount(1);
-    await expect(feeRow).toContainText(/₹50(?:\.00)?/);
+    await expect(feeRow).toContainText(/₹30(?:\.00)?/);
   });
 });

@@ -15,12 +15,12 @@ vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ push: mocks
 
 import DeliverySettingsForm from '@/components/admin/DeliverySettingsForm';
 
-describe('DeliverySettingsForm', () => {
+describe('DeliverySettingsForm (merged delivery & payouts)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getAppSettings.mockResolvedValue({
       success: true,
-      data: { delivery_fee_upto_2_km: 30, delivery_fee_upto_3_km: 35, delivery_fee_upto_5_km: 45, delivery_fee_after_5_base: 15, delivery_fee_after_5_per_km: 7 },
+      data: { delivery_flat_upto_2_km: 40, delivery_per_km_above_2: 20 },
     });
     mocks.getRestaurantSettings.mockResolvedValue({
       success: true,
@@ -28,33 +28,48 @@ describe('DeliverySettingsForm', () => {
     });
   });
 
-  it('loads current fees and normalizes HH:MM:SS → HH:MM into the inputs', async () => {
+  it('loads the unified charge and normalizes HH:MM:SS → HH:MM into the inputs', async () => {
     render(<DeliverySettingsForm />);
     await waitFor(() => expect(screen.getByLabelText('Opens at')).toHaveValue('09:00'));
     expect(screen.getByLabelText('Closes at')).toHaveValue('22:00');
-    expect(screen.getByLabelText('Delivery fee up to 3 km')).toHaveValue(35);
+    expect(screen.getByLabelText('Flat charge up to 2 km (₹)')).toHaveValue(40);
+    expect(screen.getByLabelText('Per-km rate above 2 km (₹/km)')).toHaveValue(20);
   });
 
-  it('shows the inline non-monotonic error without calling the server', async () => {
+  it('shows a live preview where the customer charge equals the rider earning', async () => {
     render(<DeliverySettingsForm />);
-    const upTo2 = await screen.findByLabelText('Delivery fee up to 2 km');
-    await waitFor(() => expect(upTo2).toHaveValue(30));
-    fireEvent.change(upTo2, { target: { value: '90' } });
+    const flat = await screen.findByLabelText('Flat charge up to 2 km (₹)');
+    await waitFor(() => expect(flat).toHaveValue(40));
+    expect(screen.getByTestId('fee-preview-2km')).toHaveTextContent('Customer pays ₹40 · Rider earns ₹40');
+    expect(screen.getByTestId('fee-preview-5km')).toHaveTextContent('Customer pays ₹100 · Rider earns ₹100');
+
+    fireEvent.change(flat, { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText('Per-km rate above 2 km (₹/km)'), { target: { value: '12.5' } });
+    expect(screen.getByTestId('fee-preview-2km')).toHaveTextContent('Customer pays ₹25 · Rider earns ₹25');
+    expect(screen.getByTestId('fee-preview-5km')).toHaveTextContent('Customer pays ₹63 · Rider earns ₹63');
+  });
+
+  it('shows the boundary error without calling the server when 2 × rate < flat', async () => {
+    render(<DeliverySettingsForm />);
+    const flat = await screen.findByLabelText('Flat charge up to 2 km (₹)');
+    await waitFor(() => expect(flat).toHaveValue(40));
+    fireEvent.change(flat, { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText('Per-km rate above 2 km (₹/km)'), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('button', { name: /save delivery settings/i }));
-    await waitFor(() => expect(screen.getByText(/non-decreasing|increas/i)).toBeVisible());
+    await waitFor(() => expect(screen.getByText(/at least ₹15\/km/i)).toBeVisible());
     expect(mocks.updateAppSettings).not.toHaveBeenCalled();
     expect(mocks.updateOperatingHours).not.toHaveBeenCalled();
   });
 
-  it('saves fees then hours and toasts both', async () => {
+  it('saves the unified pair then hours', async () => {
     mocks.updateAppSettings.mockResolvedValue({ success: true });
     mocks.updateOperatingHours.mockResolvedValue({ success: true });
     render(<DeliverySettingsForm />);
     await waitFor(() => expect(screen.getByLabelText('Opens at')).toHaveValue('09:00'));
     fireEvent.click(screen.getByRole('button', { name: /save delivery settings/i }));
     await waitFor(() => expect(mocks.updateAppSettings).toHaveBeenCalledWith({
-      delivery_fee_upto_2_km: 30, delivery_fee_upto_3_km: 35, delivery_fee_upto_5_km: 45,
-      delivery_fee_after_5_base: 15, delivery_fee_after_5_per_km: 7,
+      delivery_flat_upto_2_km: 40,
+      delivery_per_km_above_2: 20,
     }));
     expect(mocks.updateOperatingHours).toHaveBeenCalledWith('09:00', '22:00');
     expect(mocks.push).toHaveBeenCalledWith(expect.stringMatching(/saved/i), 'success');

@@ -157,6 +157,7 @@ type ComputedOrderPricing =
       ok: true;
       serverTotal: number;
       deliveryFee: number;
+      riderEarning: number;
       distanceKm: number;
       durationSeconds: number;
       routePolyline: string | null;
@@ -199,7 +200,7 @@ async function computeOrderPricing(
     supabaseAdmin.from('menu_items').select('id, price, name').eq('is_available', true).in('id', menuItemIds),
     supabaseAdmin.from('offers').select('*').eq('active', true),
     supabaseAdmin.from('restaurant_settings').select('min_order_amount, open_time, close_time').eq('id', 1).single(),
-    supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius, delivery_fee_upto_2_km, delivery_fee_upto_3_km, delivery_fee_upto_5_km, delivery_fee_after_5_base, delivery_fee_after_5_per_km').eq('id', 'global').single(),
+    supabaseAdmin.from('app_settings').select('delivery_enabled, max_delivery_radius, delivery_flat_upto_2_km, delivery_per_km_above_2').eq('id', 'global').single(),
     profilePromise,
   ]);
 
@@ -333,6 +334,10 @@ async function computeOrderPricing(
   }
 
   let deliveryFee = calculateDeliveryFee(distanceKm, feeConfig);
+  // Ticket #68 money invariant: the rider earns the calculated charge before
+  // any owner-funded offer discount, and it is frozen onto the order so a
+  // later rate change cannot alter pay for an order already placed.
+  const riderEarning = deliveryFee;
 
   // Enforce max delivery radius
   if (appSettings?.max_delivery_radius && distanceKm > appSettings.max_delivery_radius) {
@@ -359,6 +364,7 @@ async function computeOrderPricing(
     ok: true,
     serverTotal: finalTotal,
     deliveryFee,
+    riderEarning,
     distanceKm,
     durationSeconds,
     routePolyline,
@@ -619,18 +625,30 @@ export async function createOrder(input: OrderInput) {
 
     logger.log(`[createOrder] SUCCESS: Order created atomically in DB with ID: ${orderId}`);
 
-    // Persist the checkout-computed road route with the order so trip start
-    // (ensureOrderRoutePolyline) early-returns instead of paying for a second
-    // Compute Routes call. Best-effort enrichment: if this write fails the
-    // dispatch-time fallback fetch still runs, so never fail the order for it.
-    // route_fetched_at intentionally stays NULL — it marks trip-start fetches.
-    if (pricing.routePolyline) {
-      const { error: routeError } = await supabaseAdmin
+    // Persist the checkout-computed rider earning (ticket #68: the charge is
+    // frozen onto the order, so a later owner rate edit cannot change pay for
+    // an order already placed) and the checkout road route (trip start then
+    // early-returns instead of paying for a second Compute Routes call).
+    // Best-effort enrichment: if the write fails, dispatch still derives pay
+    // from the stored distance, so never fail the order for it.
+    const orderEnrichment: { rider_earning?: number; route_polyline?: string } = {};
+    if (Number.isFinite(pricing.riderEarning) && pricing.riderEarning > 0) {
+      orderEnrichment.rider_earning = pricing.riderEarning;
+    }
+    if (pricing.routePolyline) orderEnrichment.route_polyline = pricing.routePolyline;
+    if (Object.keys(orderEnrichment).length > 0) {
+      let enrichment = supabaseAdmin
         .from('orders')
-        .update({ route_polyline: pricing.routePolyline })
+        .update(orderEnrichment)
         .eq('id', orderId);
-      if (routeError) {
-        logger.warn('[createOrder] route_polyline store failed (non-fatal):', routeError.message);
+      if (orderEnrichment.rider_earning !== undefined) {
+        // An idempotent retry returns the already-created order. Never
+        // overwrite an earning that was frozen at the original price.
+        enrichment = enrichment.is('rider_earning', null);
+      }
+      const { error: enrichmentError } = await enrichment;
+      if (enrichmentError) {
+        logger.warn('[createOrder] order enrichment store failed (non-fatal):', enrichmentError.message);
       }
     }
 

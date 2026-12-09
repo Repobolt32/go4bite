@@ -8,19 +8,13 @@ const supabaseKey =
 let supabase: ReturnType<typeof createClient>;
 
 const FEE_COLUMNS = [
-  'delivery_fee_upto_2_km',
-  'delivery_fee_upto_3_km',
-  'delivery_fee_upto_5_km',
-  'delivery_fee_after_5_base',
-  'delivery_fee_after_5_per_km',
+  'delivery_flat_upto_2_km',
+  'delivery_per_km_above_2',
 ] as const;
 
 const SAVE_NON_DEFAULT = {
-  delivery_fee_upto_2_km: '40',
-  delivery_fee_upto_3_km: '50',
-  delivery_fee_upto_5_km: '60',
-  delivery_fee_after_5_base: '20',
-  delivery_fee_after_5_per_km: '9',
+  delivery_flat_upto_2_km: '40',
+  delivery_per_km_above_2: '20',
 };
 
 let priorFees: Record<string, string | number | null> | null = null;
@@ -69,7 +63,7 @@ test.afterAll(async () => {
   }
 });
 
-test('delivery settings: invalid cadence is rejected, valid save persists, DB reflects it', async ({ page, context }) => {
+test('delivery & payouts settings: invalid charge is rejected, valid save persists, DB reflects it', async ({ page, context }) => {
   test.setTimeout(180_000);
 
   await context.addCookies([
@@ -78,23 +72,24 @@ test('delivery settings: invalid cadence is rejected, valid save persists, DB re
 
   await page.goto('/admin/settings?tab=delivery');
   await expect(page.getByRole('button', { name: /save delivery settings/i })).toBeVisible();
-  await expect(page.getByLabel('Delivery fee up to 3 km')).toHaveValue('50', { timeout: 90_000 });
+  await expect(page.getByLabel('Per-km rate above 2 km (₹/km)')).toHaveValue('20', { timeout: 90_000 });
 
-  await page.getByLabel('Delivery fee up to 2 km').fill('90');
+  // 2 × 20 = 40 < 90: the rate would undercut the flat charge just past 2 km.
+  await page.getByLabel('Flat charge up to 2 km (₹)').fill('90');
   await page.getByRole('button', { name: /save delivery settings/i }).click();
-  await expect(page.locator('p[role="alert"]')).toContainText(/monotonic|non-decreasing|Fee slabs/i);
+  await expect(page.locator('p[role="alert"]')).toContainText(/at least ₹45\/km|never pays less/i);
   await expect
     .poll(async () => {
       const { data } = await supabase
         .from('app_settings')
-        .select('delivery_fee_upto_2_km')
+        .select('delivery_flat_upto_2_km')
         .eq('id', 'global')
         .single();
-      return Number(data?.delivery_fee_upto_2_km);
+      return Number(data?.delivery_flat_upto_2_km);
     })
     .toBe(40);
 
-  await page.getByLabel('Delivery fee up to 2 km').fill('40');
+  await page.getByLabel('Flat charge up to 2 km (₹)').fill('40');
   await page.getByRole('button', { name: /save delivery settings/i }).click();
   await expect(page.getByText('Delivery settings saved.')).toBeVisible({ timeout: 60_000 });
 
@@ -105,16 +100,10 @@ test('delivery settings: invalid cadence is rejected, valid save persists, DB re
     .single();
   if (error) throw new Error(`Failed to read app_settings fees: ${error.message}`);
   expect({
-    delivery_fee_upto_2_km: Number(data?.delivery_fee_upto_2_km),
-    delivery_fee_upto_3_km: Number(data?.delivery_fee_upto_3_km),
-    delivery_fee_upto_5_km: Number(data?.delivery_fee_upto_5_km),
-    delivery_fee_after_5_base: Number(data?.delivery_fee_after_5_base),
-    delivery_fee_after_5_per_km: Number(data?.delivery_fee_after_5_per_km),
+    delivery_flat_upto_2_km: Number(data?.delivery_flat_upto_2_km),
+    delivery_per_km_above_2: Number(data?.delivery_per_km_above_2),
   }).toEqual({
-    delivery_fee_upto_2_km: 40,
-    delivery_fee_upto_3_km: 50,
-    delivery_fee_upto_5_km: 60,
-    delivery_fee_after_5_base: 20,
-    delivery_fee_after_5_per_km: 9,
+    delivery_flat_upto_2_km: 40,
+    delivery_per_km_above_2: 20,
   });
 });

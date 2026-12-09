@@ -193,11 +193,10 @@ describe('quoteOrder (price preview — no DB write)', () => {
     if (!result.success) expect(result.error).toBe('Invalid menu items: Pizza');
   });
 
-  it('VC-1: a custom app_settings fee row overrides the default slabs', async () => {
+  it('VC-1: a custom app_settings delivery charge overrides the defaults', async () => {
     const row = {
       delivery_enabled: true, max_delivery_radius: 50,
-      delivery_fee_upto_2_km: '40', delivery_fee_upto_3_km: '50', delivery_fee_upto_5_km: '60',
-      delivery_fee_after_5_base: '20', delivery_fee_after_5_per_km: '9',
+      delivery_flat_upto_2_km: '40', delivery_per_km_above_2: '12',
     };
     svc.from.mockImplementation((table: string) => {
       if (table === 'app_settings')
@@ -209,7 +208,7 @@ describe('quoteOrder (price preview — no DB write)', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.distance_km).toBe(4);
-      expect(result.data.delivery_fee).toBe(60);
+      expect(result.data.delivery_fee).toBe(48); // round(4 × 12)
     }
   });
 });

@@ -152,6 +152,11 @@ describe('Open Bugs Verification (T-006, T-010, T-011, T-012, T-015, T-019)', ()
                 maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
               }),
             }),
+            update: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                is: vi.fn().mockResolvedValue({ error: null }),
+              }),
+            }),
           };
         }
         if (table === 'menu_items') {

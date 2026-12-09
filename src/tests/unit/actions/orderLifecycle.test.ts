@@ -36,9 +36,8 @@ const refundMocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/riderPayoutConfig', () => ({
   getRiderPayoutConfig: vi.fn().mockResolvedValue({
-    upTo2Km: 30,
-    upTo3_5Km: 40,
-    perKmRate: 12,
+    flatUpTo2Km: 20,
+    perKmAbove2: 12,
   }),
 }));
 
@@ -1143,8 +1142,8 @@ describe('Order Lifecycle State Machine Tests', () => {
 
       const result = await riderAcceptOrder('valid_token', VALID_ORDER_ID, VALID_RIDER_ID);
       expect(result.success).toBe(true);
-      // payout slab for 5.2 km = ceil(12 × 5.2) = 63
-      expect((result as { earning: number }).earning).toBe(63);
+      // unified charge for 5.2 km = round(12 × 5.2) = 62
+      expect((result as { earning: number }).earning).toBe(62);
     });
 
     it('should reject if order already taken (no rows updated)', async () => {

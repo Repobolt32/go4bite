@@ -141,72 +141,51 @@ describe('settingsActions', () => {
       expect(res.success).toBe(false);
     });
 
-    it('saves all three payout fields together', async () => {
+    it('saves both unified delivery-charge fields together', async () => {
       vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
       mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
       const result = await updateAppSettings({
-        rider_pay_up_to_2_km: 30,
-        rider_pay_up_to_3_5_km: 40,
-        rider_pay_per_km: 12,
+        delivery_flat_upto_2_km: 40,
+        delivery_per_km_above_2: 20,
       });
       expect(result.success).toBe(true);
       expect(mocks.mockUpdate.mock.calls[0][0]).toMatchObject({
-        rider_pay_up_to_2_km: 30,
-        rider_pay_up_to_3_5_km: 40,
-        rider_pay_per_km: 12,
+        delivery_flat_upto_2_km: '40',
+        delivery_per_km_above_2: '20',
       });
     });
 
-    it('rejects a partial payout update', async () => {
+    it('rejects a partial delivery-charge update', async () => {
       vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
-      const result = await updateAppSettings({ rider_pay_up_to_2_km: 30 });
+      const result = await updateAppSettings({ delivery_flat_upto_2_km: 40 });
       expect(result.success).toBe(false);
-      expect(result.error).toBe('All three rider payout fields are required together.');
+      expect(result.error).toBe('Both delivery charge fields are required together.');
       expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
 
-    it('rejects a per-km rate that undercuts the 3.5 km slab', async () => {
+    it('rejects a rate that undercuts the flat charge just past 2 km', async () => {
       vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
       const result = await updateAppSettings({
-        rider_pay_up_to_2_km: 30,
-        rider_pay_up_to_3_5_km: 40,
-        rider_pay_per_km: 11,
+        delivery_flat_upto_2_km: 20,
+        delivery_per_km_above_2: 9,
       });
       expect(result.success).toBe(false);
-      expect(result.error).toContain('at least ₹12/km');
+      expect(result.error).toContain('at least ₹10/km');
       expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
 
-    it('saves all five delivery fee fields together', async () => {
+    it('never writes the retired slab/payout columns', async () => {
       vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
       mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
-      const result = await updateAppSettings({
-        delivery_fee_upto_2_km: 40, delivery_fee_upto_3_km: 50, delivery_fee_upto_5_km: 60,
-        delivery_fee_after_5_base: 20, delivery_fee_after_5_per_km: 9,
+      await updateAppSettings({
+        delivery_flat_upto_2_km: 20,
+        delivery_per_km_above_2: 12,
       });
-      expect(result.success).toBe(true);
-      expect(mocks.mockUpdate.mock.calls[0][0]).toMatchObject({
-        delivery_fee_upto_2_km: '40', delivery_fee_upto_3_km: '50', delivery_fee_upto_5_km: '60',
-        delivery_fee_after_5_base: '20', delivery_fee_after_5_per_km: '9',
-      });
-    });
-
-    it('rejects a partial fee update', async () => {
-      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
-      const result = await updateAppSettings({ delivery_fee_upto_2_km: 40 });
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('All five delivery fee fields are required together.');
-      expect(mocks.mockUpdate).not.toHaveBeenCalled();
-    });
-
-    it('rejects a non-monotonic fee ladder before any DB write', async () => {
-      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
-      const result = await updateAppSettings({
-        delivery_fee_upto_2_km: 60, delivery_fee_upto_3_km: 50, delivery_fee_upto_5_km: 45,
-        delivery_fee_after_5_base: 20, delivery_fee_after_5_per_km: 9,
-      });
-      expect(result.success).toBe(false);
-      expect(mocks.mockUpdate).not.toHaveBeenCalled();
+      const payload = mocks.mockUpdate.mock.calls[0][0] as Record<string, unknown>;
+      expect(payload).not.toHaveProperty('delivery_fee_upto_2_km');
+      expect(payload).not.toHaveProperty('delivery_fee_after_5_base');
+      expect(payload).not.toHaveProperty('rider_pay_up_to_2_km');
+      expect(payload).not.toHaveProperty('rider_pay_per_km');
     });
   });
 });

@@ -52,6 +52,39 @@ describe('HUNT-021 — fresh-DB bootstrap', () => {
       expect(total).toBeGreaterThan(50);
       expect(applied).toBe(total);
 
+      // Ticket #68: the unified delivery charge is additive on the same
+      // app_settings row checkout and rider pay read, with neutral defaults
+      // and the boundary constraint enforced by the database itself.
+      const unified = await client.query<{ column_name: string; column_default: string | null }>(
+        `SELECT column_name, column_default
+           FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'app_settings'
+            AND column_name IN ('delivery_flat_upto_2_km', 'delivery_per_km_above_2')`,
+      );
+      const unifiedDefaults = Object.fromEntries(
+        unified.rows.map((row) => [row.column_name, Number(row.column_default)]),
+      );
+      expect(unifiedDefaults).toEqual({ delivery_flat_upto_2_km: 20, delivery_per_km_above_2: 12 });
+
+      await expect(
+        client.query("UPDATE public.app_settings SET delivery_flat_upto_2_km = 10001 WHERE id = 'global'"),
+      ).rejects.toThrow(/chk_app_settings_unified_delivery/);
+      await expect(
+        client.query("UPDATE public.app_settings SET delivery_flat_upto_2_km = 0 WHERE id = 'global'"),
+      ).rejects.toThrow(/chk_app_settings_unified_delivery/);
+      await expect(
+        client.query("UPDATE public.app_settings SET delivery_flat_upto_2_km = 20, delivery_per_km_above_2 = 9 WHERE id = 'global'"),
+      ).rejects.toThrow(/chk_app_settings_unified_delivery/);
+
+      // Non-destructive: the retired slab/payout columns still exist.
+      const legacy = await client.query<{ count: string }>(
+        `SELECT count(*)::text AS count
+           FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'app_settings'
+            AND column_name IN ('delivery_fee_upto_2_km', 'rider_pay_per_km')`,
+      );
+      expect(legacy.rows[0]?.count).toBe('2');
+
       // P14: a table created after all migrations must be deny-by-default for
       // the public client roles. The old default ACL granted anon SELECT to
       // every future table, so this canary was world-readable without RLS.
