@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { getRestaurantProfile, saveRestaurantProfile } from '@/app/actions/restaurantProfileActions';
 import { useToast } from '@/components/ui/ToastProvider';
+import VisitingCardPreview from './VisitingCardPreview';
 
 export default function RestaurantInfoForm() {
   const { push } = useToast();
@@ -276,6 +277,18 @@ export default function RestaurantInfoForm() {
               className="w-full mt-1 p-3 border border-slate-200 rounded-xl text-slate-900"
             />
           </label>
+
+          <VisitingCardPreview
+            profile={{
+              name,
+              phone,
+              visitingCardAddress,
+              address,
+              city,
+              state: stateVal,
+              pincode,
+            }}
+          />
         </div>
       </section>
 
