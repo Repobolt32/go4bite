@@ -513,7 +513,11 @@ test.describe.serial('Post-hoc merge E2E', () => {
       await dialog.accept();
     });
 
+    // Payouts live on the settlements route; the orders dashboard no longer
+    // renders the panel (issue #67). ownerPage() mints the admin session.
     await ownerPage(page, `${TAG}_M1`);
+    await page.goto('/admin/settlements');
+    await expect(page.locator('h1')).toContainText('Rider Settlements');
     await expect(page.locator('text=Rider Payouts (This Week)')).toBeVisible({
       timeout: 30000,
     });

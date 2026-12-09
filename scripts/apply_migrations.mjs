@@ -116,6 +116,7 @@ async function main() {
   'supabase/migrations/20261206000000_penalty_carry_forward.sql',
   'supabase/migrations/20261206000001_order_friendly_id.sql',
   'supabase/migrations/20261206000002_orders_paid_at.sql',
+  'supabase/migrations/20261209000000_unified_delivery_charge.sql',
   'supabase/migrations/20261209000002_visiting_card_address.sql',
 ];
 

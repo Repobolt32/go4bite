@@ -81,7 +81,7 @@ describe('VC-5.1: delivery fee follows the verified address, not a spoofed pin',
   });
 
   it('prices from the verified address distance when the pin is at the restaurant but the address is 15 km away', async () => {
-    // Pin triggers the 0.01 km proximity override (₹30 slab)…
+    // Pin triggers the 0.01 km proximity override (₹20 flat charge)…
     mocks.getGoogleMapsRouteData.mockResolvedValue({ distanceKm: 0.01, durationSeconds: 60, polyline: null });
     // …but the typed address is really 15 km away.
     mocks.getGoogleMapsRouteDataForAddress.mockResolvedValue({ distanceKm: 15, durationSeconds: 1800, polyline: 'abc' });
@@ -91,8 +91,8 @@ describe('VC-5.1: delivery fee follows the verified address, not a spoofed pin',
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.data.distance_km).toBeCloseTo(15, 5);
-      // 15 + ceil(15)*7 = 120, never the ₹30 cheat slab.
-      expect(res.data.delivery_fee).toBe(120);
+      // round(15 * 12) = 180, never the ₹20 flat charge.
+      expect(res.data.delivery_fee).toBe(180);
     }
   });
 
@@ -104,7 +104,7 @@ describe('VC-5.1: delivery fee follows the verified address, not a spoofed pin',
 
     expect(res.success).toBe(true);
     if (res.success) {
-      expect(res.data.delivery_fee).toBe(30);
+      expect(res.data.delivery_fee).toBe(20);
     }
   });
 

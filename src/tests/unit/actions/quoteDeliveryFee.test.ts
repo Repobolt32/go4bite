@@ -24,10 +24,10 @@ vi.mock('@/lib/restoLocation', () => ({
 }));
 vi.mock('@/lib/deliveryFeeConfig', () => ({
   getDeliveryFeeConfig: vi.fn(async () => ({
-    upTo2Km: 30, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7,
+    flatUpTo2Km: 20, perKmAbove2: 12,
   })),
   getCachedDeliveryFeeConfig: vi.fn(async () => ({
-    upTo2Km: 30, upTo3Km: 35, upTo5Km: 45, after5Base: 15, after5PerKm: 7,
+    flatUpTo2Km: 20, perKmAbove2: 12,
   })),
   getCachedMaxDeliveryRadiusKm: vi.fn(async () => null),
 }));
@@ -37,8 +37,8 @@ import { getCachedDeliveryFeeConfig, getCachedMaxDeliveryRadiusKm } from '@/lib/
 import { quoteDeliveryFee } from '@/app/actions/distanceActions';
 import { clearTripRouteCaches } from '@/lib/tripRouteCache';
 
-// Real slab math is exercised (no pricing mock):
-// calculateDeliveryFee(5.53) = 15 + ceil(5.53)*7 = 57; 0.01 km -> 30.
+// Real unified math is exercised (no pricing mock):
+// calculateDeliveryFee(5.53) = round(5.53 * 12) = 66; 0.01 km -> 20.
 describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
   beforeEach(() => {
     rateLimitState.allow = true;
@@ -54,15 +54,15 @@ describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('returns the server road distance and the slab fee (VC-4 happy path)', async () => {
+  it('returns the server road distance and the unified fee (VC-4 happy path)', async () => {
     const res = await quoteDeliveryFee(28.7041, 77.1025);
-    expect(res).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 57 } });
+    expect(res).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 66 } });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('near-restaurant pin uses the proximity override (0.01 km -> lowest slab)', async () => {
+  it('near-restaurant pin uses the proximity override (0.01 km -> flat <= 2 km charge)', async () => {
     const res = await quoteDeliveryFee(24.79747, 85.01003);
-    expect(res).toEqual({ success: true, data: { distanceKm: 0.01, deliveryFee: 30 } });
+    expect(res).toEqual({ success: true, data: { distanceKm: 0.01, deliveryFee: 20 } });
     expect(fetchMock).not.toHaveBeenCalled(); // proximity shortcut, no billable call
   });
 
@@ -70,7 +70,7 @@ describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
     const first = await quoteDeliveryFee(28.7041, 77.1025);
     const second = await quoteDeliveryFee(28.7041, 77.1025);
 
-    expect(first).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 57 } });
+    expect(first).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 66 } });
     expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -105,12 +105,12 @@ describe('quoteDeliveryFee (read-only distance+fee preview)', () => {
     }
   });
 
-  it('custom fee config threads through the quote (5.53 km -> 74, not default 57)', async () => {
+  it('custom fee config threads through the quote (5.53 km -> 111, not default 66)', async () => {
     vi.mocked(getCachedDeliveryFeeConfig).mockResolvedValueOnce({
-      upTo2Km: 40, upTo3Km: 50, upTo5Km: 60, after5Base: 20, after5PerKm: 9,
+      flatUpTo2Km: 30, perKmAbove2: 20,
     });
     const res = await quoteDeliveryFee(28.7041, 77.1025);
-    expect(res).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 74 } });
+    expect(res).toEqual({ success: true, data: { distanceKm: 5.53, deliveryFee: 111 } });
   });
 
   it('rejects invalid coordinates before any route call', async () => {

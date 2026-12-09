@@ -41,11 +41,8 @@ vi.mock('@/lib/validation', () => ({
 
 vi.mock('@/lib/riderPayoutConfig', () => ({
   getRiderPayoutConfig: vi.fn().mockResolvedValue({
-    upto2km: 30,
-    upto3km: 35,
-    upto5km: 45,
-    after5Base: 45,
-    after5PerKm: 8,
+    flatUpTo2Km: 20,
+    perKmAbove2: 12,
   }),
 }));
 

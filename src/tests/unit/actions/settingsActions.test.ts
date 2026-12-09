@@ -73,8 +73,6 @@ describe('settingsActions', () => {
 
     it('BUG-002: rate-limits anonymous calls per trusted IP before touching the DB', async () => {
       mocks.mockSelect.mockReturnValue({ eq: () => ({ single: () => Promise.resolve({ data: { id: 'global', max_delivery_radius: 15, delivery_enabled: true }, error: null }) }) });
-      // getClientIp trusts x-real-ip only on Vercel (BUG-008) — simulate that
-      // so the key assertion proves the trusted-IP path.
       process.env.VERCEL = '1';
       try {
         const result = await getAppSettings();
@@ -97,7 +95,6 @@ describe('settingsActions', () => {
   });
 
   describe('updateAppSettings', () => {
-    // Tracer bullet: must reject unauthenticated requests
     it('should reject update without admin session', async () => {
       vi.mocked(verifyAdminSession).mockResolvedValue({ success: false, error: 'Unauthorized: admin session required' });
       const result = await updateAppSettings({ max_delivery_radius: 20 });
@@ -141,71 +138,36 @@ describe('settingsActions', () => {
       expect(res.success).toBe(false);
     });
 
-    it('saves all three payout fields together', async () => {
+    it('saves the unified delivery rate pair together', async () => {
       vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
       mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
       const result = await updateAppSettings({
-        rider_pay_up_to_2_km: 30,
-        rider_pay_up_to_3_5_km: 40,
-        rider_pay_per_km: 12,
+        delivery_flat_upto_2_km: 25,
+        delivery_per_km_above_2: 15,
       });
       expect(result.success).toBe(true);
       expect(mocks.mockUpdate.mock.calls[0][0]).toMatchObject({
-        rider_pay_up_to_2_km: 30,
-        rider_pay_up_to_3_5_km: 40,
-        rider_pay_per_km: 12,
+        delivery_flat_upto_2_km: 25,
+        delivery_per_km_above_2: 15,
       });
     });
 
-    it('rejects a partial payout update', async () => {
+    it('rejects a partial unified rate update', async () => {
       vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
-      const result = await updateAppSettings({ rider_pay_up_to_2_km: 30 });
+      const result = await updateAppSettings({ delivery_flat_upto_2_km: 25 });
       expect(result.success).toBe(false);
-      expect(result.error).toBe('All three rider payout fields are required together.');
+      expect(result.error).toBe('Both delivery rate fields are required together.');
       expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
 
-    it('rejects a per-km rate that undercuts the 3.5 km slab', async () => {
+    it('rejects 2 * rate < flat before any DB write', async () => {
       vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
       const result = await updateAppSettings({
-        rider_pay_up_to_2_km: 30,
-        rider_pay_up_to_3_5_km: 40,
-        rider_pay_per_km: 11,
+        delivery_flat_upto_2_km: 20,
+        delivery_per_km_above_2: 9,
       });
       expect(result.success).toBe(false);
-      expect(result.error).toContain('at least ₹12/km');
-      expect(mocks.mockUpdate).not.toHaveBeenCalled();
-    });
-
-    it('saves all five delivery fee fields together', async () => {
-      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
-      mocks.mockEq.mockReturnValue(Promise.resolve({ error: null }));
-      const result = await updateAppSettings({
-        delivery_fee_upto_2_km: 40, delivery_fee_upto_3_km: 50, delivery_fee_upto_5_km: 60,
-        delivery_fee_after_5_base: 20, delivery_fee_after_5_per_km: 9,
-      });
-      expect(result.success).toBe(true);
-      expect(mocks.mockUpdate.mock.calls[0][0]).toMatchObject({
-        delivery_fee_upto_2_km: '40', delivery_fee_upto_3_km: '50', delivery_fee_upto_5_km: '60',
-        delivery_fee_after_5_base: '20', delivery_fee_after_5_per_km: '9',
-      });
-    });
-
-    it('rejects a partial fee update', async () => {
-      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
-      const result = await updateAppSettings({ delivery_fee_upto_2_km: 40 });
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('All five delivery fee fields are required together.');
-      expect(mocks.mockUpdate).not.toHaveBeenCalled();
-    });
-
-    it('rejects a non-monotonic fee ladder before any DB write', async () => {
-      vi.mocked(verifyAdminSession).mockResolvedValue({ success: true });
-      const result = await updateAppSettings({
-        delivery_fee_upto_2_km: 60, delivery_fee_upto_3_km: 50, delivery_fee_upto_5_km: 45,
-        delivery_fee_after_5_base: 20, delivery_fee_after_5_per_km: 9,
-      });
-      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/at least ₹10\/km/i);
       expect(mocks.mockUpdate).not.toHaveBeenCalled();
     });
   });

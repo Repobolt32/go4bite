@@ -7,32 +7,27 @@ import {
   validateRiderPayoutConfig,
   type RiderPayoutConfig,
 } from '@/lib/riderPayout';
+import { calculateDeliveryFee } from '@/lib/deliveryFee';
 
 describe('calculateRiderPayout', () => {
-  it('pays the <=2 km slab at and below 2 km', () => {
-    expect(calculateRiderPayout(0)).toBe(30);
-    expect(calculateRiderPayout(1.5)).toBe(30);
-    expect(calculateRiderPayout(2)).toBe(30);
+  it('matches calculateDeliveryFee identically across distances and custom configs', () => {
+    const distances = [0, 1.5, 2.0, 2.01, 2.1, 3.3, 5.01, 7.2, 210];
+    for (const d of distances) {
+      expect(calculateRiderPayout(d)).toBe(calculateDeliveryFee(d));
+    }
+
+    const config: RiderPayoutConfig = { flatUpTo2Km: 30, perKmAbove2: 20 };
+    expect(calculateRiderPayout(1, config)).toBe(30);
+    expect(calculateRiderPayout(3.3, config)).toBe(66);
+    expect(calculateRiderPayout(3.3, config)).toBe(calculateDeliveryFee(3.3, config));
   });
 
-  it('pays the 2-3.5 km slab above 2 km and at 3.5 km', () => {
-    expect(calculateRiderPayout(2.01)).toBe(40);
-    expect(calculateRiderPayout(2.5)).toBe(40);
-    expect(calculateRiderPayout(3.5)).toBe(40);
-  });
-
-  it('pays rate x total km above 3.5 km, rounded up', () => {
-    expect(calculateRiderPayout(3.51)).toBe(43);
-    expect(calculateRiderPayout(5)).toBe(60);
-    expect(calculateRiderPayout(7.2)).toBe(87);
-    expect(calculateRiderPayout(210)).toBe(2520);
-  });
-
-  it('uses the provided config', () => {
-    const config: RiderPayoutConfig = { upTo2Km: 25, upTo3_5Km: 45, perKmRate: 15 };
-    expect(calculateRiderPayout(1, config)).toBe(25);
-    expect(calculateRiderPayout(3, config)).toBe(45);
-    expect(calculateRiderPayout(4, config)).toBe(60);
+  it('matches the #68 worked verification table', () => {
+    expect(calculateRiderPayout(2.0)).toBe(20);
+    expect(calculateRiderPayout(2.01)).toBe(24);
+    expect(calculateRiderPayout(2.1)).toBe(25);
+    expect(calculateRiderPayout(3.3)).toBe(40);
+    expect(calculateRiderPayout(5.01)).toBe(60);
   });
 
   it('rejects invalid distances', () => {
@@ -43,40 +38,25 @@ describe('calculateRiderPayout', () => {
 });
 
 describe('validateRiderPayoutConfig', () => {
-  it('accepts the defaults', () => {
+  it('accepts the defaults and rejects boundary drops (2 * rate < flat)', () => {
     expect(validateRiderPayoutConfig(DEFAULT_RIDER_PAYOUT)).toBeNull();
-  });
-
-  it('requires whole rupees in range', () => {
-    expect(validateRiderPayoutConfig({ upTo2Km: 0, upTo3_5Km: 40, perKmRate: 12 })).toMatch(/2 km/);
-    expect(validateRiderPayoutConfig({ upTo2Km: 30.5, upTo3_5Km: 40, perKmRate: 12 })).toMatch(/2 km/);
-    expect(validateRiderPayoutConfig({ upTo2Km: 30, upTo3_5Km: 40, perKmRate: 1001 })).toMatch(/Per-km/);
-  });
-
-  it('rejects a per-km rate that undercuts the 3.5 km slab', () => {
-    expect(validateRiderPayoutConfig({ upTo2Km: 30, upTo3_5Km: 40, perKmRate: 11 }))
-      .toBe('Per-km rate must be at least ₹12/km so a 3.5 km trip never pays less than ₹40.');
-    expect(validateRiderPayoutConfig({ upTo2Km: 30, upTo3_5Km: 45, perKmRate: 12 })).not.toBeNull();
-    expect(validateRiderPayoutConfig({ upTo2Km: 30, upTo3_5Km: 42, perKmRate: 12 })).toBeNull();
+    expect(validateRiderPayoutConfig({ flatUpTo2Km: 20, perKmAbove2: 9 })).toMatch(/at least ₹10\/km/i);
+    expect(validateRiderPayoutConfig({ flatUpTo2Km: 20, perKmAbove2: 10 })).toBeNull();
   });
 });
 
 describe('payoutConfigFromRow', () => {
-  it('maps DB column names', () => {
+  it('maps unified DB column names and falls back on invalid rows', () => {
     expect(payoutConfigFromRow({
-      rider_pay_up_to_2_km: 25,
-      rider_pay_up_to_3_5_km: 45,
-      rider_pay_per_km: 15,
-    })).toEqual({ upTo2Km: 25, upTo3_5Km: 45, perKmRate: 15 });
-  });
+      delivery_flat_upto_2_km: 25,
+      delivery_per_km_above_2: 15,
+    })).toEqual({ flatUpTo2Km: 25, perKmAbove2: 15 });
 
-  it('falls back to defaults for null, missing, or invalid rows', () => {
     expect(payoutConfigFromRow(null)).toEqual(DEFAULT_RIDER_PAYOUT);
     expect(payoutConfigFromRow({})).toEqual(DEFAULT_RIDER_PAYOUT);
     expect(payoutConfigFromRow({
-      rider_pay_up_to_2_km: 30,
-      rider_pay_up_to_3_5_km: 40,
-      rider_pay_per_km: 1,
+      delivery_flat_upto_2_km: 30,
+      delivery_per_km_above_2: 10,
     })).toEqual(DEFAULT_RIDER_PAYOUT);
   });
 });

@@ -62,7 +62,7 @@ describe('dissolveBatchForOrder', () => {
     vi.clearAllMocks();
     mocks.mockGetResto.mockResolvedValue({ lat: 24.79, lng: 85.01 });
     mocks.mockRoute.mockResolvedValue({ distanceKm: 3, durationSeconds: 600, polyline: null });
-    mocks.mockPayoutConfig.mockResolvedValue({ upTo2Km: 30, upTo3_5Km: 40, perKmRate: 12 });
+    mocks.mockPayoutConfig.mockResolvedValue({ flatUpTo2Km: 20, perKmAbove2: 12 });
     mocks.mockRpc.mockResolvedValue({ error: null });
   });
 
@@ -96,7 +96,7 @@ describe('dissolveBatchForOrder', () => {
     expect(result).toEqual({ success: true });
     expect(mocks.mockRpc).toHaveBeenCalledWith('dissolve_batch', {
       p_order_id: ORDER_ID,
-      p_survivor_earning: 30,
+      p_survivor_earning: 20,
       p_solo_duration_seconds: Math.round(estimate.durationSeconds),
       p_solo_eta_minutes: Math.ceil(Math.round(estimate.durationSeconds) / 60),
     });

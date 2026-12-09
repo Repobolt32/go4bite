@@ -469,8 +469,8 @@ authMocks.verifyCustomerSession.mockReset();
       expect(result.success).toBe(true);
 
       const rpcCall = mocks.mockRpc.mock.calls[0][1];
-      // 2.5km â†’ delivery fee = 35 (UPTO_3KM slab)
-      expect(rpcCall.p_order.delivery_fee).toBe(35);
+      // 2.5km → delivery fee = 30 (round(2.5 * 12))
+      expect(rpcCall.p_order.delivery_fee).toBe(30);
     });
 
     it('should not apply expired offers', async () => {
@@ -505,7 +505,7 @@ authMocks.verifyCustomerSession.mockReset();
 
       const rpcCall = mocks.mockRpc.mock.calls[0][1];
       expect(rpcCall.p_order.discount_amount).toBe(0);
-      expect(rpcCall.p_order.delivery_fee).toBe(35);
+      expect(rpcCall.p_order.delivery_fee).toBe(30);
       expect(rpcCall.p_order.applied_offers).toBeNull();
     });
 
@@ -1178,7 +1178,7 @@ authMocks.verifyCustomerSession.mockReset();
 
       expect(result.success).toBe(true);
       const rpcCall = mocks.mockRpc.mock.calls[0][1];
-      expect(rpcCall.p_order.total_amount).toBe(435); // 400 items + 35 delivery fee (2.5km mock)
+      expect(rpcCall.p_order.total_amount).toBe(430); // 400 items + 30 delivery fee (2.5km mock)
     });
 
     it('should reject order with zero quantity item', async () => {
