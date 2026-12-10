@@ -6,8 +6,15 @@ test.use({ baseURL: LICENSE_BASE_URL });
 test.describe.configure({ mode: 'serial' });
 
 test.describe('checkout blocked when license is locked', () => {
+  test.skip(
+    !process.env.NEXT_PUBLIC_LICENSE_URL || !process.env.CENTRAL_SUPABASE_SERVICE_ROLE_KEY,
+    'License-lock E2E needs the central license server env; run it where those secrets exist.',
+  );
+
   test.afterAll(async () => {
-    await restoreLicense();
+    if (process.env.NEXT_PUBLIC_LICENSE_URL && process.env.CENTRAL_SUPABASE_SERVICE_ROLE_KEY) {
+      await restoreLicense();
+    }
   });
 
   test('locked from the start → customer sees the call-the-restaurant lock, never a silent hang', async ({ page }) => {
