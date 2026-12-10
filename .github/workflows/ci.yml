@@ -43,6 +43,7 @@ jobs:
       - name: Restore embedded-postgres native symlinks
         run: npm rebuild @embedded-postgres/linux-x64
       - run: npm run lint
+      - run: npm run typecheck
       - run: npm run verify:static
       - run: npm run test
       - run: npm run build
