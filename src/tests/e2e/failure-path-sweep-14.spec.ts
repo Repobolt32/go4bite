@@ -80,7 +80,9 @@ test.describe('1.4 distance service unavailable (keyless server)', () => {
       await expect(page.locator('input[name="lat"]')).toHaveCount(1);
       // Server is the gate: rejects instead of writing a zero-fee order.
       await page.locator('button:has-text("Cash on Delivery")').click();
-      await expect(page.locator('text=/unable to calculate delivery route/i')).toBeVisible({ timeout: 60000 });
+      await expect(
+        page.getByText('Unable to calculate delivery route. Please try again.', { exact: true }),
+      ).toBeVisible({ timeout: 60000 });
       expect(page.url()).toContain('/checkout');
       expect(page.url()).not.toContain('/checkout/success');
       expect(await ordersByPhone(phone)).toHaveLength(0);
