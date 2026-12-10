@@ -8,7 +8,7 @@ name: Agent Review
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 concurrency:
   group: agent-review-${{ github.event.pull_request.number }}
