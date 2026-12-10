@@ -53,6 +53,11 @@ jobs:
     if: ${{ vars.E2E_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Smoke and integration share one mutable database. Serialize them across
+    # every run so two PRs can never mutate it at the same time.
+    concurrency:
+      group: e2e-shared-db
+      cancel-in-progress: false
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
@@ -77,8 +82,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:e2e:install
       - run: npm run test:e2e:smoke
+      # Artifacts are public on a public repo. Playwright traces can contain
+      # auth cookies and request bodies, so upload them only while private.
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && github.event.repository.private == true
         with:
           name: playwright-smoke-report
           path: |
@@ -91,6 +98,9 @@ jobs:
     if: ${{ vars.INTEGRATION_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: e2e-shared-db
+      cancel-in-progress: false
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
