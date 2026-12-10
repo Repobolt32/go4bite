@@ -110,6 +110,74 @@ jobs:
             test-results/
           retention-days: 7
 
+  full-e2e:
+    name: Playwright full suite (nightly)
+    # Not a PR gate: the suite takes ~40-50 minutes and mutates the shared
+    # database. Runs nightly and on manual dispatch. Expect red until the
+    # residual E2E tickets (#3, #4, #83-#87) are fixed.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: e2e-shared-db
+      cancel-in-progress: false
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      E2E_VERIFICATION_SECRET: ${{ secrets.E2E_VERIFICATION_SECRET }}
+      NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+      GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+      RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
+      RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
+      RAZORPAY_WEBHOOK_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
+      # Inert E2E-only value: without it /api/health reports degraded (503).
+      CRON_SECRET: ci-e2e-cron-secret-not-used-in-production
+      NEXT_PUBLIC_ENABLE_COD: 'true'
+      NEXT_PUBLIC_RESTO_ID: ${{ vars.NEXT_PUBLIC_RESTO_ID }}
+      NEXT_PUBLIC_RESTO_NAME: ${{ vars.NEXT_PUBLIC_RESTO_NAME }}
+      NEXT_PUBLIC_RESTO_TAGLINE: ${{ vars.NEXT_PUBLIC_RESTO_TAGLINE }}
+      NEXT_PUBLIC_RESTO_PHONE: ${{ vars.NEXT_PUBLIC_RESTO_PHONE }}
+      NEXT_PUBLIC_RESTO_CITY: ${{ vars.NEXT_PUBLIC_RESTO_CITY }}
+      NEXT_PUBLIC_RESTO_LAT: ${{ vars.NEXT_PUBLIC_RESTO_LAT }}
+      NEXT_PUBLIC_RESTO_LNG: ${{ vars.NEXT_PUBLIC_RESTO_LNG }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Preflight — E2E secrets present
+        run: |
+          missing=""
+          for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY \
+            SUPABASE_SECRET_KEY SUPABASE_DB_URL ADMIN_PASSWORD JWT_SECRET \
+            E2E_VERIFICATION_SECRET RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET \
+            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY NEXT_PUBLIC_RESTO_ID; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing — add them before dispatching this job."
+            exit 1
+          fi
+      - run: npm ci --ignore-scripts
+      - run: npm run test:e2e:install
+      - run: npm run test:e2e:full
+      # Public artifacts can contain auth cookies and request bodies.
+      - uses: actions/upload-artifact@v4
+        if: failure() && github.event.repository.private == true
+        with:
+          name: playwright-full-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
   integration:
     name: Integration tests
     if: ${{ vars.INTEGRATION_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
