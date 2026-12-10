@@ -51,7 +51,9 @@ jobs:
 
   smoke:
     name: Playwright smoke
-    if: ${{ vars.E2E_ENABLED == 'true' }}
+    # Fork PRs never receive repository secrets, so E2E can only run for
+    # branches in this repository.
+    if: ${{ vars.E2E_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Smoke and integration share one mutable database. Serialize them across
@@ -96,7 +98,7 @@ jobs:
 
   integration:
     name: Integration tests
-    if: ${{ vars.INTEGRATION_ENABLED == 'true' }}
+    if: ${{ vars.INTEGRATION_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
