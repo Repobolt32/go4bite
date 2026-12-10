@@ -28,7 +28,7 @@ jobs:
           LAST_DATE="${LAST%%T*}"
           MERGED=$(gh pr list --state merged --search "merged:>=$LAST_DATE" --json number --jq 'length')
           echo "Merged PRs since last retro ($LAST_DATE): $MERGED"
-          if [ "$MERGED" -ge 10 ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$MERGED" -ge 10 ]; then
             echo "due=true" >> "$GITHUB_OUTPUT"
           else
             echo "due=false" >> "$GITHUB_OUTPUT"
