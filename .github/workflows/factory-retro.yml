@@ -25,6 +25,13 @@ jobs:
       # The gate runs before checkout; without this, gh tries to discover the
       # repository from the working directory and fails.
       GH_REPO: ${{ github.repository }}
+      # Same OpenCode gateway as the implementer and reviewer jobs. Without
+      # this the SDK calls api.anthropic.com with a gateway key and rejects
+      # the first request (is_error, num_turns 1, no model usage).
+      ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+      ANTHROPIC_CUSTOM_HEADERS: "x-opencode-plugin: opencode-console/0.1.16"
+      ANTHROPIC_DEFAULT_OPUS_MODEL: opencode-go/deepseek-v4.1-flash
+      API_TIMEOUT_MS: '600000'
     steps:
       - name: Decide whether a retro is due
         id: due
