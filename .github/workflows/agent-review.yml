@@ -56,7 +56,7 @@ jobs:
 
             Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
 
-            1. Read the PR body and find the linked issue (`Closes #N`). Read that issue, including its `Agent Brief` comment.
+            1. Read the PR body and find the linked issue (`Closes #N`). Read that issue, including its `## Agent Brief` section (in the body, or in a comment if the tracker used one).
             2. Read the full diff with `gh pr diff ${{ github.event.pull_request.number }}`. Read the changed files in the checkout when the diff alone is ambiguous.
             3. Check, in this order:
                - Correctness: every acceptance criterion is implemented; no logic bug, unhandled edge case, or silently swallowed failure.
