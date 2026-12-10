@@ -54,7 +54,8 @@ jobs:
     # Fork PRs never receive repository secrets, so E2E can only run for
     # branches in this repository.
     if: ${{ vars.E2E_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-latest
+    # ubuntu-latest resolves to 26.04, which Playwright 1.59 has no build for.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Smoke and integration share one mutable database. Serialize them across
     # every run so two PRs can never mutate it at the same time.
@@ -67,15 +68,28 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       E2E_VERIFICATION_SECRET: ${{ secrets.E2E_VERIFICATION_SECRET }}
+      # The browser map needs the public key; the server key cannot stand in.
+      NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+      GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+      RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
+      RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
+      RAZORPAY_WEBHOOK_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
+      # Inert E2E-only value: without it /api/health reports degraded (503).
+      CRON_SECRET: ci-e2e-cron-secret-not-used-in-production
       NEXT_PUBLIC_ENABLE_COD: 'true'
-      NEXT_PUBLIC_RESTO_ID: ${{ vars.NEXT_PUBLIC_RESTO_ID || 'test-resto' }}
-      NEXT_PUBLIC_RESTO_NAME: ${{ vars.NEXT_PUBLIC_RESTO_NAME || 'Resto' }}
-      NEXT_PUBLIC_RESTO_CITY: ${{ vars.NEXT_PUBLIC_RESTO_CITY || 'Test City' }}
-      NEXT_PUBLIC_RESTO_LAT: ${{ vars.NEXT_PUBLIC_RESTO_LAT || '24.8' }}
-      NEXT_PUBLIC_RESTO_LNG: ${{ vars.NEXT_PUBLIC_RESTO_LNG || '85.0' }}
+      # Branding and slug must match a restaurants.restaurant_id row; the app
+      # throws PaymentTenantError when they do not. No placeholder fallbacks.
+      NEXT_PUBLIC_RESTO_ID: ${{ vars.NEXT_PUBLIC_RESTO_ID }}
+      NEXT_PUBLIC_RESTO_NAME: ${{ vars.NEXT_PUBLIC_RESTO_NAME }}
+      NEXT_PUBLIC_RESTO_TAGLINE: ${{ vars.NEXT_PUBLIC_RESTO_TAGLINE }}
+      NEXT_PUBLIC_RESTO_PHONE: ${{ vars.NEXT_PUBLIC_RESTO_PHONE }}
+      NEXT_PUBLIC_RESTO_CITY: ${{ vars.NEXT_PUBLIC_RESTO_CITY }}
+      NEXT_PUBLIC_RESTO_LAT: ${{ vars.NEXT_PUBLIC_RESTO_LAT }}
+      NEXT_PUBLIC_RESTO_LNG: ${{ vars.NEXT_PUBLIC_RESTO_LNG }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
