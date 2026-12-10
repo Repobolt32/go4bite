@@ -1,0 +1,59 @@
+name: Factory Retro
+
+# Weekly retro, throttled to one issue per ten merged pull requests. A quiet
+# week does nothing; a busy week produces at most one retro. The retro proposes
+# environment improvements as an issue and never edits the repository.
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  retro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Decide whether a retro is due
+        id: due
+        run: |
+          LAST=$(gh issue list --label factory-retro --state all --limit 1 --json createdAt --jq '.[0].createdAt // "1970-01-01T00:00:00Z"')
+          LAST_DATE="${LAST%%T*}"
+          MERGED=$(gh pr list --state merged --search "merged:>=$LAST_DATE" --json number --jq 'length')
+          echo "Merged PRs since last retro ($LAST_DATE): $MERGED"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$MERGED" -ge 10 ]; then
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "due=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v6
+        if: steps.due.outputs.due == 'true'
+        with:
+          fetch-depth: 0
+
+      - name: Run Claude retro
+        if: steps.due.outputs.due == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_args: |
+            --model opencode-go/deepseek-v4.1-flash
+            --effort high
+            --max-turns 60
+            --allowedTools "Read,Glob,Grep,Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue list:*),Bash(gh issue view:*),Bash(gh issue create:*),Bash(gh run list:*),Bash(gh run view:*)"
+          prompt: |
+            Conduct a retrospective on the software factory itself, following `.agents/skills/retro/SKILL.md`. Read that file and use its categories: navigation, automated checks, coding standards, global AGENTS.md, tool economy, no-ops, information access.
+
+            Primary sources: the merged pull requests since the last `factory-retro` issue (at most 10), their linked issues and Agent Briefs, and the CI runs for those PRs (`gh run list`, `gh run view`). Use `gh pr diff` where the diff matters.
+
+            Create exactly one issue with `gh issue create --title "Factory retro <YYYY-MM-DD>" --label factory-retro --body-file -`. Order candidate improvements by severity. For each: the evidence (PR or run link), the environment change (a navigation pointer, a lint rule, a CI check, or a steering-file edit), and why it would have prevented the observed problem. Do not propose changes to application code. If nothing is worth changing, say so in the issue so the throttle resets.
+
+            Do not edit repository files, do not open a pull request, and do not close issues.
