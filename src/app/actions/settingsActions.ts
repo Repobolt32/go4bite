@@ -2,7 +2,7 @@
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyAdminSession } from '@/lib/auth';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { headers } from 'next/headers';
 import { logger } from '@/lib/logger';
 import { getClientIp } from '@/lib/clientIp';
@@ -88,5 +88,9 @@ export async function updateAppSettings(updates: {
   revalidatePath('/admin/orders');
   revalidatePath('/checkout');
   revalidatePath('/');
+  // getCachedDeliveryFeeConfig is an unstable_cache keyed by tags, not by path;
+  // without this a saved rate can serve stale quotes for up to 60 s in production.
+  revalidateTag('delivery-fee', { expire: 0 });
+  revalidateTag('settings', { expire: 0 });
   return { success: true };
 }

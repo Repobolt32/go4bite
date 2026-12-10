@@ -12,7 +12,7 @@ vi.mock('next/headers', () => ({
   headers: vi.fn().mockResolvedValue({ get: () => null }),
 }));
 
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
 vi.mock('@/lib/supabaseAdmin', () => ({
   supabaseAdmin: { from: mocks.from },

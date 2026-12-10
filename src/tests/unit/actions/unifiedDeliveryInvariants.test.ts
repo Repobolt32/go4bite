@@ -223,6 +223,52 @@ describe('Issue #68 unified delivery money invariants', () => {
     expect(capturedAcceptUpdate).toMatchObject({ rider_earning: 40 });
   });
 
+  it('keeps the stored earning when the order has coordinates but no route distance', async () => {
+    mocks.mockPayoutConfig.mockResolvedValue({ flatUpTo2Km: 20, perKmAbove2: 20 });
+    let capturedAcceptUpdate: Record<string, unknown> | null = null;
+    const updateMock = vi.fn((payload: Record<string, unknown>) => {
+      capturedAcceptUpdate = payload;
+      return {
+        eq: () => ({
+          is: () => ({
+            is: () => ({
+              in: () => ({
+                select: () => Promise.resolve({ data: [{ id: ORDER_ID }], error: null }),
+              }),
+            }),
+          }),
+        }),
+      };
+    });
+    mocks.mockFrom
+      .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: async () => ({ data: { rider_id: null, rapido_booked_at: null }, error: null }) }) }) })
+      .mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            single: async () => ({
+              data: {
+                distance_km: null,
+                duration_seconds: null,
+                lat: 24.83,
+                lng: 85.01,
+                prep_deadline: null,
+                created_at: new Date().toISOString(),
+                rider_earning: 40,
+              },
+              error: null,
+            }),
+          }),
+        }),
+      })
+      .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: async () => ({ data: { phone: '9000000000', is_online: true, outstanding_penalty_debt: 0, order_returns: [] }, error: null }) }) }) })
+      .mockReturnValueOnce({ select: () => ({ eq: () => ({ not: () => Promise.resolve({ data: [], error: null }) }) }) })
+      .mockReturnValueOnce({ update: updateMock });
+
+    const acceptRes = await acceptOrder('valid-token', ORDER_ID, RIDER_ID);
+    expect(acceptRes.success).toBe(true);
+    expect(capturedAcceptUpdate).toMatchObject({ rider_earning: 40 });
+  });
+
   it('keeps rider_earning at 40 when a 100%-off delivery offer zeroes customer delivery_fee', async () => {
     setupOrderDb({
       flat: 20,

@@ -832,7 +832,7 @@ describe('riderActions', () => {
       expect(updateMock).not.toHaveBeenCalled();
     });
 
-    it('F22: with lat/lng present, uses estimateRoadRoute (zero Google) and publishes computed earning', async () => {
+    it('F22: with lat/lng present and no stored earning, uses estimateRoadRoute (zero Google) and publishes computed earning', async () => {
       const mockRider = { phone: '9000000000', is_online: true };
       const updateMock = vi.fn(() => ({
         eq: () => ({
@@ -848,7 +848,7 @@ describe('riderActions', () => {
 
       mocks.mockFrom
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { rider_id: null, rapido_booked_at: null }, error: null }) }) }) }) // early rider_id check
-        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { distance_km: null, duration_seconds: null, lat: 24.8, lng: 85.0, prep_deadline: null, created_at: new Date().toISOString(), rider_earning: 60 }, error: null }) }) }) }) // order details: no stored route, prior earning 60 but lat/lng present
+        .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { distance_km: null, duration_seconds: null, lat: 24.8, lng: 85.0, prep_deadline: null, created_at: new Date().toISOString(), rider_earning: null }, error: null }) }) }) }) // order details: no stored route and no frozen earning; lat/lng present
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: mockRider, error: null }) }) }) }) // rider phone
         .mockReturnValueOnce({ select: () => ({ eq: () => ({ not: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) }) }) // active orders check
         .mockReturnValueOnce({ update: updateMock }); // FCFS update

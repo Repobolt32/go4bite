@@ -59,6 +59,7 @@ SELECT id, resto_lat, resto_lng FROM public.app_settings WHERE id = '1';
 SELECT restaurant_id, name, active, plan_expiry FROM public.restaurants WHERE restaurant_id = '<RESTO_ID>';
 
 
--- Rider payout defaults (₹30 / ₹40 / ₹12 per km) are created by
--- 20261030000000_rider_payout_slabs.sql. Edit them per clone in
--- Admin → Settings → Rider payout, not here.
+-- Unified delivery charge defaults (₹20 flat up to 2 km, ₹12/km above) are
+-- created by 20261209000000_unified_delivery_charge.sql. The same charge is
+-- the customer bill and the rider payout. Edit it per clone in
+-- Admin → Settings → Delivery & payouts, not here.

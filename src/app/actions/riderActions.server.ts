@@ -338,31 +338,30 @@ export async function acceptOrder(sessionToken: string, orderId: string, riderId
     return { success: false, error: 'Order is stale and can no longer be accepted' };
   }
 
+  // The delivery charge is frozen on the order at creation (issue #68). Pay the
+  // stored earning even when route fields are missing and we fall back to an estimate.
+  if (order.rider_earning != null) {
+    earning = Number(order.rider_earning);
+  }
+
   if (order.distance_km != null && order.duration_seconds != null) {
     distanceKm = order.distance_km;
     durationSeconds = order.duration_seconds;
-    earning =
-      order.rider_earning != null
-        ? Number(order.rider_earning)
-        : calculateRiderPayout(distanceKm, payoutConfig);
+    if (earning === null) earning = calculateRiderPayout(distanceKm, payoutConfig);
   } else if (order.lat != null && order.lng != null) {
     // BUG-060: estimate, never a blocking Google call.
     const { lat: restoLat, lng: restoLng } = getRestoCoordinates();
     const est = estimateRoadRoute({ lat: restoLat, lng: restoLng }, { lat: order.lat, lng: order.lng });
     distanceKm = est.distanceKm;
     durationSeconds = est.durationSeconds;
-    earning = calculateRiderPayout(distanceKm, payoutConfig);
+    if (earning === null) earning = calculateRiderPayout(distanceKm, payoutConfig);
   }
 
   if (earning === null) {
     // P18: no stored route, no coordinates and no prior payout means the
     // earning cannot be derived. Do not invent a flat ₹41 — refuse the accept
     // so dispatch can fix the order instead of silently mispaying the rider.
-    if (order.rider_earning != null) {
-      earning = order.rider_earning;
-    } else {
-      return { success: false, error: 'Delivery route unavailable — ask the owner to re-dispatch this order' };
-    }
+    return { success: false, error: 'Delivery route unavailable — ask the owner to re-dispatch this order' };
   }
 
   const { data: rider } = await supabaseAdmin
