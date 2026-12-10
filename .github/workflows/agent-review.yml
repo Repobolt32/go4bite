@@ -18,6 +18,8 @@ permissions:
   contents: read
   pull-requests: write
   issues: read
+  # claude-code-action exchanges an OIDC token for the GitHub App token.
+  id-token: write
 
 jobs:
   review:

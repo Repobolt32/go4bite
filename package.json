@@ -23,6 +23,7 @@
     "test:license": "vitest run --config vitest.integration.config.ts src/tests/integration/license/",
     "test:cod:e2e": "playwright test src/tests/e2e/cod-happy-path.spec.ts src/tests/e2e/cod-cancel-window.spec.ts",
     "test:e2e:smoke": "playwright test -c playwright.smoke.config.ts",
+    "test:e2e:full": "playwright test --workers=1",
     "test:e2e:install": "npx playwright install --with-deps",
     "verify:cod": "npm run lint && npm run build && npm run test:cod:unit && npm run test:cod:integration && npm run test:cod:e2e",
     "verify:predeploy": "npm run lint && npm run test && npm run build && npx playwright test",
